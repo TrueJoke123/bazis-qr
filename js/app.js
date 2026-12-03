@@ -18,8 +18,13 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } }
 };
-const partUrl = p => `${BASE}?${wq}m=${encodeURIComponent(model.id)}&d=${p.n}`;
-const modelUrl = client => `${BASE}?${wq}m=${encodeURIComponent(model.id)}${client ? '&c=1' : ''}`;
+// Для моделей из Supabase ссылки идут через секретный код (?s=), для старых — через ?m=.
+const partUrl = p => model.supaShare
+  ? `${BASE}?s=${model.supaShare}&d=${p.n}`
+  : `${BASE}?${wq}m=${encodeURIComponent(model.id)}&d=${p.n}`;
+const modelUrl = client => model.supaShare
+  ? `${BASE}?s=${model.supaShare}${client ? '' : '&f=1'}`
+  : `${BASE}?${wq}m=${encodeURIComponent(model.id)}${client ? '&c=1' : ''}`;
 // Текущий пользователь (профиль из Supabase). account() — совместимость со старым кодом.
 let me = null;
 const account = () => me;
@@ -815,6 +820,8 @@ async function openModel(id, opts = {}) {
     return;
   }
   model = prepare(data);
+  model.supaShare = opts.share || null;   // код ссылки для клиента/цеха (?s=)
+  model.supaId = opts.supaId || null;
   if (!CLIENT) $('#tabs').hidden = false;
   $('#shareBtn').hidden = false;
   $('#shareBtn').onclick = shareDialog;
@@ -968,7 +975,7 @@ async function openShared(code, full) {
     $('#home').innerHTML = `<div class="doc empty"><h1>Ссылка недействительна</h1><p><a href="./">← На главную</a></p></div>`;
     return;
   }
-  await openModel(code, { data: sh.data });
+  await openModel(code, { data: sh.data, share: code });
 }
 
 const mid = params.get('m');
