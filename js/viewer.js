@@ -39,14 +39,48 @@ export class Viewer {
   build() {
     const lineMat = new THREE.LineBasicMaterial({ color: 0x1b1f24, transparent: true, opacity: 0.45 });
     const box = new THREE.Box3();
+    const mats = this.model.mats || {};
+    const loader = new THREE.TextureLoader(), texCache = new Map();
+    const texOf = info => {
+      if (!info || !info.tex) return null;
+      if (!texCache.has(info.tex)) {
+        const t = loader.load(info.tex, () => this.render());
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 4;
+        // Размер текстуры в мм: из Базиса, иначе считаем 1 px исходной картинки = 1 мм.
+        const w = info.tw || info.pw || 1000, h = info.th || info.ph || 1000;
+        t.repeat.set(1 / w, 1 / h);
+        texCache.set(info.tex, t);
+      }
+      return texCache.get(info.tex);
+    };
     for (const p of this.model.parts) {
-      if (!p.outer.length) continue;
-      const shape = new THREE.Shape(p.outer.map(q => new THREE.Vector2(q[0], q[1])));
-      for (const l of p.loops) if (l.pts !== p.outer) shape.holes.push(new THREE.Path(l.pts.map(q => new THREE.Vector2(q[0], q[1]))));
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: p.t, bevelEnabled: false, curveSegments: 8 });
-      geo.translate(0, 0, p.z0);
-      const col = p.buy ? '#a7adb5' : (p.col || matColor(p.mat));
-      const mat = new THREE.MeshStandardMaterial({ color: col, roughness: p.buy ? 0.4 : 0.85, metalness: p.buy ? 0.5 : 0, transparent: true, opacity: 1,
+      if (!p.outer.length && !p.mesh) continue;
+      let geo;
+      if (p.mesh && p.mesh.f && p.mesh.f.length) {
+        // Настоящая форма из Базиса: с выборками, фрезеровкой, пазами.
+        geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(p.mesh.v, 3));
+        geo.setIndex(p.mesh.f);
+        geo = geo.toNonIndexed();
+        geo.computeVertexNormals();
+        const pos = geo.attributes.position, uv = new Float32Array(pos.count * 2);
+        for (let i = 0; i < pos.count; i++) { uv[i * 2] = pos.getX(i); uv[i * 2 + 1] = pos.getY(i); }
+        geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      } else {
+        const shape = new THREE.Shape(p.outer.map(q => new THREE.Vector2(q[0], q[1])));
+        for (const l of p.loops) if (l.pts !== p.outer) shape.holes.push(new THREE.Path(l.pts.map(q => new THREE.Vector2(q[0], q[1]))));
+        geo = new THREE.ExtrudeGeometry(shape, { depth: p.t, bevelEnabled: false, curveSegments: 8 });
+        geo.translate(0, 0, p.z0);
+      }
+      const info = mats[p.mat];
+      const map = p.buy ? null : texOf(info);
+      const col = p.buy ? '#a7adb5' : ((info && info.c) || p.col || matColor(p.mat));
+      const mirror = /зеркал/i.test(p.mat), glass = !mirror && /стекл/i.test(p.mat);
+      const mat = new THREE.MeshStandardMaterial({ color: map ? '#ffffff' : col, map,
+        roughness: p.buy ? 0.4 : (mirror ? 0.12 : glass ? 0.05 : 0.8), metalness: p.buy ? 0.5 : (mirror ? 0.85 : 0),
+        transparent: true, opacity: glass ? 0.35 : 1,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       const mesh = new THREE.Mesh(geo, mat);
       const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), lineMat.clone());
@@ -56,7 +90,7 @@ export class Viewer {
       const inner = new THREE.Group(); inner.matrixAutoUpdate = false; inner.matrix.copy(M); inner.add(g);
       const outer = new THREE.Group(); outer.add(inner);
       this.root.add(outer);
-      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: col };
+      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? 0.35 : 1 };
       this.items.push(mesh.userData.item);
     }
     // Фурнитура без своей геометрии — полупрозрачный габарит.
@@ -142,11 +176,13 @@ export class Viewer {
       it.obj.visible = p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block);
       const sel = this.selected && this.selected.part === p;
       it.dim = !!(this.ghost && this.selected && !sel);
-      let op = it.dim ? 0.12 : 1, lineOp = it.dim ? 0.08 : 0.45;
+      let op = it.dim ? 0.12 : it.baseOp, lineOp = it.dim ? 0.08 : 0.45;
       if (this.xray && !sel) { op = it.dim ? 0.05 : 0.16; lineOp = it.dim ? 0.12 : 0.7; }
-      const mt = it.mesh.material;
+      const mt = it.mesh.material, xr = this.xray && !sel;
       mt.opacity = op; mt.depthWrite = op === 1;
-      mt.color.set(this.xray && !sel ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base);
+      const wantMap = xr ? null : it.map;
+      if (mt.map !== wantMap) { mt.map = wantMap; mt.needsUpdate = true; }
+      mt.color.set(xr ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base);
       it.lines.material.opacity = lineOp;
       it.lines.material.color.set(this.xray || this.dark ? (this.dark ? 0xcfe6ff : 0x1c3a5e) : 0x1b1f24);
       it.lines.material.depthTest = !this.xray;
