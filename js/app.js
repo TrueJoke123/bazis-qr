@@ -872,11 +872,78 @@ async function openModel(id, opts = {}) {
   });
 }
 
-// Кабинет администратора (пользователи, блокировка, роли, посещения). Пока заглушка — делается в следующем шаге.
+// Кабинет администратора: пользователи (блокировка, роли, их модели) и счётчик посещений.
 async function adminPage() {
   $('#home').hidden = false;
-  if (!me || me.role !== 'admin') { $('#home').innerHTML = '<div class="doc"><h1>Нет доступа</h1><p><a href="./">← На главную</a></p></div>'; return; }
-  $('#home').innerHTML = '<div class="doc"><h1>Управление</h1><p class="muted">Кабинет администратора готовится.</p><p><a href="./">← Мои работы</a></p></div>';
+  if (!me || me.role !== 'admin') {
+    $('#home').innerHTML = '<div class="doc"><h1>Нет доступа</h1><p class="muted">Нужны права администратора.</p><p><a href="./">← На главную</a></p></div>';
+    return;
+  }
+  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${LOGO}</div></div>`;
+  let users = [], models = [], stats = [];
+  try {
+    [users, models, stats] = await Promise.all([
+      api.listUsers(), api.listAllModels(), api.visitStats().catch(() => [])
+    ]);
+  } catch (e) {
+    $('#home').innerHTML = `<div class="doc"><h1>Управление</h1><p class="muted">Не удалось загрузить: ${esc(e.message || e)}</p><p><a href="./">← Назад</a></p></div>`;
+    return;
+  }
+  const num = x => Number(x || 0);
+  const byOwner = {};
+  for (const m of models) (byOwner[m.owner] = byOwner[m.owner] || []).push(m);
+  const totalVisits = stats.reduce((a, s) => a + num(s.total), 0);
+  const today = new Date().toISOString().slice(0, 10);
+  const todayRow = stats.find(s => String(s.day).slice(0, 10) === today);
+  const days = [...stats].sort((a, b) => String(b.day).localeCompare(String(a.day))).slice(0, 14);
+
+  const badge = u => `${u.role === 'admin' ? '<span class="badge adm">админ</span>' : ''}${u.blocked ? '<span class="badge blk">заблокирован</span>' : ''}`;
+  const userSection = u => {
+    const mine = byOwner[u.id] || [];
+    const self = u.id === me.id;
+    return `<section class="folder ucard" data-uid="${u.id}">
+      <h2><b>${esc(u.login)}</b> ${badge(u)}
+        <small>${mine.length} мод.${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
+      <div class="uacts">${self ? '<span class="muted">это вы</span>' : `
+        <button class="btn sm" data-act="block" data-id="${u.id}" data-v="${u.blocked ? 0 : 1}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>
+        <button class="btn sm" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>`}</div>
+      ${mine.length ? '<div class="mlist">' + mine.map((m, i) => smcard(m, i)).join('') + '</div>' : '<p class="muted">Нет моделей</p>'}
+    </section>`;
+  };
+
+  $('#home').innerHTML = `<div class="doc">
+    <div class="homehead"><div><small>Администратор</small><h1>Управление</h1></div><span class="sp"></span><a class="btn" href="./" style="text-decoration:none">${ICON.list}<span>Мои работы</span></a></div>
+    <div class="statrow">
+      <div class="stat"><b>${totalVisits}</b><span>всего заходов</span></div>
+      <div class="stat"><b>${todayRow ? num(todayRow.total) : 0}</b><span>сегодня</span></div>
+      <div class="stat"><b>${users.length}</b><span>пользователей</span></div>
+      <div class="stat"><b>${models.length}</b><span>моделей</span></div>
+    </div>
+    ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
+    <input id="uSearch" type="search" placeholder="Поиск по логину или почте" style="margin:14px 0">
+    <div id="uList">${users.map(userSection).join('') || '<p class="muted">Пользователей пока нет.</p>'}</div>
+  </div>`;
+
+  const list = $('#uList');
+  $('#uSearch').oninput = e => {
+    const q = e.target.value.trim().toLowerCase();
+    list.innerHTML = users.filter(u => !q || (u.login + ' ' + (u.email || '')).toLowerCase().includes(q)).map(userSection).join('') || '<p class="muted">Никого не найдено.</p>';
+  };
+  list.onclick = async e => {
+    const btn = e.target.closest('button[data-act]'); if (!btn) return;
+    const id = btn.dataset.id, act = btn.dataset.act, u = users.find(x => x.id === id);
+    if (act === 'block') {
+      const v = btn.dataset.v === '1';
+      if (!confirm(v ? `Заблокировать «${u.login}»? Он не сможет входить и менять свои модели.` : `Разблокировать «${u.login}»?`)) return;
+      btn.disabled = true;
+      try { await api.setBlocked(id, v); toast('✓ Готово'); adminPage(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
+    } else if (act === 'role') {
+      const v = btn.dataset.v;
+      if (!confirm(v === 'admin' ? `Сделать «${u.login}» администратором? Он получит полный доступ.` : `Снять права администратора с «${u.login}»?`)) return;
+      btn.disabled = true;
+      try { await api.setRole(id, v); toast('✓ Готово'); adminPage(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
+    }
+  };
 }
 
 // Модель из Supabase по id (владелец/админ).

@@ -121,6 +121,15 @@ export async function listModels(ownerId) {
   return data || [];
 }
 
+// Все модели (для админа; RLS отдаёт их только администратору).
+export async function listAllModels() {
+  const { data, error } = await sb.from('models')
+    .select('id,owner,slug,name,ord,parts,views,updated_at')
+    .order('updated_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
 // Полная модель по id (владелец или админ).
 export async function getModel(id) {
   const { data, error } = await sb.from('models').select('*').eq('id', id).maybeSingle();
