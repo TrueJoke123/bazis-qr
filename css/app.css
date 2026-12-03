@@ -1,4 +1,4 @@
-/* Bazis3D */
+/* PROFI3D */
 :root {
   --bg: #f3f5fa; --bg2: #e9edf6; --panel: #ffffff; --ink: #141a26; --muted: #677187; --line: #dfe4ee;
   --accent: #4f6bff; --accent2: #9a5cff; --accent-ink: #fff; --ok: #1fa365; --bad: #e5484d;
@@ -110,7 +110,29 @@ h2 small { font-weight: 500; }
 .ok { color: var(--ok); font-weight: 700; }
 
 .toast { position: fixed; left: 50%; top: 74px; transform: translate(-50%, -20px) scale(.96); opacity: 0; pointer-events: none; background: color-mix(in srgb, #0b0f18 88%, transparent); color: #fff; padding: 11px 18px; border-radius: 12px; z-index: 80; max-width: 90%; text-align: center; box-shadow: var(--shadow); backdrop-filter: blur(10px); transition: opacity .25s, transform .35s var(--ease); font-weight: 600; }
-.toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); pointer-events: auto; }
+.toast u { cursor: pointer; color: #9fb4ff; }
+
+/* ---------- панель «Объекты» */
+.objpanel { position: absolute; z-index: 7; top: 70px; right: 14px; width: min(340px, calc(100% - 28px)); max-height: calc(100% - 160px); display: flex; flex-direction: column; animation: panelIn .35s var(--ease); }
+.oph { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14px; border-bottom: 1px solid var(--line); }
+.oph .sp { flex: 1; }
+.oph .btn { padding: 5px 9px; font-size: 13px; }
+.otree { overflow: auto; padding: 6px 6px 10px; font-size: 14px; }
+.orow { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-radius: 8px; }
+.orow:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.orow .car { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 11px; transition: transform .2s; flex: none; }
+.orow .car.open { transform: rotate(90deg); }
+.orow .car.none { visibility: hidden; }
+.orow .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.orow.off .nm { color: var(--muted); text-decoration: line-through; }
+.orow small { flex: none; }
+.eye { width: 30px; height: 26px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; color: var(--accent); flex: none; }
+.eye svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.orow.off .eye, .orow.part .eye { color: var(--muted); }
+.orow.mixed .eye { color: color-mix(in srgb, var(--accent) 55%, var(--muted)); }
+.okids { padding-left: 16px; }
+@keyframes panelIn { from { opacity: 0; transform: translateX(24px); } }
 
 /* ---------- список деталей, чек-лист */
 .bar { display: flex; gap: 8px; padding: 14px 18px; position: sticky; top: 0; background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(12px); z-index: 2; max-width: 1120px; margin: 0 auto; }
@@ -241,6 +263,7 @@ h2 small { font-weight: 500; }
   .tools button, .tools select, .dock button { padding: 5px 9px; font-size: 13px; }
   .dock { bottom: 10px; } .expl input { width: 80px; } .expl span { display: none; }
   .card { left: 10px; bottom: 66px; width: calc(100% - 20px); }
+  .objpanel { top: auto; bottom: 66px; right: 10px; left: 10px; width: auto; max-height: 45%; }
   .hero { padding-top: 36px; }
 }
 @keyframes sheet { from { transform: translateY(100%); } }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Bazis3D</title>
+<title>PROFI3D</title>
 <meta name="description" content="3D-модели мебели из Базиса: детали, чертежи, бирки с QR и просмотр для клиента.">
 <meta name="theme-color" content="#0e1320">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236d8bff'/%3E%3Cstop offset='1' stop-color='%23b06dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M16 2 29 9v14l-13 7-13-7V9z' fill='url(%23g)'/%3E%3Cpath d='M16 16 29 9M16 16 3 9M16 16v14' stroke='%23fff' stroke-opacity='.55' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
@@ -22,9 +22,9 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="./" title="Bazis3D">
+  <a class="brand" href="./" title="PROFI3D">
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d8bff"/><stop offset="1" stop-color="#b06dff"/></linearGradient></defs><path d="M16 2 29 9v14l-13 7-13-7V9z" fill="url(#lg)"/><path d="M16 16 29 9M16 16 3 9M16 16v14" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" fill="none"/></svg>
-    <span>Bazis<b>3D</b></span>
+    <span>PROFI<b>3D</b></span>
   </a>
   <div class="title" id="title"></div>
   <nav class="tabs" id="tabs" hidden>
@@ -56,11 +56,17 @@
     </div>
     <div class="dock glass">
       <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете">Цвет</button><button data-mode="xray" title="Рентген: детали прозрачные, видно всё внутри">Рентген</button></span>
+      <button id="bOpen" class="tg" title="Открыть двери и выдвинуть ящики (двойной щелчок по двери — только её)" hidden>Открыть</button>
+      <button id="bObj" class="tg" title="Скрыть или показать блоки и детали">Объекты</button>
       <button id="bHoles" class="tg" title="Показать отверстия">Присадка</button>
       <button id="bFurn" class="tg on" title="Показать фурнитуру">Фурнитура</button>
       <label class="expl" title="Разнести детали"><span>Разнести</span><input id="explode" type="range" min="0" max="100" value="0"></label>
     </div>
     <div id="card" class="card glass" hidden></div>
+    <div id="objPanel" class="objpanel glass" hidden>
+      <div class="oph"><b>Объекты</b><span class="sp"></span><button id="objShow" class="btn ghost">Показать всё</button><button id="objClose" class="btn ghost icon" title="Закрыть">✕</button></div>
+      <div id="objTree" class="otree"></div>
+    </div>
   </section>
 
   <section id="tab-parts" class="page" hidden>

@@ -108,7 +108,7 @@ function accDialog() {
     });
   } else {
     dialog(`<h2>Вход</h2><p class="muted">Чтобы смотреть свои работы с телефона или другого компьютера.</p>${loginForm('dlgLogin')}
-      <p class="hint">Аккаунта ещё нет? Его создаёт скрипт Bazis3D в Базисе: после выгрузки он предложит придумать логин и пароль.</p>`,
+      <p class="hint">Аккаунта ещё нет? Его создаёт скрипт PROFI3D в Базисе: после выгрузки он предложит придумать логин и пароль.</p>`,
       box => { bindLogin(box.querySelector('#dlgLogin')); box.querySelector('input').focus(); });
   }
 }
@@ -162,7 +162,7 @@ async function sharePng(url) {
   let u = url; while (u.length > 10 && g.measureText(u).width > W2 - 200) u = u.slice(0, -2);
   g.fillText(u === url ? u : u + '…', W2 / 2, y);
   g.fillStyle = '#141a26'; g.font = '800 34px Manrope, Arial';
-  g.fillText('Bazis3D', W2 / 2, H2 - 110);
+  g.fillText('PROFI3D', W2 / 2, H2 - 110);
   return new Promise(ok => c.toBlob(ok, 'image/png'));
 }
 function fileName(s) { return String(s).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'model'; }
@@ -222,7 +222,7 @@ function landing() {
   $('#home').innerHTML = `<div class="hero">
     <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
-    <p class="lead">Выгрузите модель скриптом Bazis3D — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
+    <p class="lead">Выгрузите модель скриптом PROFI3D — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
     <div class="loginbox glass"><h3>Вход в аккаунт</h3>${loginForm('homeLogin')}
       <p class="hint">Аккаунт создаёт скрипт в Базисе после выгрузки. Ссылку на папку компьютера скрипт тоже показывает — её можно открыть и без входа.</p></div>
     <div class="feats">
@@ -251,7 +251,7 @@ async function home() {
   };
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${mine ? esc(a.login) : 'Папка ' + esc(W.replace(/-[a-z0-9]{8}$/, '').toUpperCase())}</small><h1>${mine ? 'Мои работы' : 'Работы'}</h1></div>
       <span class="muted">${list.length} мод.</span><span class="sp"></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
-    ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Запустите в Базисе скрипт «Bazis3D_Выгрузка».</p></div>`}</div>`;
+    ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Запустите в Базисе скрипт «PROFI3D_Выгрузка».</p></div>`}</div>`;
   if (list.length) draw('');
   if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
 }
@@ -373,10 +373,10 @@ function partCard(p) {
     card.innerHTML = `<div class="ch"><b>${esc(p.name || p.label)}</b><button class="x" data-act="close">✕</button></div>
       <div class="cd">${fmt(p.L)} × ${fmt(p.W)} × ${fmt(p.t)} мм</div>
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
-      <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button></div>`;
+      <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button></div>`;
   } else if (p.buy) {
     const f = model.furn[p.fi] || {};
-    card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div><div class="cm">${esc(p.mat)}</div>`;
+    card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div><div class="cm">${esc(p.mat)}</div><div class="cb">${moverBtn(p)}<button data-act="hide">Скрыть</button></div>`;
   } else {
     card.innerHTML = `<div class="ch"><span class="num">${p.n}</span><b>${esc(p.label)}</b>${chk[p.n] ? '<span class="ok">✓ есть</span>' : ''}<button class="x" data-act="close">✕</button></div>
       ${p.des && p.name && p.des !== p.name ? `<div class="cm">${esc(p.name)}</div>` : ''}
@@ -384,7 +384,7 @@ function partCard(p) {
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
       <div class="cm">Блок: ${esc(p.block)} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
-      <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}</div>`;
+      <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}</div>`;
   }
   if (card.hidden) { card.hidden = false; } else card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' });
   card.onclick = e => {
@@ -393,7 +393,80 @@ function partCard(p) {
     if (a === 'draw') openDrawing(p);
     if (a === 'ghost') { viewer.select(p, { ghost: !viewer.ghost }); partCard(p); }
     if (a === 'mark') { markScanned(p.n); partCard(p); }
+    if (a === 'hide') { viewer.select(null); partCard(null); viewer.setHidden([p], true); refreshTree(); toast(`Скрыто: ${esc(p.label || p.name)} · <u data-undo>вернуть</u>`, 4000); lastHidden = [p]; }
+    if (a === 'mover') { viewer.toggleMover(viewer.moverOf(p)); setTimeout(() => partCard(p), 50); }
   };
+}
+function moverBtn(p) {
+  const m = viewer && viewer.moverOf ? viewer.moverOf(p) : null;
+  if (!m) return '';
+  const open = m.k > 0.5;
+  return `<button data-act="mover">${m.type === 'door' ? (open ? 'Закрыть дверь' : 'Открыть дверь') : (open ? 'Задвинуть ящик' : 'Выдвинуть ящик')}</button>`;
+}
+
+// ------------------------------------------------------------ скрыть объекты (дерево по пути из Базиса)
+let lastHidden = null, objTree = null;
+$('#toast').addEventListener('click', e => { if (e.target.dataset.undo !== undefined && lastHidden) { viewer.setHidden(lastHidden, false); lastHidden = null; refreshTree(); $('#toast').classList.remove('show'); } });
+const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+function buildTree() {
+  const root = { name: '', kids: new Map(), parts: [], all: [] };
+  for (const p of model.parts) {
+    if (!p.outer.length && !p.mesh) continue;
+    let node = root; root.all.push(p);
+    for (const seg of (p.path || '').split(' / ').map(x => x.trim()).filter(Boolean)) {
+      if (!node.kids.has(seg)) node.kids.set(seg, { name: seg, kids: new Map(), parts: [], all: [] });
+      node = node.kids.get(seg); node.all.push(p);
+    }
+    node.parts.push(p);
+  }
+  // Один общий корень («Мебель») — сразу раскрываем.
+  let top = root;
+  while (top.kids.size === 1 && !top.parts.length) top = [...top.kids.values()][0];
+  return top;
+}
+function nodeHtml(node, depth) {
+  const rows = [];
+  [...node.kids.values()].forEach((k, i) => rows.push(`<div class="onode" data-id="${depth}-${i}"><div class="orow" data-k="${i}"><button class="car${k.kids.size || k.parts.length ? '' : ' none'}">▶</button><span class="nm" title="${esc(k.name)}">${esc(k.name)}</span><small>${k.all.length}</small><button class="eye"></button></div><div class="okids" hidden></div></div>`));
+  node.parts.forEach((p, i) => rows.push(`<div class="onode"><div class="orow part" data-p="${i}"><button class="car none">▶</button><span class="nm" title="${esc(p.name)}">${p.n ? '№' + p.n + ' · ' : ''}${esc(p.name || p.label)}</span><button class="eye"></button></div></div>`));
+  return rows.join('');
+}
+function bindTree(el, node) {
+  el.querySelectorAll(':scope > .onode > .orow').forEach(row => {
+    const target = row.dataset.k !== undefined ? [...node.kids.values()][+row.dataset.k] : node.parts[+row.dataset.p];
+    row._t = target;
+    const list = () => target.all || [target];
+    row.querySelector('.eye').onclick = () => { const anyShown = list().some(p => !viewer.hidden.has(p)); viewer.setHidden(list(), anyShown); refreshTree(); };
+    row.querySelector('.nm').onclick = () => {
+      if (target.all) { const kids = row.nextElementSibling; toggleKids(row, kids, target); }
+      else { pick(target, { focus: true }); }
+    };
+    const car = row.querySelector('.car');
+    if (target.all) car.onclick = () => toggleKids(row, row.nextElementSibling, target);
+  });
+}
+function toggleKids(row, kids, node) {
+  const open = kids.hidden;
+  if (open && !kids.dataset.built) { kids.innerHTML = nodeHtml(node, 0); bindTree(kids, node); kids.dataset.built = 1; }
+  kids.hidden = !open; row.querySelector('.car').classList.toggle('open', open);
+  refreshTree();
+}
+function refreshTree() {
+  if (!objTree || $('#objPanel').hidden) return;
+  $('#objTree').querySelectorAll('.orow').forEach(row => {
+    const list = row._t ? (row._t.all || [row._t]) : [];
+    const hid = list.filter(p => viewer.hidden.has(p)).length;
+    row.classList.toggle('off', hid === list.length && hid > 0);
+    row.classList.toggle('mixed', hid > 0 && hid < list.length);
+    row.querySelector('.eye').innerHTML = hid === list.length && hid > 0 ? EYE_OFF : EYE;
+    row.querySelector('.eye').title = hid === list.length && hid > 0 ? 'Показать' : 'Скрыть';
+  });
+  $('#objShow').hidden = !viewer.hidden.size;
+}
+function openTree(on) {
+  $('#objPanel').hidden = !on; $('#bObj').classList.toggle('on', on);
+  if (on && !objTree) { objTree = buildTree(); $('#objTree').innerHTML = nodeHtml(objTree, 0); bindTree($('#objTree'), objTree); }
+  refreshTree();
 }
 
 function pick(p, opts) {
@@ -640,7 +713,7 @@ async function openModel(id) {
   $('#shareBtn').hidden = false;
   $('#shareBtn').onclick = shareDialog;
   if (CLIENT) { $('#accBtn').hidden = true; $('#bHoles').hidden = true; document.querySelector('.brand').removeAttribute('href'); }
-  document.title = model.name + ' — Bazis3D';
+  document.title = model.name + ' — PROFI3D';
   $('#title').textContent = model.name + (model.order ? ' · ' + model.order : '');
   blockOptions($('#blockSel')); blockOptions($('#pBlock'));
 
@@ -648,6 +721,7 @@ async function openModel(id) {
     const { Viewer } = await import('./viewer.js');
     $('#canvas').innerHTML = '';
     viewer = new Viewer($('#canvas'), model, p => pick(p));
+    window.profi3d = viewer; // для отладки в консоли
   } catch (e) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
     viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, updateTheme() {}, ghost: false };
@@ -657,6 +731,13 @@ async function openModel(id) {
   $('#bHoles').onclick = e => { e.target.classList.toggle('on'); viewer.toggleHoles(e.target.classList.contains('on')); };
   $('#bFurn').onclick = e => { e.target.classList.toggle('on'); viewer.toggleFurn(e.target.classList.contains('on')); };
   $('#explode').oninput = e => viewer.setExplode(e.target.value / 100 * 0.8);
+  if (viewer.movers && viewer.movers.length) {
+    $('#bOpen').hidden = false;
+    $('#bOpen').onclick = () => { const on = !viewer.opened; viewer.setOpen(on); $('#bOpen').classList.toggle('on', on); $('#bOpen').textContent = on ? 'Закрыть' : 'Открыть'; };
+  }
+  $('#bObj').onclick = () => openTree($('#objPanel').hidden);
+  $('#objClose').onclick = () => openTree(false);
+  $('#objShow').onclick = () => { viewer.showAll(); refreshTree(); };
   document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => viewer.fit(b.dataset.view); });
   const setMode = m => {
     document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
