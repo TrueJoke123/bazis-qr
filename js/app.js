@@ -10,32 +10,250 @@ const W = /^[a-z0-9-]{3,80}$/.test(params.get('w') || '') ? params.get('w') : ''
 const wq = W ? `w=${W}&` : '';
 const modelPath = id => (W ? `models/${W}/` : 'models/') + encodeURIComponent(id) + '.json';
 let model = null, viewer = null, current = '3d';
+// Ссылка для клиента (?c=1): только 3D, без производственных вкладок.
+const CLIENT = params.get('c') === '1';
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } }
 };
 const partUrl = p => `${BASE}?${wq}m=${encodeURIComponent(model.id)}&d=${p.n}`;
+const modelUrl = client => `${BASE}?${wq}m=${encodeURIComponent(model.id)}${client ? '&c=1' : ''}`;
+const ACC_KEY = 'b3d-acc';
+const account = () => { const a = store.get(ACC_KEY, null); return a && a.login && a.folder ? a : null; };
 
 function toast(html, ms = 2600) {
-  const t = $('#toast'); t.innerHTML = html; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, ms);
+  const t = $('#toast'); t.innerHTML = html; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.remove('show'); }, ms);
+}
+
+const ICON = {
+  cab: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18M9.5 11v2M14.5 11v2"/></svg>',
+  cube: '<svg viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7z"/><path d="M12 12l9-5M12 12 3 7M12 12v10"/></svg>',
+  qr: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-4M14 18v3"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',
+  list: '<svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>',
+  out: '<svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>'
+};
+const LOGO = '<svg class="spinner" viewBox="0 0 32 32"><defs><linearGradient id="lg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d8bff"/><stop offset="1" stop-color="#b06dff"/></linearGradient></defs><path d="M16 2 29 9v14l-13 7-13-7V9z" fill="url(#lg2)"/><path d="M16 16 29 9M16 16 3 9M16 16v14" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" fill="none"/></svg>';
+
+// ------------------------------------------------------------ окно-диалог
+function dialog(html, onOpen) {
+  const d = $('#dlg'), box = $('#dlgBox');
+  box.innerHTML = '<button class="dx" data-x title="Закрыть">✕</button>' + html;
+  d.hidden = false;
+  box.querySelector('[data-x]').onclick = closeDialog;
+  if (onOpen) onOpen(box);
+}
+function closeDialog() { $('#dlg').hidden = true; $('#dlgBox').innerHTML = ''; }
+$('#dlg').onclick = e => { if (e.target.id === 'dlg') closeDialog(); };
+addEventListener('keydown', e => { if (e.key === 'Escape') { closeDialog(); $('#modal').hidden = true; } });
+
+// ------------------------------------------------------------ аккаунт
+// Аккаунт = логин + пароль, привязанные к папке компьютера. Создаётся скриптом в Базисе (accounts/<логин>.json).
+// Пароль хранится только как PBKDF2-хэш. Это удобство (зайти с телефона в свои работы), а не защита:
+// репозиторий публичный, модели видны всем, у кого есть ссылка.
+const loginOk = l => /^[a-z0-9_-]{3,32}$/.test(l);
+async function pbkdf2Hex(pass, salt, iter) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(salt), iterations: iter, hash: 'SHA-256' }, key, 256);
+  return [...new Uint8Array(bits)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+async function fetchAccount(login) {
+  let a = await fetchJson(`accounts/${login}.json`);
+  if (!a) { const ri = repoInfo(); if (ri) a = await fetchJson(`https://api.github.com/repos/${ri.owner}/${ri.repo}/contents/accounts/${login}.json?ref=main&t=${Date.now()}`, { Accept: 'application/vnd.github.raw+json' }); }
+  return a;
+}
+async function doLogin(login, pass) {
+  login = String(login || '').trim().toLowerCase();
+  if (!loginOk(login)) return 'Логин: латинские буквы, цифры, «-» или «_», от 3 символов';
+  if (!pass) return 'Введите пароль';
+  const a = await fetchAccount(login);
+  if (!a || !a.hash) return 'Нет такого аккаунта';
+  const h = await pbkdf2Hex(pass, a.salt, a.iter || 20000);
+  if (h !== a.hash) return 'Неверный пароль';
+  store.set(ACC_KEY, { login, folder: a.folder });
+  return '';
+}
+function loginForm(id) {
+  return `<form class="form" id="${id}">
+    <label>Логин<input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label>Пароль<input name="pass" type="password" autocomplete="current-password" required></label>
+    <div class="err"></div>
+    <button class="btn grad big" type="submit"><span>Войти</span></button>
+  </form>`;
+}
+function bindLogin(form) {
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const btn = form.querySelector('button'), err = form.querySelector('.err');
+    btn.disabled = true; err.textContent = '';
+    let msg;
+    try { msg = await doLogin(form.login.value, form.pass.value); } catch (x) { msg = 'Ошибка: ' + (x.message || x); }
+    btn.disabled = false;
+    if (msg) { err.textContent = msg; form.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 300 }); return; }
+    location.href = './?w=' + account().folder;
+  };
+}
+function accDialog() {
+  const a = account();
+  if (a) {
+    dialog(`<h2>${esc(a.login)}</h2><p class="muted">Вы вошли. Ваши работы открываются на любом устройстве после входа.</p>
+      <div class="form"><a class="btn grad big" href="./?w=${a.folder}" style="justify-content:center;text-decoration:none">${ICON.list}<span>Мои работы</span></a>
+      <button class="btn big" id="logout">${ICON.out}<span>Выйти</span></button></div>`, box => {
+      box.querySelector('#logout').onclick = () => { store.set(ACC_KEY, null); closeDialog(); updateAcc(); location.href = './'; };
+    });
+  } else {
+    dialog(`<h2>Вход</h2><p class="muted">Чтобы смотреть свои работы с телефона или другого компьютера.</p>${loginForm('dlgLogin')}
+      <p class="hint">Аккаунта ещё нет? Его создаёт скрипт Bazis3D в Базисе: после выгрузки он предложит придумать логин и пароль.</p>`,
+      box => { bindLogin(box.querySelector('#dlgLogin')); box.querySelector('input').focus(); });
+  }
+}
+function updateAcc() {
+  const a = account();
+  $('#accName').textContent = a ? a.login : 'Войти';
+  $('#accBtn').onclick = accDialog;
+}
+
+// ------------------------------------------------------------ QR и «поделиться»
+/* global qrcode */
+function qrOf(text) { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q; }
+function qrSvg(text) {
+  const q = qrOf(text), n = q.getModuleCount();
+  let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  return `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><path d="${d}" fill="#111"/></svg>`;
+}
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+// Картинка для клиента: название, вид изделия, большой QR и ссылка.
+async function sharePng(url) {
+  try { await document.fonts.load('800 40px Manrope'); } catch { /* шрифт не загрузился */ }
+  const W2 = 1080, H2 = 1440, c = document.createElement('canvas'); c.width = W2; c.height = H2;
+  const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, W2, H2); bg.addColorStop(0, '#4f6bff'); bg.addColorStop(1, '#9a5cff');
+  g.fillStyle = bg; g.fillRect(0, 0, W2, H2);
+  g.fillStyle = '#fff'; roundRect(g, 50, 50, W2 - 100, H2 - 100, 44); g.fill();
+  g.fillStyle = '#141a26'; g.font = '800 56px Manrope, Arial'; g.textBaseline = 'top';
+  let t = model.name; while (t.length > 4 && g.measureText(t).width > W2 - 200) t = t.slice(0, -2);
+  if (t !== model.name) t += '…';
+  g.fillText(t, 100, 100);
+  g.fillStyle = '#677187'; g.font = '600 34px Manrope, Arial';
+  g.fillText((model.order ? model.order + ' · ' : '') + 'Наведите камеру на QR-код', 100, 176);
+  // Снимок 3D
+  let y = 250;
+  const shot = viewer && viewer.snapshot ? viewer.snapshot() : null;
+  if (shot && shot.width) {
+    const bw = W2 - 200, bh = 480, s = Math.min(bw / shot.width, bh / shot.height);
+    const w = shot.width * s, h = shot.height * s;
+    g.save(); roundRect(g, 100, y, bw, bh, 28); g.clip();
+    g.fillStyle = '#eef1f6'; g.fillRect(100, y, bw, bh);
+    g.drawImage(shot, 100 + (bw - w) / 2, y + (bh - h) / 2, w, h); g.restore();
+    y += bh + 40;
+  }
+  const q = qrOf(url), n = q.getModuleCount(), size = Math.min(520, H2 - y - 250), cell = Math.floor(size / n), qs = cell * n;
+  const qx = (W2 - qs) / 2;
+  g.fillStyle = '#111';
+  for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) if (q.isDark(yy, xx)) g.fillRect(qx + xx * cell, y + yy * cell, cell, cell);
+  y += qs + 30;
+  g.fillStyle = '#4f6bff'; g.font = '600 26px Manrope, Arial'; g.textAlign = 'center';
+  let u = url; while (u.length > 10 && g.measureText(u).width > W2 - 200) u = u.slice(0, -2);
+  g.fillText(u === url ? u : u + '…', W2 / 2, y);
+  g.fillStyle = '#141a26'; g.font = '800 34px Manrope, Arial';
+  g.fillText('Bazis3D', W2 / 2, H2 - 110);
+  return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+function fileName(s) { return String(s).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'model'; }
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch { const i = document.createElement('textarea'); i.value = t; document.body.appendChild(i); i.select(); const ok = document.execCommand('copy'); i.remove(); return ok; }
+}
+function shareDialog() {
+  let client = true;
+  const draw = box => {
+    const url = modelUrl(client);
+    box.querySelector('.qrwrap').innerHTML = qrSvg(url);
+    box.querySelector('#shLink').value = url;
+    box.querySelector('#shHint').textContent = client
+      ? 'Клиент увидит только 3D-модель: вращать, приближать, разносить детали. Без чертежей, присадки и бирок.'
+      : 'Полная ссылка для цеха: детали, чертежи, присадка, спецификация, чек-лист и бирки.';
+    box.querySelectorAll('.sw button').forEach(b => b.classList.toggle('on', (b.dataset.k === 'c') === client));
+  };
+  dialog(`<h2>Поделиться</h2><div class="muted">${esc(model.name)}</div>
+    ${CLIENT ? '' : '<div class="sw"><button data-k="c" class="on">Для клиента</button><button data-k="f">Для цеха</button></div>'}
+    <div class="qrwrap"></div>
+    <div class="linkrow"><input id="shLink" readonly><button class="btn primary" id="shCopy">${ICON.copy}<span>Копировать</span></button></div>
+    <div class="sharebtns">
+      <button class="btn big" id="shPng">${ICON.down}<span>Скачать QR</span></button>
+      <button class="btn grad big" id="shSend">${ICON.share}<span>Отправить</span></button>
+    </div>
+    <p class="hint" id="shHint"></p>`, box => {
+    draw(box);
+    box.querySelectorAll('.sw button').forEach(b => { b.onclick = () => { client = b.dataset.k === 'c'; draw(box); }; });
+    box.querySelector('#shLink').onclick = e => e.target.select();
+    box.querySelector('#shCopy').onclick = async () => { toast(await copyText(modelUrl(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
+    box.querySelector('#shPng').onclick = async () => {
+      const blob = await sharePng(modelUrl(client));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName(model.name) + ' — QR.png';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('✓ Картинка с QR сохранена');
+    };
+    box.querySelector('#shSend').onclick = async () => {
+      const url = modelUrl(client), text = model.name + ' — 3D-модель';
+      if (navigator.share) {
+        try {
+          const blob = await sharePng(url), file = new File([blob], fileName(model.name) + '.png', { type: 'image/png' });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ title: text, text: text + '\n' + url, files: [file] });
+          else await navigator.share({ title: text, text, url });
+        } catch { /* отменили */ }
+      } else { await copyText(text + '\n' + url); toast('✓ Текст со ссылкой скопирован — вставьте в мессенджер'); }
+    };
+  });
 }
 
 // ------------------------------------------------------------ главная
+const mcard = (w, m, i) => `<a class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" href="?${w ? 'w=' + w + '&' : ''}m=${encodeURIComponent(m.id)}">
+  <span class="mi">${ICON.cab}</span><b>${esc(m.name)}</b><span class="mo">${esc(m.order || '')}</span>
+  <small>${m.parts} дет. · ${new Date(m.date).toLocaleDateString('ru-RU')}</small></a>`;
+
+function landing() {
+  $('#home').innerHTML = `<div class="hero">
+    <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
+    <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
+    <p class="lead">Выгрузите модель скриптом Bazis3D — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
+    <div class="loginbox glass"><h3>Вход в аккаунт</h3>${loginForm('homeLogin')}
+      <p class="hint">Аккаунт создаёт скрипт в Базисе после выгрузки. Ссылку на папку компьютера скрипт тоже показывает — её можно открыть и без входа.</p></div>
+    <div class="feats">
+      <div class="feat" style="animation-delay:.2s"><span class="ic">${ICON.cube}</span><b>3D как в Базисе</b><span>Текстуры и цвета материалов, выборки на фасадах, зеркала, режим «Рентген».</span></div>
+      <div class="feat" style="animation-delay:.28s"><span class="ic">${ICON.share}</span><b>Ссылка для клиента</b><span>QR-картинка и ссылка: клиент крутит модель на телефоне без лишних деталей.</span></div>
+      <div class="feat" style="animation-delay:.36s"><span class="ic">${ICON.qr}</span><b>Бирки и чек-лист</b><span>QR на каждую деталь, чертёж с присадкой, сборка по сканеру.</span></div>
+    </div></div>`;
+  bindLogin($('#homeLogin'));
+}
+
 async function home() {
   $('#home').hidden = false;
   if (!W) {
-    $('#home').innerHTML = `<div class="doc"><h1>BazisQR</h1>
-      <p>У каждого компьютера своя папка с моделями.</p>
-      <p class="muted">Ссылку на папку показывает скрипт «BazisQR_Выгрузка» после выгрузки модели в Базисе. Сохраните её в закладки.</p></div>`;
-    return;
+    const a = account();
+    if (a) { location.replace('./?w=' + a.folder); return; }
+    landing(); return;
   }
+  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${LOGO}</div></div>`;
   let list = [];
   try { list = await (await fetch(`models/${W}/index.json`, { cache: 'no-cache' })).json(); } catch { list = []; }
-  $('#home').innerHTML = `<div class="doc"><h1>Модели</h1>
-    ${list.length ? '<div class="mlist">' + list.map(m => `<a class="mcard" href="?${wq}m=${encodeURIComponent(m.id)}"><b>${esc(m.name)}</b><span>${esc(m.order || '')}</span><small>${m.parts} дет. · ${new Date(m.date).toLocaleDateString('ru-RU')}</small></a>`).join('') + '</div>'
-      : '<p class="muted">Пока нет моделей. Запустите в Базисе скрипт «BazisQR_Выгрузка».</p>'}</div>`;
+  list.sort((x, y) => +new Date(y.date) - +new Date(x.date));
+  const a = account(), mine = a && a.folder === W;
+  const draw = q => {
+    const rows = list.filter(m => !q || (m.name + ' ' + (m.order || '')).toLowerCase().includes(q));
+    $('#mGrid').innerHTML = rows.map((m, i) => mcard(W, m, i)).join('') || '<p class="muted">Ничего не найдено.</p>';
+  };
+  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${mine ? esc(a.login) : 'Папка ' + esc(W.replace(/-[a-z0-9]{8}$/, '').toUpperCase())}</small><h1>${mine ? 'Мои работы' : 'Работы'}</h1></div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+    ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Запустите в Базисе скрипт «Bazis3D_Выгрузка».</p></div>`}</div>`;
+  if (list.length) draw('');
+  if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
 }
 
 // ------------------------------------------------------------ все папки (для владельца сайта)
@@ -74,13 +292,12 @@ async function allFolders(key) {
     return { d, list, last };
   }));
   folders.sort((a, b) => b.last - a.last);
-  const card = (d, m) => `<a class="mcard" href="?w=${d}&m=${encodeURIComponent(m.id)}"><b>${esc(m.name)}</b><span>${esc(m.order || '')}</span><small>${m.parts} дет. · ${new Date(m.date).toLocaleDateString('ru-RU')}</small></a>`;
   const pc = d => d.replace(/-[a-z0-9]{8}$/, '').toUpperCase();
   $('#home').innerHTML = `<div class="doc"><h1>Все папки</h1>
     <p class="muted">Компьютеров: ${folders.length}, моделей: ${folders.reduce((a, f) => a + f.list.length, 0)}.${ri ? '' : ' Список папок доступен только на опубликованном сайте.'}</p>
-    <div class="folders">${folders.map(f => `<section class="folder">
+    <div class="folders">${folders.map((f, i) => `<section class="folder" style="animation-delay:${i * 60}ms">
       <h2>${esc(pc(f.d))} <small>${f.list.length} мод.${f.last ? ' · последняя ' + new Date(f.last).toLocaleString('ru-RU') : ''}</small> <a href="?w=${f.d}"><small>открыть папку</small></a></h2>
-      ${f.list.length ? '<div class="mlist">' + f.list.map(m => card(f.d, m)).join('') + '</div>' : '<p class="muted">Пусто</p>'}
+      ${f.list.length ? '<div class="mlist">' + f.list.map((m, i) => mcard(f.d, m, i)).join('') + '</div>' : '<p class="muted">Пусто</p>'}
     </section>`).join('')}</div></div>`;
 }
 
@@ -92,23 +309,44 @@ function effectiveTheme() {
 }
 function initTheme() {
   const btn = $('#themeBtn');
-  const label = () => { btn.textContent = effectiveTheme() === 'dark' ? '☀' : '☾'; btn.title = effectiveTheme() === 'dark' ? 'Светлая тема' : 'Тёмная тема'; };
+  const sun = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const moon = '<svg viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z"/></svg>';
+  const label = () => { const d = effectiveTheme() === 'dark'; btn.innerHTML = d ? sun : moon; btn.title = d ? 'Светлая тема' : 'Тёмная тема'; };
   label();
   btn.onclick = () => {
     const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem('bqr-theme', next); } catch { /* приватный режим */ }
     label();
+    btn.animate([{ transform: 'rotate(-90deg) scale(.6)' }, { transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
     if (viewer) viewer.updateTheme();
   };
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { label(); if (viewer) viewer.updateTheme(); });
 }
 
 // ------------------------------------------------------------ вкладки
+// Ползунок под активной кнопкой (вкладки, «Цвет/Рентген»).
+function moveInd(wrap, ind, pad = 0) {
+  const b = wrap && wrap.querySelector('button.on');
+  if (!b || !ind) return;
+  ind.style.width = b.offsetWidth + 'px';
+  ind.style.transform = `translateX(${b.offsetLeft - pad}px)`;
+}
+const moveTabInd = () => moveInd($('#tabs'), $('#tabInd'));
+const moveSegInd = () => moveInd($('#modeSeg'), $('#modeSeg .segind'), 3);
+addEventListener('resize', () => { moveTabInd(); moveSegInd(); });
+if (document.fonts) document.fonts.ready.then(() => { moveTabInd(); moveSegInd(); });
+
 function showTab(t) {
+  if (CLIENT) t = '3d';
+  const changed = current !== t;
   current = t;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-  document.querySelectorAll('.page').forEach(s => { s.hidden = s.id !== 'tab-' + t; });
+  moveTabInd();
+  document.querySelectorAll('.page').forEach(s => {
+    s.hidden = s.id !== 'tab-' + t;
+    if (!s.hidden && changed) { s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter'); }
+  });
   if (t === '3d' && viewer) viewer.resize();
   if (t === 'parts') renderParts();
   if (t === 'spec') renderSpec();
@@ -130,19 +368,25 @@ function partCard(p) {
   const ed = edgesOf(p);
   const emat = [...new Set(ed.map(e => e.mat + (e.t ? ' ' + fmt(e.t) : '')))].join(', ');
   const chk = store.get('bqr-check-' + wq + model.id, {});
-  if (p.buy) {
+  const sw = m => { const i = (model.mats || {})[m]; return i ? `<i style="background:${i.tex ? `url(${i.tex})` : i.c || '#ccc'};background-size:cover"></i>` : '<i></i>'; };
+  if (CLIENT && !p.buy) {
+    card.innerHTML = `<div class="ch"><b>${esc(p.name || p.label)}</b><button class="x" data-act="close">✕</button></div>
+      <div class="cd">${fmt(p.L)} × ${fmt(p.W)} × ${fmt(p.t)} мм</div>
+      <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
+      <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button></div>`;
+  } else if (p.buy) {
     const f = model.furn[p.fi] || {};
     card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div><div class="cm">${esc(p.mat)}</div>`;
   } else {
     card.innerHTML = `<div class="ch"><span class="num">${p.n}</span><b>${esc(p.label)}</b>${chk[p.n] ? '<span class="ok">✓ есть</span>' : ''}<button class="x" data-act="close">✕</button></div>
       ${p.des && p.name && p.des !== p.name ? `<div class="cm">${esc(p.name)}</div>` : ''}
       <div class="cd">${fmt(p.L)} × ${fmt(p.W)} × ${fmt(p.t)} мм</div>
-      <div class="cm">${esc(p.mat)}</div>
+      <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
       <div class="cm">Блок: ${esc(p.block)} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
       <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}</div>`;
   }
-  card.hidden = false;
+  if (card.hidden) { card.hidden = false; } else card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' });
   card.onclick = e => {
     const a = e.target.dataset.act; if (!a) return;
     if (a === 'close') { viewer.select(null); partCard(null); }
@@ -381,20 +625,25 @@ async function loadModel(id) {
 
 async function openModel(id) {
   document.body.classList.add('has-model');
-  $('#tabs').hidden = false;
+  if (CLIENT) document.body.classList.add('client');
+  $('#tab-3d').hidden = false;
+  $('#canvas').innerHTML = `<div class="loading">${LOGO}<b>Загружаем модель…</b></div>`;
   const data = await loadModel(id);
   if (!data) {
-    $('#home').hidden = false; $('#tabs').hidden = true;
-    $('#home').innerHTML = `<div class="doc"><h1>Модель не найдена</h1><p class="muted">${esc(id)}</p><p><a href="./${W ? '?w=' + W : ''}">← Все модели</a></p></div>`;
+    $('#tab-3d').hidden = true;
+    $('#home').hidden = false;
+    $('#home').innerHTML = `<div class="doc empty"><h1>Модель не найдена</h1><p class="muted">${esc(id)}</p><p><a href="./${W ? '?w=' + W : ''}">← Все модели</a></p></div>`;
     return;
   }
   model = prepare(data);
-  document.title = model.name + ' — BazisQR';
+  if (!CLIENT) $('#tabs').hidden = false;
+  $('#shareBtn').hidden = false;
+  $('#shareBtn').onclick = shareDialog;
+  if (CLIENT) { $('#accBtn').hidden = true; $('#bHoles').hidden = true; document.querySelector('.brand').removeAttribute('href'); }
+  document.title = model.name + ' — Bazis3D';
   $('#title').textContent = model.name + (model.order ? ' · ' + model.order : '');
   blockOptions($('#blockSel')); blockOptions($('#pBlock'));
 
-  $('#tab-3d').hidden = false;
-  $('#canvas').innerHTML = '<div class="loading">Загрузка 3D…</div>';
   try {
     const { Viewer } = await import('./viewer.js');
     $('#canvas').innerHTML = '';
@@ -404,21 +653,23 @@ async function openModel(id) {
     viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, updateTheme() {}, ghost: false };
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
-  $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.setBlock(''); viewer.select(null); partCard(null); viewer.setExplode(0); $('#explode').value = 0; };
+  $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.select(null); partCard(null); viewer.setExplode(0, true); $('#explode').value = 0; viewer.setBlock(''); };
   $('#bHoles').onclick = e => { e.target.classList.toggle('on'); viewer.toggleHoles(e.target.classList.contains('on')); };
   $('#bFurn').onclick = e => { e.target.classList.toggle('on'); viewer.toggleFurn(e.target.classList.contains('on')); };
   $('#explode').oninput = e => viewer.setExplode(e.target.value / 100 * 0.8);
   document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => viewer.fit(b.dataset.view); });
   const setMode = m => {
     document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
-    viewer.setMode(m); store.set('bqr-mode', m);
+    viewer.setMode(m); store.set('bqr-mode', m); moveSegInd();
   };
   document.querySelectorAll('#modeSeg button').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
   setMode(store.get('bqr-mode', 'color') === 'xray' ? 'xray' : 'color');
   document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
 
   const d = +params.get('d');
+  current = '';
   showTab(params.get('tab') || '3d');
+  if (!(d && model.byN.get(d)) && viewer.intro) { viewer.intro(); if (CLIENT) setTimeout(() => viewer.spin(true), 1500); }
   if (d && model.byN.get(d)) {
     const p = model.byN.get(d);
     pick(p, { ghost: true, focus: true });
@@ -436,6 +687,7 @@ async function openModel(id) {
 
 const mid = params.get('m');
 initTheme();
+updateAcc();
 if (W) document.querySelector('.brand').href = './?w=' + W;
 if (params.get('all')) allFolders(params.get('all'));
 else if (mid) openModel(mid); else home();

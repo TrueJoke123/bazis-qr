@@ -26,15 +26,59 @@ export class Viewer {
     this.holeGroup = new THREE.Group(); this.holeGroup.visible = false; this.scene.add(this.holeGroup);
     this.items = [];
     this.selected = null; this.ghost = false; this.explode = 0; this.block = ''; this.showFurn = true;
+    this.tweens = [];
     this.build();
-    this.fit('iso');
-
-    new ResizeObserver(() => this.resize()).observe(el);
     this.resize();
-    const tick = () => { if (this.controls.update()) this.render(); requestAnimationFrame(tick); };
+    this.fit('iso', null, false);
+    new ResizeObserver(() => this.resize()).observe(el);
+    const tick = now => {
+      let dirty = this.controls.update();
+      if (this.tweens.length) {
+        dirty = true;
+        this.tweens = this.tweens.filter(t => {
+          const k = Math.min(1, Math.max(0, (now - t.t0) / t.dur));
+          t.step(t.ease ? t.ease(k) : k);
+          return k < 1;
+        });
+      }
+      if (dirty) this.render();
+      requestAnimationFrame(tick);
+    };
     requestAnimationFrame(tick);
     this.bindPick();
+    this.controls.addEventListener('start', () => { this.controls.autoRotate = false; });
   }
+
+  // Анимация: step(k) вызывается каждый кадр, k от 0 до 1. key — чтобы новая анимация того же вида заменяла старую.
+  tween(dur, step, key, ease = easeOut) {
+    if (key) this.tweens = this.tweens.filter(t => t.key !== key);
+    this.tweens.push({ t0: performance.now(), dur, step, key, ease });
+  }
+
+  // Сборка при открытии: детали опускаются на место снизу вверх, по очереди.
+  intro() {
+    const size = this.bbox.getSize(new THREE.Vector3());
+    const lift = Math.max(size.y, 400) * 0.6;
+    const ys = this.items.map(it => it.center.y);
+    const y0 = Math.min(...ys), y1 = Math.max(...ys), span = Math.max(y1 - y0, 1);
+    const n = this.items.length, total = Math.min(1400, 500 + n * 12);
+    for (const it of this.items) {
+      const delay = (it.center.y - y0) / span * (total - 500) + Math.random() * 80;
+      it.lift = lift;
+      this.placeItem(it);
+      const t0 = performance.now() + delay;
+      this.tweens.push({ t0, dur: 650, ease: easeOutBack, step: k => { it.lift = lift * (1 - k); this.placeItem(it); } });
+    }
+    this.render();
+  }
+
+  placeItem(it) {
+    it.obj.position.copy(it.center).sub(this.center).multiplyScalar(this.explode);
+    if (it.lift) it.obj.position.y += it.lift;
+  }
+
+  // Медленное вращение (для клиента) — до первого касания.
+  spin(on) { this.controls.autoRotate = on; this.controls.autoRotateSpeed = 0.8; }
 
   build() {
     const lineMat = new THREE.LineBasicMaterial({ color: 0x1b1f24, transparent: true, opacity: 0.45 });
@@ -78,12 +122,9 @@ export class Viewer {
       }
       const info = mats[p.mat];
       const map = p.buy ? null : texOf(info);
-      // Без текстуры и с выключенным «использовать цвет» Базис показывает деталь серой.
-      const flatCol = info && info.c ? (info.cu === 0 && !info.tex ? '#b9b9b9' : info.c) : '';
+      // Правило: есть текстура — берём текстуру, нет — цвет материала из Базиса (ЛДСП, МДФ, зеркало, стекло…).
       const mirror = (info && info.mir > 0) || /зеркал/i.test(p.mat);
-      // Цвет зеркала без текстуры — по названию детали (бронза, графит), как его обычно называют в Базисе.
-      const tint = /бронз/i.test(p.name) ? '#8a6a48' : /графит|сер/i.test(p.name) ? '#5d6166' : '#c7cfd4';
-      const col = p.buy ? '#a7adb5' : (mirror && !map ? tint : (flatCol || p.col || matColor(p.mat)));
+      const col = p.buy ? '#a7adb5' : ((info && info.c) || p.col || matColor(p.mat));
       const trv = info && info.tr > 0 ? (info.tr > 1 ? info.tr / 100 : info.tr) : 0;
       const glass = !mirror && (trv > 0 || /стекл/i.test(p.mat));
       const glassOp = trv > 0 ? Math.min(0.9, Math.max(0.2, 1 - trv)) : 0.35;
@@ -151,6 +192,7 @@ export class Viewer {
     this.render();
   }
   render() { this.renderer.render(this.scene, this.camera); }
+  snapshot() { this.render(); return this.renderer.domElement; }
 
   visibleBox() {
     const b = new THREE.Box3();
@@ -158,7 +200,7 @@ export class Viewer {
     return b.isEmpty() ? this.bbox.clone() : b;
   }
 
-  fit(view = 'iso', box) {
+  fit(view = 'iso', box, animate = true) {
     box = box || this.visibleBox();
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
     const r = Math.max(s.length() / 2, 50);
@@ -167,16 +209,38 @@ export class Viewer {
     const dist = r / Math.sin(Math.min(vf, hf)) * 1.02;
     const dirs = { front: [0, 0, 1], side: [1, 0, 0], top: [0, 1, 0.0001], iso: [0.55, 0.45, 1] };
     const d = new THREE.Vector3(...(dirs[view] || dirs.iso)).normalize();
-    this.camera.position.copy(c).addScaledVector(d, dist);
-    this.controls.target.copy(c);
-    this.camera.near = dist / 100; this.camera.far = dist * 20; this.camera.updateProjectionMatrix();
-    this.controls.update(); this.render();
+    const toPos = c.clone().addScaledVector(d, dist);
+    this.camera.near = Math.min(this.camera.near, dist / 100); this.camera.far = Math.max(this.camera.far, dist * 20);
+    this.camera.updateProjectionMatrix();
+    if (!animate) {
+      this.camera.near = dist / 100; this.camera.far = dist * 20; this.camera.updateProjectionMatrix();
+      this.camera.position.copy(toPos); this.controls.target.copy(c);
+      this.controls.update(); this.render(); return;
+    }
+    // Плавный перелёт камеры: по сфере вокруг цели, чтобы не проходить сквозь изделие.
+    const fromT = this.controls.target.clone(), fromP = this.camera.position.clone();
+    const fromOff = fromP.clone().sub(fromT), toOff = toPos.clone().sub(c);
+    const r0 = fromOff.length(), r1 = toOff.length();
+    const q0 = new THREE.Quaternion(), q = new THREE.Quaternion().setFromUnitVectors(fromOff.clone().normalize(), toOff.clone().normalize());
+    const dir0 = fromOff.clone().normalize();
+    this.tween(700, k => {
+      const qq = q0.clone().slerp(q, k);
+      const off = dir0.clone().applyQuaternion(qq).multiplyScalar(r0 + (r1 - r0) * k);
+      this.controls.target.copy(fromT).lerp(c, k);
+      this.camera.position.copy(this.controls.target).add(off);
+      if (k === 1) { this.camera.near = dist / 100; this.camera.far = dist * 20; this.camera.updateProjectionMatrix(); }
+    }, 'cam', easeInOut);
   }
 
-  setExplode(k) {
-    this.explode = k;
-    for (const it of this.items) it.obj.position.copy(it.center).sub(this.center).multiplyScalar(k);
-    this.render();
+  setExplode(k, animate = false) {
+    if (!animate) {
+      this.tweens = this.tweens.filter(t => t.key !== 'explode');
+      this.explode = k;
+      for (const it of this.items) this.placeItem(it);
+      this.render(); return;
+    }
+    const from = this.explode;
+    this.tween(600, e => { this.explode = from + (k - from) * e; for (const it of this.items) this.placeItem(it); }, 'explode', easeInOut);
   }
 
   applyVisibility() {
@@ -236,3 +300,7 @@ export class Viewer {
   toggleHoles(on) { this.holeGroup.visible = on; this.render(); }
   toggleFurn(on) { this.showFurn = on; this.applyVisibility(); }
 }
+
+const easeOut = k => 1 - Math.pow(1 - k, 3);
+const easeInOut = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const easeOutBack = k => { const c1 = 1.2, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
