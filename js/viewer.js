@@ -51,6 +51,8 @@ export class Viewer {
         // Размер текстуры в мм: из Базиса, иначе считаем 1 px исходной картинки = 1 мм.
         const w = info.tw || info.pw || 1000, h = info.th || info.ph || 1000;
         t.repeat.set(1 / w, 1 / h);
+        if (info.ang) t.rotation = info.ang * Math.PI / 180;
+        if (info.dx || info.dy) t.offset.set((info.dx || 0) / w, (info.dy || 0) / h);
         texCache.set(info.tex, t);
       }
       return texCache.get(info.tex);
@@ -76,11 +78,18 @@ export class Viewer {
       }
       const info = mats[p.mat];
       const map = p.buy ? null : texOf(info);
-      const col = p.buy ? '#a7adb5' : ((info && info.c) || p.col || matColor(p.mat));
-      const mirror = /зеркал/i.test(p.mat), glass = !mirror && /стекл/i.test(p.mat);
+      // Без текстуры и с выключенным «использовать цвет» Базис показывает деталь серой.
+      const flatCol = info && info.c ? (info.cu === 0 && !info.tex ? '#b9b9b9' : info.c) : '';
+      const mirror = (info && info.mir > 0) || /зеркал/i.test(p.mat);
+      // Цвет зеркала без текстуры — по названию детали (бронза, графит), как его обычно называют в Базисе.
+      const tint = /бронз/i.test(p.name) ? '#8a6a48' : /графит|сер/i.test(p.name) ? '#5d6166' : '#c7cfd4';
+      const col = p.buy ? '#a7adb5' : (mirror && !map ? tint : (flatCol || p.col || matColor(p.mat)));
+      const trv = info && info.tr > 0 ? (info.tr > 1 ? info.tr / 100 : info.tr) : 0;
+      const glass = !mirror && (trv > 0 || /стекл/i.test(p.mat));
+      const glassOp = trv > 0 ? Math.min(0.9, Math.max(0.2, 1 - trv)) : 0.35;
       const mat = new THREE.MeshStandardMaterial({ color: map ? '#ffffff' : col, map,
-        roughness: p.buy ? 0.4 : (mirror ? 0.12 : glass ? 0.05 : 0.8), metalness: p.buy ? 0.5 : (mirror ? 0.85 : 0),
-        transparent: true, opacity: glass ? 0.35 : 1,
+        roughness: p.buy ? 0.4 : (mirror ? 0.3 : glass ? 0.05 : 0.8), metalness: p.buy ? 0.5 : (mirror ? 0.25 : 0),
+        transparent: true, opacity: glass ? glassOp : 1,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       const mesh = new THREE.Mesh(geo, mat);
       const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), lineMat.clone());
@@ -90,7 +99,7 @@ export class Viewer {
       const inner = new THREE.Group(); inner.matrixAutoUpdate = false; inner.matrix.copy(M); inner.add(g);
       const outer = new THREE.Group(); outer.add(inner);
       this.root.add(outer);
-      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? 0.35 : 1 };
+      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? glassOp : 1 };
       this.items.push(mesh.userData.item);
     }
     // Фурнитура без своей геометрии — полупрозрачный габарит.
