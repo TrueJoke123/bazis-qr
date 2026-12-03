@@ -220,34 +220,68 @@ export class Viewer {
       return out;
     };
 
-    // Ящики
-    const drawerKey = it => {
-      const p = it.part;
-      const m = /ЯЩ(?:ИК)?[\s.-]*(\d+)/i.exec(p.name || '');
-      if (m) return (p.block || '') + '#' + m[1];
-      const seg = (p.path || '').split(' / ').reverse().find(x => /ящик/i.test(x));
-      return seg ? (p.block || '') + '@' + seg : '';
+    // Ящики. Детали ящика: «ЯЩ-N» в названии (группа по номеру), «… ящ.» в названии
+    // или «Ящик…» в пути (компонент Базиса) — такие группируем по касанию друг с другом.
+    const isDrawer = it => {
+      const p = it.part, nm = p.name || '';
+      if (/ЯЩ(?:ИК)?[\s.-]*\d+/i.test(nm)) return 'n';
+      if (/ПЛ/.test(nm)) return '';
+      if (/(^|[\s.])ящ\.?(\s|$)/i.test(nm) || (p.path || '').split(' / ').some(x => /ящик/i.test(x))) return 'g';
+      return '';
     };
-    const groups = new Map();
-    for (const it of items) { const k = drawerKey(it); if (k) { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); } }
-    for (const [, list] of groups) {
+    const groups = new Map(), loose = [];
+    for (const it of items) {
+      const t = isDrawer(it); if (!t) continue;
+      if (t === 'n') { const k = (it.part.block || '') + '#' + /ЯЩ(?:ИК)?[\s.-]*(\d+)/i.exec(it.part.name)[1]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+      else loose.push(it);
+    }
+    // Связные группы по касанию габаритов (два одинаковых ящика в одном компоненте разделяются).
+    const par = loose.map((_, i) => i), root = i => par[i] === i ? i : (par[i] = root(par[i]));
+    const grown = loose.map(it => it.box.clone().expandByScalar(1));
+    for (let i = 0; i < loose.length; i++) for (let j = i + 1; j < loose.length; j++) if (grown[i].intersectsBox(grown[j])) par[root(i)] = root(j);
+    loose.forEach((it, i) => { const k = 'g' + root(i); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); });
+
+    const isFacadeName = it => /^ф[\s.-]|фасад/i.test(it.part.name || '');
+    const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+    // Фасад ящика: тонкая вертикальная деталь сразу перед коробом ящика, по размеру как ящик.
+    const findFront = (B, list) => {
+      let best = null, bestS = 0;
+      for (const it of items) {
+        if (used.has(it) || it.part.buy || list.includes(it)) continue;
+        const n = normalOf(it); if (Math.abs(n.y) > 0.3) continue;
+        const ax = Math.abs(n.x) > Math.abs(n.z) ? 'x' : 'z', oa = ax === 'x' ? 'z' : 'x', fb = it.box;
+        if (fb.max[ax] - fb.min[ax] > 60) continue;
+        const before = fb.min[ax] >= B.max[ax] - 30 && fb.min[ax] <= B.max[ax] + 60;
+        const behind = fb.max[ax] <= B.min[ax] + 30 && fb.max[ax] >= B.min[ax] - 60;
+        if (!before && !behind) continue;
+        const oy = ov(fb.min.y, fb.max.y, B.min.y, B.max.y) / Math.max(1, B.max.y - B.min.y);
+        const oo = ov(fb.min[oa], fb.max[oa], B.min[oa], B.max[oa]) / Math.max(1, B.max[oa] - B.min[oa]);
+        if (oy < 0.5 || oo < 0.6) continue;
+        if (fb.max.y - fb.min.y > (B.max.y - B.min.y) * 2.5 + 150) continue;   // это дверь перед несколькими ящиками
+        const sc = oy * oo + (isFacadeName(it) ? 0.5 : 0);
+        if (sc > bestS) { bestS = sc; best = it; }
+      }
+      return best;
+    };
+    for (const [, list0] of groups) {
+      let list = list0;
       if (list.length < 2) continue;
-      const box = new THREE.Box3(); list.forEach(it => box.union(it.box));
-      const front = list.find(it => /^ф[\s.-]|фасад/i.test(it.part.name || '')) || null;
+      let front = list.find(isFacadeName) || null;
+      const body = new THREE.Box3(); list.filter(it => it !== front).forEach(it => body.union(it.box));
+      if (!front) { front = findFront(body, list); if (front) list = list.concat([front]); }
       let dir;
       if (front) dir = normalOf(front);
-      else { const s = box.getSize(new THREE.Vector3()); dir = s.x < s.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1); }
+      else { const s = body.getSize(new THREE.Vector3()); dir = s.x < s.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1); }
       dir.y = 0; if (dir.lengthSq() < 1e-6) continue; dir.normalize();
-      const c = box.getCenter(new THREE.Vector3());
-      // Фасад ящика спереди: направление — от середины ящика к фасаду.
+      const c = body.getCenter(new THREE.Vector3());
+      // Направление — от короба ящика к фасаду (наружу).
       const ref = front ? front.center.clone().sub(c) : c.clone().sub(blockCenter(list[0]));
       if (dir.dot(ref) < 0) dir.negate();
       list.forEach(it => used.add(it));
       const extra = front ? attach(front.box, dir, new THREE.Vector3().crossVectors(Y, dir).normalize()) : [];
       extra.forEach(it => used.add(it));
-      const [d0, d1] = range(box, dir);
-      const m = { type: 'drawer', items: list.concat(extra), dir, dist: Math.min(Math.max((d1 - d0) * 0.7, 150), 600), k: 0 };
-      this.movers.push(m);
+      const [d0, d1] = range(body, dir);
+      this.movers.push({ type: 'drawer', items: list.concat(extra), dir, dist: Math.min(Math.max((d1 - d0) * 0.7, 150), 600), k: 0 });
     }
 
     // Двери
@@ -270,8 +304,28 @@ export class Viewer {
       if (n.dot(c.clone().sub(bc)) < 0) n.negate();
       const h = new THREE.Vector3().crossVectors(Y, n).normalize();
       used.add(it);
-      const extra = attach(it.box, n, h); extra.forEach(x => used.add(x));
-      const [h0, h1] = range(it.box, h), [n0, n1] = range(it.box, n), y0 = it.box.min.y, y1 = it.box.max.y;
+      // Рамочная дверь (алюминиевый профиль + стекло): петли в одном профиле —
+      // собираем все касающиеся детали в той же плоскости.
+      const frame = [it], dbox = it.box.clone();
+      {
+        const [hh0, hh1] = range(it.box, h);
+        if (Math.min(hh1 - hh0, it.box.max.y - it.box.min.y) < 80) {
+          const [s0, s1] = range(it.box, n);
+          let grew = true;
+          while (grew) {
+            grew = false;
+            const g = dbox.clone().expandByScalar(1.5);
+            for (const o of items) {
+              if (used.has(o) || o.part.buy || !g.intersectsBox(o.box)) continue;
+              const [o0, o1] = range(o.box, n);
+              if (o1 - o0 > 60 || o0 < s0 - 15 || o1 > s1 + 15) continue;
+              used.add(o); frame.push(o); dbox.union(o.box); grew = true;
+            }
+          }
+        }
+      }
+      const extra = frame.slice(1).concat(attach(dbox, n, h)); extra.forEach(x => used.add(x));
+      const [h0, h1] = range(dbox, h), [n0, n1] = range(dbox, n), y0 = dbox.min.y, y1 = dbox.max.y;
       let edge;
       if (dc.cups.length) {
         const m = new THREE.Vector3(); dc.cups.forEach(p => m.add(p)); m.multiplyScalar(1 / dc.cups.length);
@@ -290,8 +344,9 @@ export class Viewer {
       const ang = edge === 'l' || edge === 'r' ? THREE.MathUtils.degToRad(100) : THREE.MathUtils.degToRad(80);
       // Направление поворота: свободный край уходит наружу.
       const q = new THREE.Quaternion().setFromAxisAngle(axis, 0.2);
-      const moved = c.clone().sub(pivot).applyQuaternion(q).add(pivot);
-      const sign = moved.sub(c).dot(n) >= 0 ? 1 : -1;
+      const dmid = dbox.getCenter(new THREE.Vector3());
+      const moved = dmid.clone().sub(pivot).applyQuaternion(q).add(pivot);
+      const sign = moved.sub(dmid).dot(n) >= 0 ? 1 : -1;
       this.movers.push({ type: 'door', items: [it].concat(extra), pivot, axis, angle: ang * sign, k: 0 });
     }
     for (const m of this.movers) for (const it of m.items) it.mover = m;
@@ -433,6 +488,18 @@ export class Viewer {
     let down = null;
     const cv = this.renderer.domElement;
     cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+    // Средняя кнопка (колёсико) по двери или ящику — открыть / закрыть.
+    this.controls.mouseButtons.MIDDLE = null;
+    cv.addEventListener('mousedown', e => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      const r = cv.getBoundingClientRect();
+      v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+      ray.setFromCamera(v, this.camera);
+      const hit = ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false)[0];
+      if (hit && hit.object.userData.item.mover) this.toggleMover(hit.object.userData.item.mover);
+    });
+    cv.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
     // Двойной щелчок по двери или ящику — открыть / закрыть.
     cv.addEventListener('dblclick', e => {
       const r = cv.getBoundingClientRect();
