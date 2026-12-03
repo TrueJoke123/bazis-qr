@@ -42,7 +42,8 @@ const ICON = {
   list: '<svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>',
-  out: '<svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>'
+  out: '<svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>'
 };
 const LOGO = '<svg class="spinner" viewBox="0 0 32 32"><defs><linearGradient id="lg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d8bff"/><stop offset="1" stop-color="#b06dff"/></linearGradient></defs><path d="M16 2 29 9v14l-13 7-13-7V9z" fill="url(#lg2)"/><path d="M16 16 29 9M16 16 3 9M16 16v14" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" fill="none"/></svg>';
 
@@ -221,7 +222,8 @@ function qrSvg(text) {
 }
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 // Картинка для клиента: название, вид изделия, большой QR и ссылка.
-async function sharePng(url) {
+async function sharePng(url, info) {
+  info = info || { name: model.name, order: model.order, shot: (viewer && viewer.snapshot ? viewer.snapshot() : null) };
   try { await document.fonts.load('800 40px Manrope'); } catch { /* шрифт не загрузился */ }
   const W2 = 1080, H2 = 1440, c = document.createElement('canvas'); c.width = W2; c.height = H2;
   const g = c.getContext('2d');
@@ -229,14 +231,14 @@ async function sharePng(url) {
   g.fillStyle = bg; g.fillRect(0, 0, W2, H2);
   g.fillStyle = '#fff'; roundRect(g, 50, 50, W2 - 100, H2 - 100, 44); g.fill();
   g.fillStyle = '#141a26'; g.font = '800 56px Manrope, Arial'; g.textBaseline = 'top';
-  let t = model.name; while (t.length > 4 && g.measureText(t).width > W2 - 200) t = t.slice(0, -2);
-  if (t !== model.name) t += '…';
+  let t = info.name; while (t.length > 4 && g.measureText(t).width > W2 - 200) t = t.slice(0, -2);
+  if (t !== info.name) t += '…';
   g.fillText(t, 100, 100);
   g.fillStyle = '#677187'; g.font = '600 34px Manrope, Arial';
-  g.fillText((model.order ? model.order + ' · ' : '') + 'Наведите камеру на QR-код', 100, 176);
+  g.fillText((info.order ? info.order + ' · ' : '') + 'Наведите камеру на QR-код', 100, 176);
   // Снимок 3D
   let y = 250;
-  const shot = viewer && viewer.snapshot ? viewer.snapshot() : null;
+  const shot = info.shot;
   if (shot && shot.width) {
     const bw = W2 - 200, bh = 480, s = Math.min(bw / shot.width, bh / shot.height);
     const w = shot.width * s, h = shot.height * s;
@@ -262,10 +264,13 @@ async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; }
   catch { const i = document.createElement('textarea'); i.value = t; document.body.appendChild(i); i.select(); const ok = document.execCommand('copy'); i.remove(); return ok; }
 }
-function shareDialog() {
+function shareDialog(src) {
   let client = true;
+  const name = src ? src.name : model.name;
+  const link = cl => src ? `${BASE}?s=${src.code}${cl ? '' : '&f=1'}` : modelUrl(cl);
+  const pinfo = cl => src ? { name: src.name, order: src.ord, shot: null } : undefined;
   const draw = box => {
-    const url = modelUrl(client);
+    const url = link(client);
     box.querySelector('.qrwrap').innerHTML = qrSvg(url);
     box.querySelector('#shLink').value = url;
     box.querySelector('#shHint').textContent = client
@@ -273,8 +278,8 @@ function shareDialog() {
       : 'Полная ссылка для цеха: детали, чертежи, присадка, спецификация, чек-лист и бирки.';
     box.querySelectorAll('.sw button').forEach(b => b.classList.toggle('on', (b.dataset.k === 'c') === client));
   };
-  dialog(`<h2>Поделиться</h2><div class="muted">${esc(model.name)}</div>
-    ${CLIENT ? '' : '<div class="sw"><button data-k="c" class="on">Для клиента</button><button data-k="f">Для цеха</button></div>'}
+  dialog(`<h2>Поделиться</h2><div class="muted">${esc(name)}</div>
+    ${(CLIENT && !src) ? '' : '<div class="sw"><button data-k="c" class="on">Для клиента</button><button data-k="f">Для цеха</button></div>'}
     <div class="qrwrap"></div>
     <div class="linkrow"><input id="shLink" readonly><button class="btn primary" id="shCopy">${ICON.copy}<span>Копировать</span></button></div>
     <div class="sharebtns">
@@ -285,18 +290,18 @@ function shareDialog() {
     draw(box);
     box.querySelectorAll('.sw button').forEach(b => { b.onclick = () => { client = b.dataset.k === 'c'; draw(box); }; });
     box.querySelector('#shLink').onclick = e => e.target.select();
-    box.querySelector('#shCopy').onclick = async () => { toast(await copyText(modelUrl(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
+    box.querySelector('#shCopy').onclick = async () => { toast(await copyText(link(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
     box.querySelector('#shPng').onclick = async () => {
-      const blob = await sharePng(modelUrl(client));
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName(model.name) + ' — QR.png';
+      const blob = await sharePng(link(client), pinfo(client));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName(name) + ' — QR.png';
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       toast('✓ Картинка с QR сохранена');
     };
     box.querySelector('#shSend').onclick = async () => {
-      const url = modelUrl(client), text = model.name + ' — 3D-модель';
+      const url = link(client), text = name + ' — 3D-модель';
       if (navigator.share) {
         try {
-          const blob = await sharePng(url), file = new File([blob], fileName(model.name) + '.png', { type: 'image/png' });
+          const blob = await sharePng(url, pinfo(client)), file = new File([blob], fileName(name) + '.png', { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ title: text, text: text + '\n' + url, files: [file] });
           else await navigator.share({ title: text, text, url });
         } catch { /* отменили */ }
@@ -305,14 +310,36 @@ function shareDialog() {
   });
 }
 
+// Действия на карточке модели в списке (поделиться / удалить). true — если обработал.
+async function modelCardAction(e, after) {
+  const btn = e.target.closest('button[data-act]'); if (!btn) return false;
+  const act = btn.dataset.act;
+  if (act !== 'share' && act !== 'del') return false;
+  const card = btn.closest('.mcard'); if (!card) return false;
+  const { id, code, name, ord } = card.dataset;
+  if (act === 'share') { if (!code) { toast('У модели пока нет ссылки — откройте её один раз'); return true; } shareDialog({ name, ord, code }); return true; }
+  if (!confirm(`Удалить модель «${name}»? Отменить нельзя.`)) return true;
+  btn.disabled = true;
+  try { await api.deleteModel(id); toast('✓ Модель удалена'); if (after) after(); }
+  catch (x) { toast('Ошибка: ' + (x.message || x)); btn.disabled = false; }
+  return true;
+}
+
 // ------------------------------------------------------------ главная
 const mcard = (w, m, i) => `<a class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" href="?${w ? 'w=' + w + '&' : ''}m=${encodeURIComponent(m.id)}">
   <span class="mi">${ICON.cab}</span><b>${esc(m.name)}</b><span class="mo">${esc(m.order || '')}</span>
   <small>${m.parts} дет. · ${new Date(m.date).toLocaleDateString('ru-RU')}</small></a>`;
 // Карточка модели из Supabase (ссылка ?id=<uuid>).
-const smcard = (m, i) => `<a class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" href="?id=${encodeURIComponent(m.id)}">
-  <span class="mi">${ICON.cab}</span><b>${esc(m.name)}</b><span class="mo">${esc(m.ord || '')}</span>
-  <small>${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small></a>`;
+const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" data-id="${esc(m.id)}" data-code="${esc(m.share_code || '')}" data-name="${esc(m.name)}" data-ord="${esc(m.ord || '')}">
+  <a class="mcard-link" href="?id=${encodeURIComponent(m.id)}">
+    <span class="mi">${ICON.cab}</span><b>${esc(m.name)}</b><span class="mo">${esc(m.ord || '')}</span>
+    <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
+  </a>
+  <div class="mcard-acts">
+    <button class="micon" data-act="share" title="Поделиться">${ICON.share}</button>
+    <button class="micon del" data-act="del" title="Удалить">${ICON.trash}</button>
+  </div>
+</div>`;
 
 function landing() {
   $('#home').innerHTML = `<div class="hero">
@@ -341,7 +368,7 @@ async function myWorks() {
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${me.role === 'admin' ? ' · админ' : ''}</small><h1>Мои работы</h1></div>
       <span class="muted">${list.length} мод.</span><span class="sp"></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».</p></div>`}</div>`;
-  if (list.length) draw('');
+  if (list.length) { draw(''); $('#mGrid').onclick = e => modelCardAction(e, myWorks); }
   if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
 }
 
@@ -927,16 +954,38 @@ async function adminPage() {
       <div class="stat"><b>${models.length}</b><span>моделей</span></div>
     </div>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <input id="uSearch" type="search" placeholder="Поиск по логину или почте" style="margin:14px 0">
-    <div id="uList">${users.map(userSection).join('') || '<p class="muted">Пользователей пока нет.</p>'}</div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})</button><button data-view="models">Все модели (${models.length})</button></div>
+    <div id="admUsers">
+      <input id="uSearch" type="search" placeholder="Поиск по логину или почте" style="margin:14px 0">
+      <div id="uList">${users.map(userSection).join('') || '<p class="muted">Пользователей пока нет.</p>'}</div>
+    </div>
+    <div id="admModels" hidden>
+      <input id="mSearchAll" type="search" placeholder="Поиск по названию, заказу или логину" style="margin:14px 0">
+      <div class="mlist" id="allGrid"></div>
+    </div>
   </div>`;
 
+  const loginOf = id => (users.find(u => u.id === id) || {}).login || '—';
+  const allSorted = [...models].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  const drawAll = q => {
+    const rows = allSorted.filter(m => !q || (m.name + ' ' + (m.ord || '') + ' ' + loginOf(m.owner)).toLowerCase().includes(q));
+    $('#allGrid').innerHTML = rows.map((m, i) => smcard(m, i, loginOf(m.owner))).join('') || '<p class="muted">Ничего не найдено.</p>';
+  };
+  drawAll('');
+  $('#allGrid').onclick = e => modelCardAction(e, adminPage);
+  $('#mSearchAll').oninput = e => drawAll(e.target.value.trim().toLowerCase());
+  document.querySelectorAll('.admsw button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.admsw button').forEach(x => x.classList.toggle('on', x === b));
+    $('#admUsers').hidden = b.dataset.view !== 'users';
+    $('#admModels').hidden = b.dataset.view !== 'models';
+  });
   const list = $('#uList');
   $('#uSearch').oninput = e => {
     const q = e.target.value.trim().toLowerCase();
     list.innerHTML = users.filter(u => !q || (u.login + ' ' + (u.email || '')).toLowerCase().includes(q)).map(userSection).join('') || '<p class="muted">Никого не найдено.</p>';
   };
   list.onclick = async e => {
+    if (await modelCardAction(e, adminPage)) return;
     const btn = e.target.closest('button[data-act]'); if (!btn) return;
     const id = btn.dataset.id, act = btn.dataset.act, u = users.find(x => x.id === id);
     if (act === 'block') {

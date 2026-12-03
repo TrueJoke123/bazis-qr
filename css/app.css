@@ -337,3 +337,15 @@ h2 small { font-weight: 500; }
 :root[data-theme="dark"] .badge.adm { background: #23305e; color: #a9bcff; }
 :root[data-theme="dark"] .badge.blk { background: #4a2330; color: #ff9d9d; }
 :root[data-theme="dark"] .vtable > div { border-color: #262a35; }
+
+
+/* ---------- карточка модели: тело-ссылка + действия (поделиться/удалить) */
+.mcard-link { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: var(--ink); }
+.mcard-acts { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; opacity: 0; transform: translateY(-4px); transition: opacity .2s, transform .2s; }
+.mcard:hover .mcard-acts, .mcard:focus-within .mcard-acts { opacity: 1; transform: none; }
+@media (hover: none) { .mcard-acts { opacity: 1; transform: none; } }
+.micon { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); display: grid; place-items: center; cursor: pointer; transition: color .2s, border-color .2s, background .2s; }
+.micon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.micon:hover { color: var(--accent); border-color: var(--accent); }
+.micon.del:hover { color: #e5484d; border-color: #e5484d; background: color-mix(in srgb, #e5484d 8%, transparent); }
+.admsw { width: auto; display: inline-flex; margin: 14px 0 4px; }
