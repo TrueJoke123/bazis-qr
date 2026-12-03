@@ -133,6 +133,14 @@ $$;
 grant execute on function public.visit_stats() to authenticated;
 
 -- ====================================================================
+-- ПРАВА ДОСТУПА (табличные GRANT'ы; строки всё равно фильтрует RLS выше)
+-- ====================================================================
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select, insert, update, delete on public.models   to authenticated;
+grant select on public.visits to authenticated;
+
+-- ====================================================================
 -- ПОСЛЕ ПЕРВОЙ РЕГИСТРАЦИИ: сделать себя админом (поменяйте логин).
 --   update public.profiles set role = 'admin' where login = 'ваш_логин';
 -- ====================================================================
