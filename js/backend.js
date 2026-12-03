@@ -10,7 +10,7 @@ export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
 
 // Служебный адрес для аккаунтов без почты: login@users.profi3d.
 // Настоящая почта (если её указали) становится адресом входа — тогда работает сброс пароля.
-const SYNTH_DOMAIN = 'users.profi3d';
+const SYNTH_DOMAIN = 'users.profi3d.app';
 const synthEmail = login => login.toLowerCase() + '@' + SYNTH_DOMAIN;
 const LOGIN_RE = /^[a-z0-9_-]{3,32}$/;
 
@@ -75,14 +75,22 @@ export async function myProfile() {
   return data;
 }
 
-// Привязать/сменить почту для восстановления пароля. Меняем и адрес входа.
+// Привязать/сменить почту для восстановления пароля.
+// Почта всегда сохраняется в профиль. Дополнительно пробуем сделать её адресом входа
+// (нужно для сброса пароля письмом) — это может требовать подтверждения и настроенного SMTP.
+// Возвращаем пометку: '' — адрес входа сменён сразу, 'pending_confirm' — ждёт подтверждения,
+// 'needs_setup' — пока работает только как контакт (нужны SMTP/серверная функция).
 export async function setRecoveryEmail(email) {
   email = String(email || '').trim();
   if (!email) throw new Error('Введите почту');
-  const { error: e1 } = await sb.auth.updateUser({ email });
-  if (e1) throw new Error(authError(e1));
-  const { error: e2 } = await sb.from('profiles').update({ email }).eq('id', (await session()).user.id);
+  const s = await session();
+  if (!s) throw new Error('Нужно войти');
+  const { error: e2 } = await sb.from('profiles').update({ email }).eq('id', s.user.id);
   if (e2) throw new Error(e2.message);
+  const { data, error: e1 } = await sb.auth.updateUser({ email });
+  if (e1) return 'needs_setup';
+  if (data && data.user && data.user.new_email) return 'pending_confirm';
+  return '';
 }
 
 // Письмо для сброса пароля (только если у аккаунта указана настоящая почта).

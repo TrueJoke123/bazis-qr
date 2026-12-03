@@ -1,6 +1,7 @@
 import { prepare, edgesOf, fmt, esc } from './model.js';
 import { drawingSVG, holeTable, edgeTable } from './drawing.js';
 import { SIZES, labelHTML } from './labels.js';
+import * as api from './backend.js';
 
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -11,7 +12,7 @@ const wq = W ? `w=${W}&` : '';
 const modelPath = id => (W ? `models/${W}/` : 'models/') + encodeURIComponent(id) + '.json';
 let model = null, viewer = null, current = '3d';
 // Ссылка для клиента (?c=1): только 3D, без производственных вкладок.
-const CLIENT = params.get('c') === '1';
+let CLIENT = params.get('c') === '1';
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -19,8 +20,9 @@ const store = {
 };
 const partUrl = p => `${BASE}?${wq}m=${encodeURIComponent(model.id)}&d=${p.n}`;
 const modelUrl = client => `${BASE}?${wq}m=${encodeURIComponent(model.id)}${client ? '&c=1' : ''}`;
-const ACC_KEY = 'b3d-acc';
-const account = () => { const a = store.get(ACC_KEY, null); return a && a.login && a.folder ? a : null; };
+// Текущий пользователь (профиль из Supabase). account() — совместимость со старым кодом.
+let me = null;
+const account = () => me;
 
 function toast(html, ms = 2600) {
   const t = $('#toast'); t.innerHTML = html; t.classList.add('show');
@@ -51,71 +53,156 @@ function closeDialog() { $('#dlg').hidden = true; $('#dlgBox').innerHTML = ''; }
 $('#dlg').onclick = e => { if (e.target.id === 'dlg') closeDialog(); };
 addEventListener('keydown', e => { if (e.key === 'Escape') { closeDialog(); $('#modal').hidden = true; } });
 
-// ------------------------------------------------------------ аккаунт
-// Аккаунт = логин + пароль, привязанные к папке компьютера. Создаётся скриптом в Базисе (accounts/<логин>.json).
-// Пароль хранится только как PBKDF2-хэш. Это удобство (зайти с телефона в свои работы), а не защита:
-// репозиторий публичный, модели видны всем, у кого есть ссылка.
-const loginOk = l => /^[a-z0-9_-]{3,32}$/.test(l);
-async function pbkdf2Hex(pass, salt, iter) {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(salt), iterations: iter, hash: 'SHA-256' }, key, 256);
-  return [...new Uint8Array(bits)].map(x => x.toString(16).padStart(2, '0')).join('');
+// ------------------------------------------------------------ аккаунт (Supabase)
+// Вход по логину + пароль. Почта по желанию (нужна только для восстановления пароля).
+// Профиль хранится в бэкенде; здесь — тонкая обёртка над js/backend.js.
+async function refreshMe() {
+  try { me = await api.myProfile(); } catch { me = null; }
+  updateAcc();
+  return me;
 }
-async function fetchAccount(login) {
-  let a = await fetchJson(`accounts/${login}.json`);
-  if (!a) { const ri = repoInfo(); if (ri) a = await fetchJson(`https://api.github.com/repos/${ri.owner}/${ri.repo}/contents/accounts/${login}.json?ref=main&t=${Date.now()}`, { Accept: 'application/vnd.github.raw+json' }); }
-  return a;
+
+// Форма входа / регистрации с переключателем.
+function authForm() {
+  return `<div class="authwrap">
+    <div class="sw authsw"><button type="button" data-m="in" class="on">Вход</button><button type="button" data-m="up">Регистрация</button></div>
+    <form class="form" id="authForm" data-mode="in">
+      <label>Логин<input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label>Пароль<input name="pass" type="password" autocomplete="current-password" required></label>
+      <label class="upOnly" hidden>Почта <span class="muted">(по желанию, для сброса пароля)</span><input name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false"></label>
+      <div class="err"></div>
+      <button class="btn grad big" type="submit"><span class="lbl">Войти</span></button>
+      <button type="button" class="linkbtn inOnly" id="forgotBtn">Забыли пароль?</button>
+    </form>
+  </div>`;
 }
-async function doLogin(login, pass) {
-  login = String(login || '').trim().toLowerCase();
-  if (!loginOk(login)) return 'Логин: латинские буквы, цифры, «-» или «_», от 3 символов';
-  if (!pass) return 'Введите пароль';
-  const a = await fetchAccount(login);
-  if (!a || !a.hash) return 'Нет такого аккаунта';
-  const h = await pbkdf2Hex(pass, a.salt, a.iter || 20000);
-  if (h !== a.hash) return 'Неверный пароль';
-  store.set(ACC_KEY, { login, folder: a.folder });
-  return '';
+
+function bindAuth(root, onDone) {
+  const form = root.querySelector('#authForm');
+  const sw = root.querySelectorAll('.authsw button');
+  const setMode = m => {
+    form.dataset.mode = m;
+    sw.forEach(b => b.classList.toggle('on', b.dataset.m === m));
+    root.querySelectorAll('.upOnly').forEach(e => e.hidden = m !== 'up');
+    root.querySelectorAll('.inOnly').forEach(e => e.hidden = m !== 'in');
+    form.querySelector('.lbl').textContent = m === 'up' ? 'Создать аккаунт' : 'Войти';
+    form.pass.autocomplete = m === 'up' ? 'new-password' : 'current-password';
+    form.querySelector('.err').textContent = '';
+  };
+  sw.forEach(b => { b.onclick = () => setMode(b.dataset.m); });
+  setMode('in');
+  const forgot = root.querySelector('#forgotBtn');
+  if (forgot) forgot.onclick = () => forgotDialog(form.login.value);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const btn = form.querySelector('button[type=submit]'), err = form.querySelector('.err');
+    btn.disabled = true; err.textContent = '';
+    try {
+      if (form.dataset.mode === 'up') await api.signUp(form.login.value, form.pass.value, form.email.value);
+      else await api.signIn(form.login.value, form.pass.value);
+      await refreshMe();
+      if (onDone) onDone();
+    } catch (x) {
+      err.textContent = x.message || String(x);
+      form.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 300 });
+    } finally { btn.disabled = false; }
+  };
 }
-function loginForm(id) {
-  return `<form class="form" id="${id}">
-    <label>Логин<input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
-    <label>Пароль<input name="pass" type="password" autocomplete="current-password" required></label>
-    <div class="err"></div>
-    <button class="btn grad big" type="submit"><span>Войти</span></button>
-  </form>`;
+
+// Диалог аккаунта: кабинет (вошёл) или вход/регистрация.
+function accDialog() {
+  if (me) {
+    const adm = me.role === 'admin';
+    dialog(`<h2>${esc(me.login)}</h2>
+      <p class="muted">${adm ? 'Администратор. ' : ''}Вы вошли — работы открываются на любом устройстве.</p>
+      <div class="form">
+        <a class="btn grad big" href="./" style="justify-content:center;text-decoration:none">${ICON.list}<span>Мои работы</span></a>
+        ${adm ? `<a class="btn big" href="./?admin=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Управление</span></a>` : ''}
+        <button class="btn big" id="emailBtn">${ICON.qr}<span>${me.hasRealEmail ? 'Почта: ' + esc(me.email || '') : 'Добавить почту для сброса'}</span></button>
+        <button class="btn big" id="logout">${ICON.out}<span>Выйти</span></button>
+      </div>`, box => {
+        box.querySelector('#emailBtn').onclick = () => emailDialog();
+        box.querySelector('#logout').onclick = async () => { try { await api.signOut(); } catch {} me = null; closeDialog(); updateAcc(); location.href = './'; };
+      });
+  } else {
+    dialog(`<h2>Вход в PROFI3D</h2>${authForm()}
+      <p class="hint">Аккаунт также создаёт скрипт PROFI3D в Базисе после выгрузки.</p>`,
+      box => { bindAuth(box, () => { closeDialog(); location.href = './'; }); box.querySelector('input').focus(); });
+  }
 }
-function bindLogin(form) {
+
+// Добавить/сменить почту для восстановления пароля.
+function emailDialog() {
+  dialog(`<h2>Почта для восстановления</h2>
+    <p class="muted">Забудете пароль — пришлём ссылку на эту почту. Указывать не обязательно.</p>
+    <form class="form" id="emForm">
+      <label>Почта<input name="email" type="email" value="${esc(me.email || '')}" autocapitalize="none" spellcheck="false" required></label>
+      <div class="err"></div>
+      <button class="btn grad big" type="submit"><span>Сохранить</span></button>
+    </form>`, box => {
+      const form = box.querySelector('#emForm');
+      form.onsubmit = async e => {
+        e.preventDefault();
+        const btn = form.querySelector('button'), err = form.querySelector('.err');
+        btn.disabled = true; err.textContent = '';
+        try {
+          const note = await api.setRecoveryEmail(form.email.value);
+          await refreshMe(); closeDialog();
+          if (note === 'pending_confirm') toast('✓ Почта сохранена. Подтвердите её по ссылке из письма.', 5000);
+          else if (note === 'needs_setup') toast('✓ Почта сохранена как контакт. Сброс пароля письмом заработает после настройки почты сервера.', 6000);
+          else toast('✓ Почта сохранена');
+        }
+        catch (x) { err.textContent = x.message || String(x); btn.disabled = false; }
+      };
+      box.querySelector('input').focus();
+    });
+}
+
+// Забыли пароль: ввести логин, получить письмо.
+function forgotDialog(login) {
+  dialog(`<h2>Сброс пароля</h2>
+    <p class="muted">Введите логин. Если к аккаунту привязана почта — пришлём на неё ссылку для смены пароля.</p>
+    <form class="form" id="fgForm">
+      <label>Логин<input name="login" value="${esc(login || '')}" autocapitalize="none" spellcheck="false" required></label>
+      <div class="err"></div>
+      <button class="btn grad big" type="submit"><span>Прислать ссылку</span></button>
+    </form>`, box => {
+      const form = box.querySelector('#fgForm');
+      form.onsubmit = async e => {
+        e.preventDefault();
+        const btn = form.querySelector('button'), err = form.querySelector('.err');
+        btn.disabled = true; err.textContent = '';
+        try { const em = await api.sendReset(form.login.value); closeDialog(); toast('✓ Письмо отправлено на ' + esc(em), 5000); }
+        catch (x) { err.textContent = x.message || String(x); btn.disabled = false; }
+      };
+      box.querySelector('input').focus();
+    });
+}
+
+// Страница смены пароля (открыта по ссылке из письма, ?reset=1).
+function resetPasswordPage() {
+  $('#home').hidden = false;
+  $('#home').innerHTML = `<div class="doc" style="max-width:440px;margin:0 auto">
+    <h1>Новый пароль</h1>
+    <form class="form" id="rsForm">
+      <label>Новый пароль<input name="pass" type="password" autocomplete="new-password" required></label>
+      <div class="err"></div>
+      <button class="btn grad big" type="submit"><span>Сохранить</span></button>
+    </form></div>`;
+  const form = $('#rsForm');
   form.onsubmit = async e => {
     e.preventDefault();
     const btn = form.querySelector('button'), err = form.querySelector('.err');
     btn.disabled = true; err.textContent = '';
-    let msg;
-    try { msg = await doLogin(form.login.value, form.pass.value); } catch (x) { msg = 'Ошибка: ' + (x.message || x); }
-    btn.disabled = false;
-    if (msg) { err.textContent = msg; form.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 300 }); return; }
-    location.href = './?w=' + account().folder;
+    try { await api.applyNewPassword(form.pass.value); toast('✓ Пароль изменён'); setTimeout(() => location.href = './', 900); }
+    catch (x) { err.textContent = x.message || String(x); btn.disabled = false; }
   };
+  form.querySelector('input').focus();
 }
-function accDialog() {
-  const a = account();
-  if (a) {
-    dialog(`<h2>${esc(a.login)}</h2><p class="muted">Вы вошли. Ваши работы открываются на любом устройстве после входа.</p>
-      <div class="form"><a class="btn grad big" href="./?w=${a.folder}" style="justify-content:center;text-decoration:none">${ICON.list}<span>Мои работы</span></a>
-      <button class="btn big" id="logout">${ICON.out}<span>Выйти</span></button></div>`, box => {
-      box.querySelector('#logout').onclick = () => { store.set(ACC_KEY, null); closeDialog(); updateAcc(); location.href = './'; };
-    });
-  } else {
-    dialog(`<h2>Вход</h2><p class="muted">Чтобы смотреть свои работы с телефона или другого компьютера.</p>${loginForm('dlgLogin')}
-      <p class="hint">Аккаунта ещё нет? Его создаёт скрипт PROFI3D в Базисе: после выгрузки он предложит придумать логин и пароль.</p>`,
-      box => { bindLogin(box.querySelector('#dlgLogin')); box.querySelector('input').focus(); });
-  }
-}
+
 function updateAcc() {
-  const a = account();
-  $('#accName').textContent = a ? a.login : 'Войти';
-  $('#accBtn').onclick = accDialog;
+  const el = $('#accName'); if (el) el.textContent = me ? me.login : 'Войти';
+  const btn = $('#accBtn'); if (btn) btn.onclick = accDialog;
 }
 
 // ------------------------------------------------------------ QR и «поделиться»
@@ -217,39 +304,57 @@ function shareDialog() {
 const mcard = (w, m, i) => `<a class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" href="?${w ? 'w=' + w + '&' : ''}m=${encodeURIComponent(m.id)}">
   <span class="mi">${ICON.cab}</span><b>${esc(m.name)}</b><span class="mo">${esc(m.order || '')}</span>
   <small>${m.parts} дет. · ${new Date(m.date).toLocaleDateString('ru-RU')}</small></a>`;
+// Карточка модели из Supabase (ссылка ?id=<uuid>).
+const smcard = (m, i) => `<a class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" href="?id=${encodeURIComponent(m.id)}">
+  <span class="mi">${ICON.cab}</span><b>${esc(m.name)}</b><span class="mo">${esc(m.ord || '')}</span>
+  <small>${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small></a>`;
 
 function landing() {
   $('#home').innerHTML = `<div class="hero">
     <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
     <p class="lead">Выгрузите модель скриптом PROFI3D — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
-    <div class="loginbox glass"><h3>Вход в аккаунт</h3>${loginForm('homeLogin')}
-      <p class="hint">Аккаунт создаёт скрипт в Базисе после выгрузки. Ссылку на папку компьютера скрипт тоже показывает — её можно открыть и без входа.</p></div>
+    <div class="loginbox glass"><h3>Вход в аккаунт</h3>${authForm()}
+      <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт PROFI3D в Базисе после выгрузки.</p></div>
     <div class="feats">
       <div class="feat" style="animation-delay:.2s"><span class="ic">${ICON.cube}</span><b>3D как в Базисе</b><span>Текстуры и цвета материалов, выборки на фасадах, зеркала, режим «Рентген».</span></div>
       <div class="feat" style="animation-delay:.28s"><span class="ic">${ICON.share}</span><b>Ссылка для клиента</b><span>QR-картинка и ссылка: клиент крутит модель на телефоне без лишних деталей.</span></div>
       <div class="feat" style="animation-delay:.36s"><span class="ic">${ICON.qr}</span><b>Бирки и чек-лист</b><span>QR на каждую деталь, чертёж с присадкой, сборка по сканеру.</span></div>
     </div></div>`;
-  bindLogin($('#homeLogin'));
+  bindAuth($('#home'), () => { location.href = './'; });
+}
+
+// «Мои работы» — модели владельца из Supabase.
+async function myWorks() {
+  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${LOGO}</div></div>`;
+  let list = [];
+  try { list = await api.listModels(); } catch { list = []; }
+  const draw = q => {
+    const rows = list.filter(m => !q || (m.name + ' ' + (m.ord || '')).toLowerCase().includes(q));
+    $('#mGrid').innerHTML = rows.map((m, i) => smcard(m, i)).join('') || '<p class="muted">Ничего не найдено.</p>';
+  };
+  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${me.role === 'admin' ? ' · админ' : ''}</small><h1>Мои работы</h1></div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+    ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».</p></div>`}</div>`;
+  if (list.length) draw('');
+  if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
 }
 
 async function home() {
   $('#home').hidden = false;
   if (!W) {
-    const a = account();
-    if (a) { location.replace('./?w=' + a.folder); return; }
+    if (me) return myWorks();
     landing(); return;
   }
   $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${LOGO}</div></div>`;
   let list = [];
   try { list = await (await fetch(`models/${W}/index.json`, { cache: 'no-cache' })).json(); } catch { list = []; }
   list.sort((x, y) => +new Date(y.date) - +new Date(x.date));
-  const a = account(), mine = a && a.folder === W;
   const draw = q => {
     const rows = list.filter(m => !q || (m.name + ' ' + (m.order || '')).toLowerCase().includes(q));
     $('#mGrid').innerHTML = rows.map((m, i) => mcard(W, m, i)).join('') || '<p class="muted">Ничего не найдено.</p>';
   };
-  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${mine ? esc(a.login) : 'Папка ' + esc(W.replace(/-[a-z0-9]{8}$/, '').toUpperCase())}</small><h1>${mine ? 'Мои работы' : 'Работы'}</h1></div>
+  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>Папка ${esc(W.replace(/-[a-z0-9]{8}$/, '').toUpperCase())}</small><h1>Работы</h1></div>
       <span class="muted">${list.length} мод.</span><span class="sp"></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Запустите в Базисе скрипт «PROFI3D_Выгрузка».</p></div>`}</div>`;
   if (list.length) draw('');
@@ -696,12 +801,13 @@ async function loadModel(id) {
   return data;
 }
 
-async function openModel(id) {
+async function openModel(id, opts = {}) {
   document.body.classList.add('has-model');
   if (CLIENT) document.body.classList.add('client');
   $('#tab-3d').hidden = false;
   $('#canvas').innerHTML = `<div class="loading">${LOGO}<b>Загружаем модель…</b></div>`;
-  const data = await loadModel(id);
+  const data = opts.data || await loadModel(id);
+  if (data) api.logVisit(opts.supaId || null, CLIENT);
   if (!data) {
     $('#tab-3d').hidden = true;
     $('#home').hidden = false;
@@ -766,9 +872,48 @@ async function openModel(id) {
   });
 }
 
+// Кабинет администратора (пользователи, блокировка, роли, посещения). Пока заглушка — делается в следующем шаге.
+async function adminPage() {
+  $('#home').hidden = false;
+  if (!me || me.role !== 'admin') { $('#home').innerHTML = '<div class="doc"><h1>Нет доступа</h1><p><a href="./">← На главную</a></p></div>'; return; }
+  $('#home').innerHTML = '<div class="doc"><h1>Управление</h1><p class="muted">Кабинет администратора готовится.</p><p><a href="./">← Мои работы</a></p></div>';
+}
+
+// Модель из Supabase по id (владелец/админ).
+async function openSupaModel(uuid) {
+  let m = null;
+  try { m = await api.getModel(uuid); } catch { /* нет доступа / нет сети */ }
+  if (!m) {
+    document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
+    $('#home').innerHTML = `<div class="doc empty"><h1>Модель не найдена</h1><p class="muted">Возможно, нужно войти.</p><p><a href="./">← Мои работы</a></p></div>`;
+    return;
+  }
+  await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
+}
+
+// Модель по секретному коду ссылки (клиент/цех, без входа). ?s=<code>, ?f=1 — полный вид.
+async function openShared(code, full) {
+  CLIENT = !full;
+  let sh = null;
+  try { sh = await api.modelByShare(code); } catch { /* нет */ }
+  if (!sh) {
+    document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
+    $('#home').innerHTML = `<div class="doc empty"><h1>Ссылка недействительна</h1><p><a href="./">← На главную</a></p></div>`;
+    return;
+  }
+  await openModel(code, { data: sh.data });
+}
+
 const mid = params.get('m');
 initTheme();
-updateAcc();
-if (W) document.querySelector('.brand').href = './?w=' + W;
-if (params.get('all')) allFolders(params.get('all'));
-else if (mid) openModel(mid); else home();
+(async function init() {
+  await refreshMe();
+  if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
+  if (params.get('reset')) return resetPasswordPage();
+  if (params.get('s')) return openShared(params.get('s'), params.get('f') === '1');
+  if (params.get('admin') === '1') return adminPage();
+  if (params.get('all')) return allFolders(params.get('all'));
+  if (params.get('id')) return openSupaModel(params.get('id'));
+  if (mid) return openModel(mid);
+  return home();
+})();

@@ -302,3 +302,11 @@ h2 small { font-weight: 500; }
   body.print-modal .mbody { display: block; overflow: visible; }
   body.print-modal .drw { max-height: 180mm; }
 }
+
+/* --- вход/регистрация (Supabase) --- */
+.authwrap { display: flex; flex-direction: column; gap: 14px; }
+.authsw { margin-bottom: 2px; }
+.authsw button { flex: 1; }
+.linkbtn { background: none; border: 0; color: var(--accent, #6d8bff); cursor: pointer; font: inherit; font-size: .9em; padding: 4px; align-self: center; text-decoration: underline; }
+.linkbtn:hover { opacity: .8; }
+.form label.upOnly[hidden], .form .inOnly[hidden], .upOnly[hidden], .inOnly[hidden] { display: none !important; }
