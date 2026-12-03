@@ -277,15 +277,37 @@ function renderLabels() {
 }
 
 // ------------------------------------------------------------ запуск
+// Сразу после выгрузки GitHub Pages ещё 1-2 минуты отдаёт старую версию.
+// Поэтому по ссылке из скрипта (с параметром v) модель берём прямо из репозитория.
+function repoApiUrl(id) {
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+  const repo = location.pathname.split('/').filter(Boolean)[0];
+  if (!m || !repo) return '';
+  return `https://api.github.com/repos/${m[1]}/${repo}/contents/models/${encodeURIComponent(id)}.json?ref=main&t=${Date.now()}`;
+}
+async function fetchJson(url, headers) {
+  try {
+    const r = await fetch(url, { cache: 'no-store', headers });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+async function loadModel(id) {
+  const pages = 'models/' + encodeURIComponent(id) + '.json';
+  const api = repoApiUrl(id);
+  const raw = { Accept: 'application/vnd.github.raw+json' };
+  const fresh = params.get('v');
+  let data = null;
+  if (fresh && api) data = await fetchJson(api, raw);
+  if (!data) data = await fetchJson(pages);
+  if (!data && api) data = await fetchJson(api, raw);
+  return data;
+}
+
 async function openModel(id) {
   document.body.classList.add('has-model');
   $('#tabs').hidden = false;
-  let data;
-  try {
-    const r = await fetch('models/' + encodeURIComponent(id) + '.json', { cache: 'no-cache' });
-    if (!r.ok) throw new Error(r.status);
-    data = await r.json();
-  } catch (e) {
+  const data = await loadModel(id);
+  if (!data) {
     $('#home').hidden = false; $('#tabs').hidden = true;
     $('#home').innerHTML = `<div class="doc"><h1>Модель не найдена</h1><p class="muted">${esc(id)}</p><p><a href="./">← Все модели</a></p></div>`;
     return;
