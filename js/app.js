@@ -864,7 +864,7 @@ async function openModel(id, opts = {}) {
     window.profi3d = viewer; // для отладки в консоли
   } catch (e) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
-    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, ghost: false };
+    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, ghost: false };
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
   $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.select(null); partCard(null); viewer.setExplode(0, true); $('#explode').value = 0; viewer.setBlock(''); };
@@ -894,6 +894,7 @@ async function openModel(id, opts = {}) {
     const n = viewer.setGlow(on);
     if (on && !n) toast('В этой модели нет помеченных элементов подсветки. Назовите паз/ленту/профиль со словом «подсветка» или «LED» и выгрузите заново.', 5200);
   };
+  $('#bDims').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setDims(e.currentTarget.classList.contains('on')); };
   document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
 
   const d = +params.get('d');

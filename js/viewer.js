@@ -33,7 +33,7 @@ export class Viewer {
     this.el = el; this.model = model; this.onPick = onPick;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color();
-    this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false;
+    this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false; this.dims = false; this.dimGroup = null;
     this.updateTheme();
     this.camera = new THREE.PerspectiveCamera(40, 1, 5, 200000);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -419,6 +419,7 @@ export class Viewer {
     const css = getComputedStyle(document.documentElement);
     this.scene.background.set(css.getPropertyValue('--bg3d').trim() || '#eef1f4');
     this.dark = this.scene.background.getHSL({}).l < 0.5;
+    if (this.dims) this.rebuildDims();
     if (this.items) this.applyVisibility(); else this.render && this.renderer && this.render();
   }
 
@@ -454,6 +455,145 @@ export class Viewer {
     if (this.glowLights) for (const pl of this.glowLights.children) pl.intensity = on ? Math.max(200, pl.distance * 1.2) : 0;
     this.render();
     return leds.length;
+  }
+
+  // ---------------------------------------------------------------- авторазмеры
+  // Пунктирная образмерка (выносные + размерные линии дашем, подписи-спрайты в мм):
+  // общие габариты модели, габариты блоков ШК-N, просветы между полками, габариты ящиков.
+  // Всё в отдельной группе this.dimGroup, которую setDims(false) просто прячет.
+  setDims(on) {
+    this.dims = on;
+    if (on) { if (!this.dimGroup) this.buildDims(); if (this.dimGroup) this.dimGroup.visible = true; }
+    else if (this.dimGroup) this.dimGroup.visible = false;
+    this.render();
+  }
+  rebuildDims() {
+    if (this.dimGroup) { this.scene.remove(this.dimGroup); disposeTree(this.dimGroup); this.dimGroup = null; }
+    if (this.dims) { this.buildDims(); if (this.dimGroup) this.dimGroup.visible = true; }
+    this.render();
+  }
+
+  buildDims() {
+    if (!this.items || !this.items.length) return;
+    const g = this.dimGroup = new THREE.Group(); this.scene.add(g);
+    const bb = this.bbox, size = bb.getSize(new THREE.Vector3());
+    const span = Math.max(size.x, size.y, size.z, 100);
+    const u = Math.max(span * 0.06, 60);                 // базовый вынос
+    const zc = bb.max.z;                                  // передняя плоскость модели
+    this.dimColor = this.dark ? 0xff9f9f : 0xd81e2c;      // контрастный к теме «чертёжный» красный
+    this.dimLabelH = Math.max(span * 0.04, 48);
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const X = V(1, 0, 0), Y = V(0, 1, 0), nX = V(-1, 0, 0), nY = V(0, -1, 0);
+
+    // Общие габариты: высота слева, ширина снизу.
+    this._linDim(V(bb.min.x, bb.min.y, zc), V(bb.min.x, bb.max.y, zc), nX, u * 1.35, rmm(size.y), u);
+    this._linDim(V(bb.min.x, bb.min.y, zc), V(bb.max.x, bb.min.y, zc), nY, u * 1.35, rmm(size.x), u);
+
+    // Габариты блоков ШК-N (если блоков больше одного): ширина сверху, высота справа.
+    const own = it => it.part && !it.part.buy;
+    const blocks = new Map();
+    for (const it of this.items) {
+      if (!own(it)) continue;
+      const b = it.part.block || '—';
+      if (!/шк/i.test(b)) continue;                       // только реальные блоки шкафа, не '—'/фурнитура
+      if (!blocks.has(b)) blocks.set(b, new THREE.Box3());
+      blocks.get(b).union(it.box);
+    }
+    if (blocks.size > 1) {
+      for (const [, box] of blocks) {
+        if (box.isEmpty()) continue;
+        const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
+        if (w > 1) this._linDim(V(box.min.x, box.max.y, zc), V(box.max.x, box.max.y, zc), Y, u * 0.55, rmm(w), u);
+        if (h > 1) this._linDim(V(box.max.x, box.min.y, zc), V(box.max.x, box.max.y, zc), X, u * 0.55, rmm(h), u);
+      }
+    }
+
+    // Просветы между полками (по каждому блоку): вертикальная цепочка, висящая перед блоком.
+    const shelvesBy = new Map();
+    for (const it of this.items) {
+      if (!own(it) || !/полка/i.test(it.part.name || '')) continue;
+      const m = it.part.m, ny = Math.abs(new THREE.Vector3(m[9], m[10], m[11]).normalize().y);
+      if (ny < 0.6) continue;                              // полка — горизонтальная панель
+      const b = it.part.block || '—';
+      if (!shelvesBy.has(b)) shelvesBy.set(b, []);
+      shelvesBy.get(b).push(it);
+    }
+    for (const [b, list] of shelvesBy) {
+      if (list.length < 2) continue;
+      const box = blocks.get(b) || (() => { const bx = new THREE.Box3(); list.forEach(it => bx.union(it.box)); return bx; })();
+      list.sort((a, c) => a.box.min.y - c.box.min.y);
+      const xc = box.min.x + Math.min((box.max.x - box.min.x) * 0.22, u);
+      const zf = zc + u * 1.2;                             // цепочка висит перед блоком
+      for (let i = 0; i + 1 < list.length; i++) {
+        const y0 = list[i].box.max.y, y1 = list[i + 1].box.min.y, gap = y1 - y0;
+        if (gap < 12) continue;
+        // выносные от передней грани блока к плоскости цепочки
+        this._dash([V(xc, y0, zc), V(xc, y0, zf)], u);
+        this._dash([V(xc, y1, zc), V(xc, y1, zf)], u);
+        this._dash([V(xc, y0, zf), V(xc, y1, zf)], u);
+        this._slash(V(xc, y0, zf), Y, Y, u); this._slash(V(xc, y1, zf), Y, Y, u);
+        this._label(rmm(gap), V(xc, (y0 + y1) / 2, zf).add(V(u * 0.28, 0, 0)), this.dimLabelH * 0.85);
+      }
+    }
+
+    // Ящики: компактная подпись Ш×Г×В (внешние габариты) у передней грани ящика.
+    for (const mv of this.movers || []) {
+      if (mv.type !== 'drawer') continue;
+      const box = new THREE.Box3();
+      for (const it of mv.items) if (it.box) box.union(it.box);
+      if (box.isEmpty()) continue;
+      const s = box.getSize(new THREE.Vector3());
+      const p = V((box.min.x + box.max.x) / 2, box.min.y + s.y * 0.5, box.max.z + u * 0.5);
+      this._dash([V(p.x, box.min.y, box.max.z), p], u);
+      this._label('Я ' + rmm(s.x) + '×' + rmm(s.z) + '×' + rmm(s.y), p, this.dimLabelH * 0.72);
+    }
+    this.render();
+  }
+
+  // Размер между двумя точками p1,p2: выносные (dir·ext), размерная линия, засечки, подпись.
+  _linDim(p1, p2, dir, ext, text, u) {
+    const o = dir.clone().multiplyScalar(ext);
+    const a = p1.clone().add(o), b = p2.clone().add(o);
+    const over = dir.clone().multiplyScalar(u * 0.12), back = dir.clone().multiplyScalar(u * 0.06);
+    this._dash([p1.clone().sub(back), a.clone().add(over)], u);
+    this._dash([p2.clone().sub(back), b.clone().add(over)], u);
+    this._dash([a, b], u);
+    const along = b.clone().sub(a).normalize();
+    this._slash(a, along, dir, u); this._slash(b, along, dir, u);
+    const mid = a.clone().add(b).multiplyScalar(0.5).add(dir.clone().multiplyScalar(u * 0.26));
+    this._label(text, mid, this.dimLabelH);
+  }
+
+  _dash(pts, u) {
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineDashedMaterial({ color: this.dimColor, dashSize: u * 0.16, gapSize: u * 0.1, transparent: true, depthTest: false });
+    const l = new THREE.Line(geo, mat); l.computeLineDistances(); l.renderOrder = 998;
+    this.dimGroup.add(l);
+  }
+  // Короткая «засечка» 45° на конце размерной линии (сплошная, для читаемости).
+  _slash(at, along, out, u) {
+    const d = along.clone().normalize().add(out.clone().normalize()).normalize().multiplyScalar(u * 0.1);
+    const geo = new THREE.BufferGeometry().setFromPoints([at.clone().sub(d), at.clone().add(d)]);
+    const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: this.dimColor, transparent: true, depthTest: false }));
+    l.renderOrder = 998; this.dimGroup.add(l);
+  }
+  // Подпись размера — спрайт с текстом (пилюля цвета размеров), всегда повёрнут к камере.
+  _label(text, pos, h) {
+    const lines = String(text).split('\n'), fs = 54, padX = 22, padY = 12, lh = fs * 1.15;
+    const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+    const font = `700 ${fs}px Manrope, Arial, sans-serif`;
+    ctx.font = font;
+    const tw = Math.ceil(Math.max(...lines.map(s => ctx.measureText(s).width)));
+    cv.width = tw + padX * 2; cv.height = Math.ceil(lh * lines.length) + padY * 2;
+    ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    rrect(ctx, 1, 1, cv.width - 2, cv.height - 2, 18);
+    ctx.fillStyle = '#' + this.dimColor.toString(16).padStart(6, '0'); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    lines.forEach((s, i) => ctx.fillText(s, cv.width / 2, padY + lh * (i + 0.5)));
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    spr.renderOrder = 1000; spr.scale.set(h * cv.width / cv.height, h, 1); spr.position.copy(pos);
+    this.dimGroup.add(spr);
   }
 
   // Пол под тени + сетка, и теневая камера солнца по габаритам модели.
@@ -609,6 +749,23 @@ export class Viewer {
 
   toggleHoles(on) { this.holeGroup.visible = on; this.render(); }
   toggleFurn(on) { this.showFurn = on; this.applyVisibility(); }
+}
+
+const rmm = v => String(Math.round(v));
+function rrect(ctx, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function disposeTree(obj) {
+  obj.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    const m = o.material;
+    if (m) { (Array.isArray(m) ? m : [m]).forEach(x => { if (x.map) x.map.dispose(); x.dispose(); }); }
+  });
 }
 
 const easeOut = k => 1 - Math.pow(1 - k, 3);
