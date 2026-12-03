@@ -110,19 +110,53 @@ function dirLocal(m, d) {
   return [d[0] * m[3] + d[1] * m[4] + d[2] * m[5], d[0] * m[6] + d[1] * m[7] + d[2] * m[8], d[0] * m[9] + d[1] * m[10] + d[2] * m[11]];
 }
 
+// Насколько габарит детали при выдавливании [z0, z0+d] расходится с габаритом из Базиса.
+function gabErr(part, bb, z0, d) {
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (const x of [bb.x0, bb.x1]) for (const y of [bb.y0, bb.y1]) for (const z of [z0, z0 + d]) {
+    const g = toGlobal(part.m, x, y, z);
+    for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], g[k]); mx[k] = Math.max(mx[k], g[k]); }
+  }
+  let e = 0;
+  for (let k = 0; k < 3; k++) e += Math.abs(mn[k] - part.gab[k]) + Math.abs(mx[k] - part.gab[k + 3]);
+  return e;
+}
 // Толщина откладывается от пласти в +Z или −Z — выбираем по габариту из Базиса.
+// У выдавливаний Базис иногда отдаёт «толщину», не равную длине (трубы, стояки):
+// тогда длину и начало берём прямо из габарита. Возвращает [z0, глубина].
 function pickZ(part, bb) {
-  if (!part.gab) return 0;
-  let best = 0, err = Infinity;
+  if (!part.gab) return [0, part.t];
+  let best = [0, part.t], err = Infinity;
   for (const z0 of [0, -part.t, -part.t / 2]) {
-    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-    for (const x of [bb.x0, bb.x1]) for (const y of [bb.y0, bb.y1]) for (const z of [z0, z0 + part.t]) {
-      const g = toGlobal(part.m, x, y, z);
-      for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], g[k]); mx[k] = Math.max(mx[k], g[k]); }
+    const e = gabErr(part, bb, z0, part.t);
+    if (e < err - 0.01) { err = e; best = [z0, part.t]; }
+  }
+  const az = part.m.slice(9, 12), o = part.m.slice(0, 3);
+  if (part.k === 'x' && err > 3) {
+    let lo = Infinity, hi = -Infinity;
+    for (const i of [0, 3]) for (const j of [1, 4]) for (const k of [2, 5]) {
+      const c = [part.gab[i], part.gab[j], part.gab[k]];
+      const z = (c[0] - o[0]) * az[0] + (c[1] - o[1]) * az[1] + (c[2] - o[2]) * az[2];
+      lo = Math.min(lo, z); hi = Math.max(hi, z);
     }
-    let e = 0;
-    for (let k = 0; k < 3; k++) e += Math.abs(mn[k] - part.gab[k]) + Math.abs(mx[k] - part.gab[k + 3]);
-    if (e < err - 0.01) { err = e; best = z0; }
+    if (hi - lo > 0.1) {
+      if (Math.max(...az.map(Math.abs)) > 0.99) {
+        const e = gabErr(part, bb, lo, hi - lo);
+        if (e < err) { err = e; best = [lo, hi - lo]; }
+      } else {
+        // Наклонная труба: подбираем начало и конец перебором по сетке, потом уточняем.
+        let step = (hi - lo) / 40, a0 = lo, a1 = hi;
+        for (let pass = 0; pass < 3; pass++) {
+          let bz = best[0], bd = best[1], be = err;
+          for (let z0 = a0; z0 <= a1; z0 += step) for (let z1 = z0 + step; z1 <= a1 + 1e-6; z1 += step) {
+            const e = gabErr(part, bb, z0, z1 - z0);
+            if (e < be) { be = e; bz = z0; bd = z1 - z0; }
+          }
+          if (be < err) { err = be; best = [bz, bd]; }
+          a0 = best[0] - step; a1 = best[0] + best[1] + step; step /= 10;
+        }
+      }
+    }
   }
   return best;
 }
@@ -149,7 +183,7 @@ export function prepare(model) {
     p.bb = bb;
     p.dw = bb.x1 - bb.x0; p.dh = bb.y1 - bb.y0;
     p.L = Math.max(p.dw, p.dh); p.W = Math.min(p.dw, p.dh);
-    p.z0 = pickZ(p, bb);
+    [p.z0, p.ed] = pickZ(p, bb);
     p.block = blockOf(p);
     p.holes = [];
     p.label = p.des || p.name || ('Деталь ' + (p.n || ''));

@@ -71,7 +71,7 @@ export class Viewer {
       } else {
         const shape = new THREE.Shape(p.outer.map(q => new THREE.Vector2(q[0], q[1])));
         for (const l of p.loops) if (l.pts !== p.outer) shape.holes.push(new THREE.Path(l.pts.map(q => new THREE.Vector2(q[0], q[1]))));
-        geo = new THREE.ExtrudeGeometry(shape, { depth: p.t, bevelEnabled: false, curveSegments: 8 });
+        geo = new THREE.ExtrudeGeometry(shape, { depth: p.ed || p.t, bevelEnabled: false, curveSegments: 8 });
         geo.translate(0, 0, p.z0);
       }
       const info = mats[p.mat];
