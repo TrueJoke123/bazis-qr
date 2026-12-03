@@ -6,6 +6,7 @@
 <title>BazisQR</title>
 <meta name="theme-color" content="#1f2a37">
 <link rel="stylesheet" href="css/app.css">
+<script>try { var t = localStorage.getItem('bqr-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -25,6 +26,7 @@
     <button data-tab="check">Чек-лист</button>
     <button data-tab="labels">Бирки</button>
   </nav>
+  <button id="themeBtn" class="themebtn" title="Светлая / тёмная тема">◐</button>
 </header>
 
 <main id="app">
@@ -35,6 +37,7 @@
     <div class="tools">
       <select id="blockSel" title="Блок"></select>
       <button id="bAll" title="Показать все детали">Все</button>
+      <span class="seg" id="modeSeg"><button data-mode="color" class="on" title="Обычный вид в цвете">Цвет</button><button data-mode="xray" title="Рентген: детали прозрачные, видно всё внутри">Рентген</button></span>
       <button id="bHoles" class="tg" title="Показать отверстия">Присадка</button>
       <button id="bFurn" class="tg on" title="Показать фурнитуру">Фурнитура</button>
       <label class="expl" title="Разнести детали">Разнести <input id="explode" type="range" min="0" max="100" value="0"></label>

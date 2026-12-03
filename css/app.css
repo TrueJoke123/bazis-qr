@@ -27,6 +27,14 @@ small { color: var(--muted); }
 .tabs { display: flex; gap: 4px; overflow-x: auto; max-width: 100%; }
 .tabs button { background: transparent; color: #cfd6df; border: 0; border-radius: 6px; white-space: nowrap; }
 .tabs button.on { background: rgba(255,255,255,.14); color: #fff; }
+.themebtn { background: transparent; color: #cfd6df; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 4px 9px; font-size: 16px; line-height: 1; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; }
+.seg button:first-child { border-radius: 8px 0 0 8px; }
+.seg button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+.folders { display: grid; gap: 14px; }
+.folder { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.folder h2 { margin: 0 0 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 
 main { flex: 1; min-height: 0; position: relative; }
 .page { height: 100%; overflow: auto; }

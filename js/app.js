@@ -38,6 +38,72 @@ async function home() {
       : '<p class="muted">Пока нет моделей. Запустите в Базисе скрипт «BazisQR_Выгрузка».</p>'}</div>`;
 }
 
+// ------------------------------------------------------------ все папки (для владельца сайта)
+// Страница открывается по ссылке ?all=<ключ>. Сверяется хэш ключа из config.json.
+// Это не настоящая защита: репозиторий публичный, она лишь скрывает список от случайных людей.
+async function sha256(t) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function repoInfo() {
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+  const repo = location.pathname.split('/').filter(Boolean)[0];
+  return m && repo ? { owner: m[1], repo } : null;
+}
+async function allFolders(key) {
+  $('#home').hidden = false;
+  const deny = () => { $('#home').innerHTML = '<div class="doc"><h1>Нет доступа</h1><p><a href="./">← На главную</a></p></div>'; };
+  let cfg = {};
+  try { cfg = await (await fetch('config.json', { cache: 'no-cache' })).json(); } catch { /* нет */ }
+  if (!cfg.admin || await sha256(key) !== cfg.admin) return deny();
+  $('#home').innerHTML = '<div class="doc"><h1>Все папки</h1><p class="muted">Загрузка…</p></div>';
+
+  // Список папок: из GitHub API (публичный репозиторий, без токена).
+  let dirs = [];
+  const ri = repoInfo();
+  if (ri) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${ri.owner}/${ri.repo}/contents/models?ref=main`, { cache: 'no-store' });
+      if (r.ok) dirs = (await r.json()).filter(x => x.type === 'dir').map(x => x.name);
+    } catch { /* нет сети */ }
+  }
+  const folders = await Promise.all(dirs.map(async d => {
+    let list = [];
+    try { list = await (await fetch(`models/${d}/index.json`, { cache: 'no-cache' })).json(); } catch { list = []; }
+    const last = list.reduce((a, m) => Math.max(a, +new Date(m.date) || 0), 0);
+    return { d, list, last };
+  }));
+  folders.sort((a, b) => b.last - a.last);
+  const card = (d, m) => `<a class="mcard" href="?w=${d}&m=${encodeURIComponent(m.id)}"><b>${esc(m.name)}</b><span>${esc(m.order || '')}</span><small>${m.parts} дет. · ${new Date(m.date).toLocaleDateString('ru-RU')}</small></a>`;
+  const pc = d => d.replace(/-[a-z0-9]{8}$/, '').toUpperCase();
+  $('#home').innerHTML = `<div class="doc"><h1>Все папки</h1>
+    <p class="muted">Компьютеров: ${folders.length}, моделей: ${folders.reduce((a, f) => a + f.list.length, 0)}.${ri ? '' : ' Список папок доступен только на опубликованном сайте.'}</p>
+    <div class="folders">${folders.map(f => `<section class="folder">
+      <h2>${esc(pc(f.d))} <small>${f.list.length} мод.${f.last ? ' · последняя ' + new Date(f.last).toLocaleString('ru-RU') : ''}</small> <a href="?w=${f.d}"><small>открыть папку</small></a></h2>
+      ${f.list.length ? '<div class="mlist">' + f.list.map(m => card(f.d, m)).join('') + '</div>' : '<p class="muted">Пусто</p>'}
+    </section>`).join('')}</div></div>`;
+}
+
+// ------------------------------------------------------------ тема
+function effectiveTheme() {
+  const t = document.documentElement.dataset.theme;
+  if (t === 'light' || t === 'dark') return t;
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+function initTheme() {
+  const btn = $('#themeBtn');
+  const label = () => { btn.textContent = effectiveTheme() === 'dark' ? '☀' : '☾'; btn.title = effectiveTheme() === 'dark' ? 'Светлая тема' : 'Тёмная тема'; };
+  label();
+  btn.onclick = () => {
+    const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('bqr-theme', next); } catch { /* приватный режим */ }
+    label();
+    if (viewer) viewer.updateTheme();
+  };
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { label(); if (viewer) viewer.updateTheme(); });
+}
+
 // ------------------------------------------------------------ вкладки
 function showTab(t) {
   current = t;
@@ -335,7 +401,7 @@ async function openModel(id) {
     viewer = new Viewer($('#canvas'), model, p => pick(p));
   } catch (e) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
-    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, ghost: false };
+    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, updateTheme() {}, ghost: false };
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
   $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.setBlock(''); viewer.select(null); partCard(null); viewer.setExplode(0); $('#explode').value = 0; };
@@ -343,6 +409,12 @@ async function openModel(id) {
   $('#bFurn').onclick = e => { e.target.classList.toggle('on'); viewer.toggleFurn(e.target.classList.contains('on')); };
   $('#explode').oninput = e => viewer.setExplode(e.target.value / 100 * 0.8);
   document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => viewer.fit(b.dataset.view); });
+  const setMode = m => {
+    document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+    viewer.setMode(m); store.set('bqr-mode', m);
+  };
+  document.querySelectorAll('#modeSeg button').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
+  setMode(store.get('bqr-mode', 'color') === 'xray' ? 'xray' : 'color');
   document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
 
   const d = +params.get('d');
@@ -363,5 +435,7 @@ async function openModel(id) {
 }
 
 const mid = params.get('m');
+initTheme();
 if (W) document.querySelector('.brand').href = './?w=' + W;
-if (mid) openModel(mid); else home();
+if (params.get('all')) allFolders(params.get('all'));
+else if (mid) openModel(mid); else home();

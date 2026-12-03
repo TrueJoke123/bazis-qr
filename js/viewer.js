@@ -7,7 +7,9 @@ export class Viewer {
   constructor(el, model, onPick) {
     this.el = el; this.model = model; this.onPick = onPick;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(getComputedStyle(document.body).getPropertyValue('--bg3d').trim() || '#eef1f4');
+    this.scene.background = new THREE.Color();
+    this.xray = false;
+    this.updateTheme();
     this.camera = new THREE.PerspectiveCamera(40, 1, 5, 200000);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -87,6 +89,17 @@ export class Viewer {
     this.center = this.bbox.getCenter(new THREE.Vector3());
   }
 
+  // Цвета сцены из текущей темы сайта (светлая/тёмная).
+  updateTheme() {
+    const css = getComputedStyle(document.documentElement);
+    this.scene.background.set(css.getPropertyValue('--bg3d').trim() || '#eef1f4');
+    this.dark = this.scene.background.getHSL({}).l < 0.5;
+    if (this.items) this.applyVisibility(); else this.render && this.renderer && this.render();
+  }
+
+  // Режим просмотра: 'color' — обычный, 'xray' — рентген (всё полупрозрачное, видно внутренности и присадку).
+  setMode(m) { this.xray = m === 'xray'; this.applyVisibility(); }
+
   resize() {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
@@ -98,7 +111,7 @@ export class Viewer {
 
   visibleBox() {
     const b = new THREE.Box3();
-    for (const it of this.items) if (it.obj.visible && it.mesh.material.opacity > 0.5) b.expandByObject(it.obj);
+    for (const it of this.items) if (it.obj.visible && !it.dim) b.expandByObject(it.obj);
     return b.isEmpty() ? this.bbox.clone() : b;
   }
 
@@ -128,11 +141,17 @@ export class Viewer {
       const p = it.part;
       it.obj.visible = p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block);
       const sel = this.selected && this.selected.part === p;
-      const op = (this.ghost && this.selected && !sel) ? 0.12 : 1;
-      it.mesh.material.opacity = op; it.mesh.material.depthWrite = op === 1;
-      it.lines.material.opacity = op === 1 ? 0.45 : 0.08;
-      it.mesh.material.emissive.set(sel ? 0xff7a00 : 0x000000);
-      it.mesh.material.emissiveIntensity = sel ? 0.4 : 0;
+      it.dim = !!(this.ghost && this.selected && !sel);
+      let op = it.dim ? 0.12 : 1, lineOp = it.dim ? 0.08 : 0.45;
+      if (this.xray && !sel) { op = it.dim ? 0.05 : 0.16; lineOp = it.dim ? 0.12 : 0.7; }
+      const mt = it.mesh.material;
+      mt.opacity = op; mt.depthWrite = op === 1;
+      mt.color.set(this.xray && !sel ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base);
+      it.lines.material.opacity = lineOp;
+      it.lines.material.color.set(this.xray || this.dark ? (this.dark ? 0xcfe6ff : 0x1c3a5e) : 0x1b1f24);
+      it.lines.material.depthTest = !this.xray;
+      mt.emissive.set(sel ? 0xff7a00 : 0x000000);
+      mt.emissiveIntensity = sel ? 0.4 : 0;
     }
     this.furnBoxes.visible = this.showFurn && !this.block;
     this.render();
@@ -163,7 +182,7 @@ export class Viewer {
       const r = cv.getBoundingClientRect();
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v, this.camera);
-      const meshes = this.items.filter(it => it.obj.visible && it.mesh.material.opacity > 0.5).map(it => it.mesh);
+      const meshes = this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh);
       const hit = ray.intersectObjects(meshes, false)[0];
       this.onPick(hit ? hit.object.userData.item.part : null);
     });
