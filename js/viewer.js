@@ -1,25 +1,47 @@
 // 3D-просмотр модели (three.js).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { matColor } from './model.js';
+
+// Раскраска по материалам (режим «Материалы»).
+const MATCOLORS = { ldsp: 0x2f6bff, mdf: 0x8b5cf6, hdf: 0x1faa5a, room: 0x16181d, other: 0x9aa0a8 };
+function matCategory(p) {
+  const nm = (p.name || '') + ' ' + (p.path || '') + ' ' + (p.des || '');
+  if (/помещ|комнат/i.test(nm) || /(^|[\s/·])стена([\s/·]|$)/i.test(nm)) return 'room';
+  const s = p.mat || '';
+  if (/лдсп/i.test(s)) return 'ldsp';
+  if (/мдф|mdf/i.test(s)) return 'mdf';
+  if (/хдф|hdf|двп/i.test(s)) return 'hdf';
+  return 'other';
+}
 
 export class Viewer {
   constructor(el, model, onPick) {
     this.el = el; this.model = model; this.onPick = onPick;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color();
-    this.xray = false;
+    this.xray = false; this.colorMode = 'color'; this.shadows = false;
     this.updateTheme();
     this.camera = new THREE.PerspectiveCamera(40, 1, 5, 200000);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.appendChild(this.renderer.domElement);
+    // Отражения: мягкая студия как environment map (зеркала и глянец отражают).
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.5;
+    pmrem.dispose();
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.addEventListener('change', () => this.render());
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.2));
-    const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(1, 1.6, 1.2); this.scene.add(dl);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.0));
+    const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(1, 1.6, 1.2);
+    dl.castShadow = false; dl.shadow.mapSize.set(2048, 2048); dl.shadow.bias = -0.0008;
+    this.scene.add(dl); this.scene.add(dl.target); this.sun = dl;
     const dl2 = new THREE.DirectionalLight(0xffffff, 0.5); dl2.position.set(-1, 0.4, -1); this.scene.add(dl2);
 
     this.root = new THREE.Group(); this.scene.add(this.root);
@@ -136,11 +158,15 @@ export class Viewer {
       const trv = info && info.tr > 0 ? (info.tr > 1 ? info.tr / 100 : info.tr) : 0;
       const glass = !mirror && (trv > 0 || /стекл/i.test(p.mat));
       const glassOp = trv > 0 ? Math.min(0.9, Math.max(0.2, 1 - trv)) : 0.35;
+      const mir01 = mirror ? (info && info.mir ? Math.min(1, info.mir) : 1) : 0;
       const mat = new THREE.MeshStandardMaterial({ color: map ? '#ffffff' : col, map,
-        roughness: p.buy ? 0.4 : (mirror ? 0.3 : glass ? 0.05 : 0.8), metalness: p.buy ? 0.5 : (mirror ? 0.25 : 0),
+        roughness: p.buy ? 0.4 : (mirror ? Math.max(0.02, 0.45 * (1 - mir01)) : glass ? 0.05 : 0.8),
+        metalness: p.buy ? 0.5 : (mirror ? Math.min(1, 0.2 + 0.8 * mir01) : 0),
+        envMapIntensity: mirror ? (1.0 + mir01) : 0.4,
         transparent: true, opacity: glass ? glassOp : 1,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true; mesh.receiveShadow = true;
       const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), lineMat.clone());
       const g = new THREE.Group(); g.add(mesh); g.add(lines);
       const m = p.m;
@@ -148,7 +174,7 @@ export class Viewer {
       const inner = new THREE.Group(); inner.matrixAutoUpdate = false; inner.matrix.copy(M); inner.add(g);
       const outer = new THREE.Group(); outer.add(inner);
       this.root.add(outer);
-      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? glassOp : 1 };
+      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? glassOp : 1, cat: matCategory(p) };
       this.items.push(mesh.userData.item);
     }
     // Фурнитура без своей геометрии — полупрозрачный габарит.
@@ -180,6 +206,7 @@ export class Viewer {
     }
     this.bbox = new THREE.Box3().setFromObject(this.root);
     this.center = this.bbox.getCenter(new THREE.Vector3());
+    this.setupStage();
     try { this.findMovers(); } catch (e) { console.warn('movers', e); this.movers = []; }
   }
 
@@ -384,7 +411,32 @@ export class Viewer {
   }
 
   // Режим просмотра: 'color' — обычный, 'xray' — рентген (всё полупрозрачное, видно внутренности и присадку).
-  setMode(m) { this.xray = m === 'xray'; this.applyVisibility(); }
+  setMode(m) { this.colorMode = m; this.xray = m === 'xray'; this.applyVisibility(); }
+
+  setShadows(on) {
+    this.shadows = on;
+    this.sun.castShadow = on; if (this.ground) this.ground.visible = on;
+    this.renderer.shadowMap.needsUpdate = true; this.render();
+  }
+  setGrid(on) { if (this.grid) this.grid.visible = on; this.render(); }
+
+  // Пол под тени + сетка, и теневая камера солнца по габаритам модели.
+  setupStage() {
+    const bb = this.bbox, size = bb.getSize(new THREE.Vector3()), c = this.center;
+    const span = Math.max(size.x, size.z, size.y, 100), y0 = bb.min.y - size.y * 0.002;
+    const sun = this.sun;
+    sun.position.set(c.x + span * 0.6, bb.max.y + span * 0.9, c.z + span * 0.5);
+    sun.target.position.copy(c); sun.target.updateMatrixWorld();
+    const sc = sun.shadow.camera, r = span * 0.95;
+    sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = span * 4; sc.updateProjectionMatrix();
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(span * 6, span * 6), new THREE.ShadowMaterial({ opacity: 0.26 }));
+    this.ground.rotation.x = -Math.PI / 2; this.ground.position.set(c.x, y0, c.z);
+    this.ground.receiveShadow = true; this.ground.visible = false; this.scene.add(this.ground);
+    const div = Math.max(6, Math.round(span * 3 / 300));
+    this.grid = new THREE.GridHelper(span * 3, div, 0x8a94a6, 0xb9c0cc);
+    this.grid.position.set(c.x, y0, c.z); this.grid.visible = false;
+    this.grid.material.transparent = true; this.grid.material.opacity = 0.4; this.scene.add(this.grid);
+  }
 
   resize() {
     const w = this.el.clientWidth, h = this.el.clientHeight;
@@ -453,11 +505,11 @@ export class Viewer {
       it.dim = !!(this.ghost && this.selected && !sel);
       let op = it.dim ? 0.12 : it.baseOp, lineOp = it.dim ? 0.08 : 0.45;
       if (this.xray && !sel) { op = it.dim ? 0.05 : 0.16; lineOp = it.dim ? 0.12 : 0.7; }
-      const mt = it.mesh.material, xr = this.xray && !sel;
-      mt.opacity = op; mt.depthWrite = op === 1;
-      const wantMap = xr ? null : it.map;
+      const mt = it.mesh.material, xr = this.xray && !sel, mats = this.colorMode === 'mats';
+      mt.opacity = mats ? (it.dim ? 0.12 : 1) : op; mt.depthWrite = mt.opacity === 1;
+      const wantMap = (xr || mats) ? null : it.map;
       if (mt.map !== wantMap) { mt.map = wantMap; mt.needsUpdate = true; }
-      mt.color.set(xr ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base);
+      mt.color.set(mats ? (MATCOLORS[it.cat] ?? MATCOLORS.other) : (xr ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base));
       it.lines.material.opacity = lineOp;
       it.lines.material.color.set(this.xray || this.dark ? (this.dark ? 0xcfe6ff : 0x1c3a5e) : 0x1b1f24);
       it.lines.material.depthTest = !this.xray;

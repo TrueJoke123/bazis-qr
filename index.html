@@ -55,11 +55,13 @@
       <button data-view="front" title="Спереди">Спереди</button><button data-view="side" title="Сбоку">Сбоку</button><button data-view="top" title="Сверху">Сверху</button><button data-view="iso" title="3D">3D</button>
     </div>
     <div class="dock glass">
-      <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете">Цвет</button><button data-mode="xray" title="Рентген: детали прозрачные, видно всё внутри">Рентген</button></span>
+      <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете">Цвет</button><button data-mode="mats" title="Раскраска по материалам: ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный">Материалы</button><button data-mode="xray" title="Рентген: детали прозрачные, видно всё внутри">Рентген</button></span>
       <button id="bOpen" class="tg" title="Открыть двери и выдвинуть ящики. Одну дверь или ящик — нажмите на неё колёсиком мыши или дважды щёлкните" hidden>Открыть</button>
       <button id="bObj" class="tg" title="Скрыть или показать блоки и детали">Объекты</button>
       <button id="bHoles" class="tg" title="Показать отверстия">Присадка</button>
       <button id="bFurn" class="tg on" title="Показать фурнитуру">Фурнитура</button>
+      <button id="bShadow" class="tg" title="Тени от направленного света">Тени</button>
+      <button id="bGrid" class="tg" title="Сетка-плоскость (пол)">Сетка</button>
       <label class="expl" title="Разнести детали"><span>Разнести</span><input id="explode" type="range" min="0" max="100" value="0"></label>
     </div>
     <div id="card" class="card glass" hidden></div>
