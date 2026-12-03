@@ -16,12 +16,24 @@ function matCategory(p) {
   return 'other';
 }
 
+// Подсветка (эмуляция LED). Светятся ТОЛЬКО явно помеченные элементы — по флагу p.led,
+// по имени детали/материала или по названию паза (выборки). По геометрии не угадываем:
+// конструкционные пазы и четверти под заднюю стенку выглядят так же.
+const LED_RE = /подсвет|подсв\b|led|rgb|\bлент[аыуе]?\b|неон|диод/i;
+const LED_COLOR = 0xffe4a8; // тёплый белый
+function isLed(p) {
+  if (p.led) return true;
+  if (LED_RE.test(p.name || '') || LED_RE.test(p.mat || '') || LED_RE.test(p.des || '')) return true;
+  if (Array.isArray(p.cuts) && p.cuts.some(c => LED_RE.test(c))) return true;
+  return false;
+}
+
 export class Viewer {
   constructor(el, model, onPick) {
     this.el = el; this.model = model; this.onPick = onPick;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color();
-    this.xray = false; this.colorMode = 'color'; this.shadows = false;
+    this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false;
     this.updateTheme();
     this.camera = new THREE.PerspectiveCamera(40, 1, 5, 200000);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -174,7 +186,7 @@ export class Viewer {
       const inner = new THREE.Group(); inner.matrixAutoUpdate = false; inner.matrix.copy(M); inner.add(g);
       const outer = new THREE.Group(); outer.add(inner);
       this.root.add(outer);
-      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? glassOp : 1, cat: matCategory(p) };
+      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? glassOp : 1, cat: matCategory(p), led: isLed(p) };
       this.items.push(mesh.userData.item);
     }
     // Фурнитура без своей геометрии — полупрозрачный габарит.
@@ -419,6 +431,30 @@ export class Viewer {
     this.renderer.shadowMap.needsUpdate = true; this.render();
   }
   setGrid(on) { if (this.grid) this.grid.visible = on; this.render(); }
+
+  // Подсветка: тёплое свечение помеченных LED-элементов + мягкий свет на соседние детали.
+  // Если в модели нет помеченных элементов — кнопка ничего не меняет (это норма).
+  setGlow(on) {
+    this.glow = on;
+    const leds = this.items.filter(it => it.led);
+    if (!this.glowLights) { this.glowLights = new THREE.Group(); this.scene.add(this.glowLights); }
+    if (on && !this.glowLights.children.length && leds.length) {
+      for (const it of leds) {
+        const size = it.box.getSize(new THREE.Vector3()), d = Math.max(size.x, size.y, size.z, 50);
+        const pl = new THREE.PointLight(LED_COLOR, 0, d * 3, 1.4);
+        pl.position.copy(it.center); this.glowLights.add(pl);
+      }
+    }
+    for (const it of leds) {
+      const mt = it.mesh.material;
+      if (on) { mt.emissive = new THREE.Color(LED_COLOR); mt.emissiveIntensity = 1.1; }
+      else { mt.emissiveIntensity = 0; }
+      mt.needsUpdate = true;
+    }
+    if (this.glowLights) for (const pl of this.glowLights.children) pl.intensity = on ? Math.max(200, pl.distance * 1.2) : 0;
+    this.render();
+    return leds.length;
+  }
 
   // Пол под тени + сетка, и теневая камера солнца по габаритам модели.
   setupStage() {
