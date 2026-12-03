@@ -5,13 +5,17 @@ import { SIZES, labelHTML } from './labels.js';
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
 const BASE = location.origin + location.pathname.replace(/index\.html$/, '');
+// Папка компьютера: у каждого компьютера свои модели (models/<папка>/...).
+const W = /^[a-z0-9-]{3,80}$/.test(params.get('w') || '') ? params.get('w') : '';
+const wq = W ? `w=${W}&` : '';
+const modelPath = id => (W ? `models/${W}/` : 'models/') + encodeURIComponent(id) + '.json';
 let model = null, viewer = null, current = '3d';
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } }
 };
-const partUrl = p => `${BASE}?m=${encodeURIComponent(model.id)}&d=${p.n}`;
+const partUrl = p => `${BASE}?${wq}m=${encodeURIComponent(model.id)}&d=${p.n}`;
 
 function toast(html, ms = 2600) {
   const t = $('#toast'); t.innerHTML = html; t.hidden = false;
@@ -21,10 +25,16 @@ function toast(html, ms = 2600) {
 // ------------------------------------------------------------ главная
 async function home() {
   $('#home').hidden = false;
+  if (!W) {
+    $('#home').innerHTML = `<div class="doc"><h1>BazisQR</h1>
+      <p>У каждого компьютера своя папка с моделями.</p>
+      <p class="muted">Ссылку на папку показывает скрипт «BazisQR_Выгрузка» после выгрузки модели в Базисе. Сохраните её в закладки.</p></div>`;
+    return;
+  }
   let list = [];
-  try { list = await (await fetch('models/index.json', { cache: 'no-cache' })).json(); } catch { list = []; }
+  try { list = await (await fetch(`models/${W}/index.json`, { cache: 'no-cache' })).json(); } catch { list = []; }
   $('#home').innerHTML = `<div class="doc"><h1>Модели</h1>
-    ${list.length ? '<div class="mlist">' + list.map(m => `<a class="mcard" href="?m=${encodeURIComponent(m.id)}"><b>${esc(m.name)}</b><span>${esc(m.order || '')}</span><small>${m.parts} дет. · ${new Date(m.date).toLocaleDateString('ru-RU')}</small></a>`).join('') + '</div>'
+    ${list.length ? '<div class="mlist">' + list.map(m => `<a class="mcard" href="?${wq}m=${encodeURIComponent(m.id)}"><b>${esc(m.name)}</b><span>${esc(m.order || '')}</span><small>${m.parts} дет. · ${new Date(m.date).toLocaleDateString('ru-RU')}</small></a>`).join('') + '</div>'
       : '<p class="muted">Пока нет моделей. Запустите в Базисе скрипт «BazisQR_Выгрузка».</p>'}</div>`;
 }
 
@@ -53,7 +63,7 @@ function partCard(p) {
   if (!p) { card.hidden = true; return; }
   const ed = edgesOf(p);
   const emat = [...new Set(ed.map(e => e.mat + (e.t ? ' ' + fmt(e.t) : '')))].join(', ');
-  const chk = store.get('bqr-check-' + model.id, {});
+  const chk = store.get('bqr-check-' + wq + model.id, {});
   if (p.buy) {
     const f = model.furn[p.fi] || {};
     card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div><div class="cm">${esc(p.mat)}</div>`;
@@ -100,7 +110,7 @@ $('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').hidden = t
 // ------------------------------------------------------------ список деталей
 function renderParts() {
   const q = ($('#pSearch').value || '').toLowerCase(), b = $('#pBlock').value;
-  const chk = store.get('bqr-check-' + model.id, {});
+  const chk = store.get('bqr-check-' + wq + model.id, {});
   const rows = model.own.filter(p => (!b || p.block === b) &&
     (!q || String(p.n) === q || (p.label + ' ' + p.name + ' ' + p.mat).toLowerCase().includes(q)));
   $('#pList').innerHTML = rows.map(p => `<div class="prow" data-n="${p.n}">
@@ -160,8 +170,8 @@ function countBy(arr, f) {
 }
 
 // ------------------------------------------------------------ чек-лист
-const ckKey = () => 'bqr-check-' + model.id;
-const modeKey = () => 'bqr-checkmode-' + model.id;
+const ckKey = () => 'bqr-check-' + wq + model.id;
+const modeKey = () => 'bqr-checkmode-' + wq + model.id;
 function markScanned(n) {
   const p = model.byN.get(n);
   if (!p) { toast(`Детали №${n} нет в этой модели`); return false; }
@@ -283,7 +293,7 @@ function repoApiUrl(id) {
   const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
   const repo = location.pathname.split('/').filter(Boolean)[0];
   if (!m || !repo) return '';
-  return `https://api.github.com/repos/${m[1]}/${repo}/contents/models/${encodeURIComponent(id)}.json?ref=main&t=${Date.now()}`;
+  return `https://api.github.com/repos/${m[1]}/${repo}/contents/${modelPath(id)}?ref=main&t=${Date.now()}`;
 }
 async function fetchJson(url, headers) {
   try {
@@ -292,7 +302,7 @@ async function fetchJson(url, headers) {
   } catch { return null; }
 }
 async function loadModel(id) {
-  const pages = 'models/' + encodeURIComponent(id) + '.json';
+  const pages = modelPath(id);
   const api = repoApiUrl(id);
   const raw = { Accept: 'application/vnd.github.raw+json' };
   const fresh = params.get('v');
@@ -309,7 +319,7 @@ async function openModel(id) {
   const data = await loadModel(id);
   if (!data) {
     $('#home').hidden = false; $('#tabs').hidden = true;
-    $('#home').innerHTML = `<div class="doc"><h1>Модель не найдена</h1><p class="muted">${esc(id)}</p><p><a href="./">← Все модели</a></p></div>`;
+    $('#home').innerHTML = `<div class="doc"><h1>Модель не найдена</h1><p class="muted">${esc(id)}</p><p><a href="./${W ? '?w=' + W : ''}">← Все модели</a></p></div>`;
     return;
   }
   model = prepare(data);
@@ -353,4 +363,5 @@ async function openModel(id) {
 }
 
 const mid = params.get('m');
+if (W) document.querySelector('.brand').href = './?w=' + W;
 if (mid) openModel(mid); else home();
