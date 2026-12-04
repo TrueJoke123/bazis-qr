@@ -887,7 +887,7 @@ async function openModel(id, opts = {}) {
   };
   document.querySelectorAll('#modeSeg button').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
   const savedMode = store.get('bqr-mode', 'color');
-  setMode(['color', 'mats', 'xray'].includes(savedMode) ? savedMode : 'color');
+  setMode(savedMode === 'xray' || savedMode === 'mats' ? 'xray' : 'color');
   $('#bShadow').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setShadows(e.currentTarget.classList.contains('on')); };
   $('#bGrid').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setGrid(e.currentTarget.classList.contains('on')); };
   $('#bLed').onclick = e => {

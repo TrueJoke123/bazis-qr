@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { matColor } from './model.js';
 
-// Раскраска по материалам (режим «Материалы»).
+// Раскраска по материалам (режим «Рентген»).
 const MATCOLORS = { ldsp: 0x2f6bff, mdf: 0x8b5cf6, hdf: 0x1faa5a, room: 0x16181d, other: 0x9aa0a8 };
 function matCategory(p) {
   const nm = (p.name || '') + ' ' + (p.path || '') + ' ' + (p.des || '');
@@ -633,13 +633,15 @@ export class Viewer {
   _withShotCanvas(size, fn, ratio = 0.66) {
     const r = this.renderer, cam = this.camera;
     const old = new THREE.Vector2(); r.getSize(old);
-    const save = { aspect: cam.aspect, block: this.block, hidden: new Set(this.hidden), dims: this.dims, explode: this.explode, pos: cam.position.clone(), tgt: this.controls.target.clone(), near: cam.near, far: cam.far };
+    const save = { aspect: cam.aspect, block: this.block, hidden: new Set(this.hidden), dims: this.dims, explode: this.explode, pos: cam.position.clone(), tgt: this.controls.target.clone(), near: cam.near, far: cam.far, xray: this.xray, colorMode: this.colorMode };
     if (this.dims) this.setDims(false);
+    this.xray = false; this.colorMode = 'color';            // снимки для PDF — всегда в обычном цвете
     if (this.explode) { this.explode = 0; for (const it of this.items) this.placeItem(it); }
     const W = Math.round(size), H = Math.round(size * ratio);
     r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
     let res;
     try { res = fn(); } finally {
+      this.xray = save.xray; this.colorMode = save.colorMode;
       this.hidden = save.hidden; this.block = save.block; this.applyVisibility();
       if (save.explode) { this.explode = save.explode; for (const it of this.items) this.placeItem(it); }
       r.setSize(old.x, old.y, false);
@@ -734,18 +736,24 @@ export class Viewer {
       it.obj.visible = !this.hidden.has(p) && (p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block));
       const sel = this.selected && this.selected.part === p;
       it.dim = !!(this.ghost && this.selected && !sel);
+      const mt = it.mesh.material, xr = this.xray && !sel;
+      // Подсветка горит: в рентгене — всегда у помеченных LED, либо по кнопке «Подсветка».
+      const ledGlow = it.led && (xr || this.glow);
       let op = it.dim ? 0.12 : it.baseOp, lineOp = it.dim ? 0.08 : 0.45;
-      if (this.xray && !sel) { op = it.dim ? 0.05 : 0.16; lineOp = it.dim ? 0.12 : 0.7; }
-      const mt = it.mesh.material, xr = this.xray && !sel, mats = this.colorMode === 'mats';
-      mt.opacity = mats ? (it.dim ? 0.12 : 1) : op; mt.depthWrite = mt.opacity === 1;
-      const wantMap = (xr || mats) ? null : it.map;
+      if (xr) {
+        // Рентген как раньше: детали полупрозрачные (видно насквозь), но КОНТУР красим по материалам
+        // (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный). Паз подсветки светится.
+        op = it.dim ? 0.05 : (ledGlow ? 0.6 : 0.16); lineOp = it.dim ? 0.12 : 0.9;
+      }
+      mt.opacity = op; mt.depthWrite = mt.opacity === 1;
+      const wantMap = xr ? null : it.map;
       if (mt.map !== wantMap) { mt.map = wantMap; mt.needsUpdate = true; }
-      mt.color.set(mats ? (MATCOLORS[it.cat] ?? MATCOLORS.other) : (xr ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base));
+      mt.color.set(xr ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base);
       it.lines.material.opacity = lineOp;
-      it.lines.material.color.set(this.xray || this.dark ? (this.dark ? 0xcfe6ff : 0x1c3a5e) : 0x1b1f24);
+      it.lines.material.color.set(xr ? (MATCOLORS[it.cat] ?? MATCOLORS.other) : (this.dark ? 0xcfe6ff : 0x1b1f24));
       it.lines.material.depthTest = !this.xray;
-      mt.emissive.set(sel ? 0xff7a00 : 0x000000);
-      mt.emissiveIntensity = sel ? 0.4 : 0;
+      if (ledGlow) { mt.emissive.set(LED_COLOR); mt.emissiveIntensity = xr ? 1.4 : 1.1; }
+      else { mt.emissive.set(sel ? 0xff7a00 : 0x000000); mt.emissiveIntensity = sel ? 0.4 : 0; }
     }
     this.furnBoxes.visible = this.showFurn && !this.block;
     this.render();
