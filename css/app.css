@@ -303,6 +303,64 @@ h2 small { font-weight: 500; }
   body.print-modal .drw { max-height: 180mm; }
 }
 
+/* --- Схема сборки (вкладка «Сборка») --- */
+/* Шрифт ГОСТ тип А: если в репозитории есть fonts/gost_a.ttf — подхватится, иначе узкий наклонный фолбэк. */
+@font-face { font-family: 'GOST A'; src: url('../fonts/gost_a.ttf') format('truetype'); font-display: swap; }
+:root { --gost: 'GOST A', 'GOST type A', 'Arial Narrow', 'PT Sans Narrow', 'Roboto Condensed', system-ui, sans-serif; }
+.asm { display: flex; flex-direction: column; gap: 22px; margin-top: 14px; }
+.asm .sheet { position: relative; background: #fff; color: #111; border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--shadow); padding: 18px 20px 104px; min-height: 540px; overflow: hidden; }
+.asm .gost, .asm .gost .blk { font-family: var(--gost); font-style: italic; letter-spacing: .2px; }
+.asm .sh-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; font-size: 22px; color: #111; }
+.asm .sh-h small, .asm .cv-ord { color: #555; font-weight: 500; font-size: 14px; }
+.asm .blk { color: #d81e2c; font-weight: 800; }
+/* обложка */
+.asm .cover { text-align: center; }
+.asm .cv-h { font-size: 15px; letter-spacing: 3px; text-transform: uppercase; color: #777; }
+.asm .cv-name { font-size: 30px; font-weight: 800; color: #111; margin-top: 2px; }
+.asm .cv-img { display: block; width: 72%; max-width: 760px; margin: 14px auto; border: 1px solid #e3e3e3; border-radius: 8px; background: #fafafa; }
+.asm .cv-img.ph, .asm .sh-view.ph { display: grid; place-items: center; min-height: 240px; color: #999; font-family: var(--gost); }
+.asm .cv-list { font-size: 14px; color: #333; } .asm .cv-list .blk { margin: 0 4px; }
+/* вид блока с позициями и габаритами */
+.asm .sh-view { position: relative; width: 78%; max-width: 800px; margin: 4px auto 16px; padding: 0 44px 40px; }
+.asm .sh-view img { display: block; width: 100%; border: 1px solid #e3e3e3; border-radius: 6px; background: #fafafa; }
+.asm .mk-wrap { position: absolute; inset: 0 44px 40px 44px; pointer-events: none; }
+.asm .mk { position: absolute; transform: translate(-50%, -50%); min-width: 18px; height: 18px; padding: 0 3px;
+  display: grid; place-items: center; font: 700 11px/1 var(--gost); font-style: normal; color: #fff; background: #d81e2c;
+  border: 1px solid #fff; border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.asm .dim { position: absolute; font: 600 13px/1 var(--gost); color: #222; }
+.asm .dim-b { left: 44px; right: 44px; bottom: 14px; text-align: center; border-top: 1px dashed #777; padding-top: 4px; }
+.asm .dim-l { left: 8px; top: 0; bottom: 40px; display: grid; place-items: center; }
+.asm .dim-l span { transform: rotate(-90deg); white-space: nowrap; }
+.asm .dim-d { right: 48px; top: 2px; color: #555; }
+/* таблицы деталей */
+.asm .mat { margin: 12px 0 6px; font-size: 14px; color: #222; }
+.asm .asm-tbl { background: #fff; color: #111; font-size: 12.5px; border-color: #d9d9d9; }
+.asm .asm-tbl th { background: #f2f2f2; color: #333; }
+.asm .asm-tbl td, .asm .asm-tbl th { border-color: #e3e3e3; }
+.asm .asm-tbl .pz { font-weight: 700; color: #b01722; }
+.asm .asm-tbl .tot td { background: #faf3f3; }
+.asm .asm-tbl tbody tr:hover td { background: #faf6f6; }
+/* штамп */
+.asm .st { position: absolute; right: 16px; bottom: 14px; width: 420px; max-width: calc(100% - 32px);
+  display: flex; border: 1.4px solid #222; font-size: 11px; color: #111; background: #fff; }
+.asm .st-l { flex: 0 0 140px; border-right: 1.4px solid #222; padding: 6px 8px; display: flex; flex-direction: column; justify-content: center; }
+.asm .st-big { font-size: 13px; font-weight: 800; } .asm .st-ttl { color: #d81e2c; font-weight: 700; margin-top: 2px; }
+.asm .st-r { flex: 1; padding: 4px 8px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.asm .st-r > div { display: flex; gap: 6px; } .asm .st-r i { color: #777; font-style: italic; min-width: 52px; }
+.asm .st-rr { justify-content: space-between; } .asm .st-rr span { display: flex; gap: 6px; }
+
+@media print {
+  #tab-assembly.doc { padding: 0; }
+  .asm { gap: 0; margin: 0; }
+  .asm .sheet { border: 0; border-radius: 0; box-shadow: none; padding: 6mm 8mm 40mm; min-height: 0;
+    page-break-after: always; break-after: page; }
+  .asm .sheet:last-child { page-break-after: auto; break-after: auto; }
+  .asm .cv-img { width: 62%; } .asm .sh-view { width: 70%; }
+  .asm .st { bottom: 8mm; }
+  .asm-tbl { page-break-inside: auto; } .asm-tbl tr { page-break-inside: avoid; }
+}
+
 /* --- вход/регистрация (Supabase) --- */
 .authwrap { display: flex; flex-direction: column; gap: 14px; }
 .authsw { margin-bottom: 2px; }

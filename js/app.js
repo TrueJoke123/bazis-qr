@@ -1,6 +1,7 @@
 import { prepare, edgesOf, fmt, esc } from './model.js';
 import { drawingSVG, holeTable, edgeTable } from './drawing.js';
 import { SIZES, labelHTML } from './labels.js';
+import { renderAssembly } from './assembly.js';
 import * as api from './backend.js';
 
 const $ = s => document.querySelector(s);
@@ -487,6 +488,7 @@ function showTab(t) {
   if (t === '3d' && viewer) viewer.resize();
   if (t === 'parts') renderParts();
   if (t === 'spec') renderSpec();
+  if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'PROFI3D' });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
   const u = new URL(location.href);

@@ -596,6 +596,61 @@ export class Viewer {
     this.dimGroup.add(spr);
   }
 
+  // ---------------------------------------------------------------- снимки для схемы сборки
+  // Снимок всей модели (обложка): PNG dataURL в заданном виде.
+  shotModel(view = 'iso', size = 1600) {
+    return this._withShotCanvas(size, () => {
+      this.block = ''; this.hidden = new Set(); this.applyVisibility();
+      this.fit(view, this.bbox, false); this.render();
+      return { url: this.renderer.domElement.toDataURL('image/png') };
+    });
+  }
+  // По одному снимку на блок: вид спереди, фасады спрятаны (видно внутренности),
+  // + позиции деталей (Обозн.) спроецированы в проценты от кадра.
+  shotBlocks(blocks, size = 1500) {
+    const doorParts = new Set();
+    for (const m of this.movers || []) if (m.type === 'door') for (const it of m.items) doorParts.add(it.part);
+    return this._withShotCanvas(size, () => blocks.map(b => {
+      this.hidden = new Set(doorParts); this.block = b; this.applyVisibility();
+      const box = new THREE.Box3();
+      for (const it of this.items) if (it.part.block === b && !it.part.buy && it.obj.visible) box.expandByObject(it.obj);
+      if (box.isEmpty()) return { block: b, empty: true };
+      this.fit('front', box, false); this.render();
+      const url = this.renderer.domElement.toDataURL('image/png');
+      const marks = [];
+      for (const it of this.items) {
+        const p = it.part;
+        if (p.block !== b || p.buy || this.hidden.has(p)) continue;
+        const v = it.center.clone().project(this.camera);
+        if (v.z > 1 || v.z < -1) continue;
+        marks.push({ n: p.n, x: (v.x + 1) / 2 * 100, y: (1 - (v.y + 1) / 2) * 100 });
+      }
+      const s = box.getSize(new THREE.Vector3());
+      return { block: b, url, marks, w: s.x, h: s.y, d: s.z };
+    }), 0.72);
+  }
+  // Общая обвязка: временно переключает буфер рендера на нужный размер и восстанавливает состояние.
+  _withShotCanvas(size, fn, ratio = 0.66) {
+    const r = this.renderer, cam = this.camera;
+    const old = new THREE.Vector2(); r.getSize(old);
+    const save = { aspect: cam.aspect, block: this.block, hidden: new Set(this.hidden), dims: this.dims, explode: this.explode, pos: cam.position.clone(), tgt: this.controls.target.clone(), near: cam.near, far: cam.far };
+    if (this.dims) this.setDims(false);
+    if (this.explode) { this.explode = 0; for (const it of this.items) this.placeItem(it); }
+    const W = Math.round(size), H = Math.round(size * ratio);
+    r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+    let res;
+    try { res = fn(); } finally {
+      this.hidden = save.hidden; this.block = save.block; this.applyVisibility();
+      if (save.explode) { this.explode = save.explode; for (const it of this.items) this.placeItem(it); }
+      r.setSize(old.x, old.y, false);
+      cam.aspect = save.aspect; cam.near = save.near; cam.far = save.far; cam.updateProjectionMatrix();
+      cam.position.copy(save.pos); this.controls.target.copy(save.tgt); this.controls.update();
+      if (save.dims) this.setDims(true);
+      this.render();
+    }
+    return res;
+  }
+
   // Пол под тени + сетка, и теневая камера солнца по габаритам модели.
   setupStage() {
     const bb = this.bbox, size = bb.getSize(new THREE.Vector3()), c = this.center;
