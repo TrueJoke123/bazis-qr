@@ -853,7 +853,7 @@ async function openModel(id, opts = {}) {
   model.supaId = opts.supaId || null;
   if (!CLIENT) $('#tabs').hidden = false;
   $('#shareBtn').hidden = false;
-  $('#shareBtn').onclick = shareDialog;
+  $('#shareBtn').onclick = () => shareDialog();
   if (CLIENT) { $('#accBtn').hidden = true; $('#bHoles').hidden = true; document.querySelector('.brand').removeAttribute('href'); }
   document.title = model.name + ' — PROFI3D';
   $('#title').textContent = model.name + (model.order ? ' · ' + model.order : '');
