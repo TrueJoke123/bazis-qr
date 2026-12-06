@@ -427,20 +427,33 @@ function landing() {
   bindAuth($('#home'), () => { location.href = './'; });
 }
 
-// «Мои работы» — модели владельца из Supabase.
+// «Мои работы» — модели владельца из Supabase. У администратора RLS отдаёт ВСЕ модели,
+// поэтому свои фильтруем по owner, а чужие показываем отдельной вкладкой «Пользователей».
+let worksTab = 'mine';
 async function myWorks() {
   $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
-  let list = [];
-  try { list = await api.listModels(); } catch { list = []; }
+  const admin = me.role === 'admin';
+  let all = [], users = [];
+  try { all = admin ? await api.listAllModels() : await api.listModels(me.id); } catch { all = []; }
+  if (admin) { try { users = await api.listUsers(); } catch { users = []; } }
+  const loginOf = Object.fromEntries(users.map(u => [u.id, u.login]));
+  const mine = all.filter(m => !m.owner || m.owner === me.id);
+  const others = admin ? all.filter(m => m.owner && m.owner !== me.id) : [];
+  if (!admin || !others.length) worksTab = 'mine';
+  const list = worksTab === 'others' ? others : mine;
   const draw = q => {
-    const rows = list.filter(m => !q || (m.name + ' ' + (m.ord || '')).toLowerCase().includes(q));
-    $('#mGrid').innerHTML = rows.map((m, i) => smcard(m, i)).join('') || '<p class="muted">Ничего не найдено.</p>';
+    const rows = list.filter(m => !q || (m.name + ' ' + (m.ord || '') + ' ' + (loginOf[m.owner] || '')).toLowerCase().includes(q));
+    $('#mGrid').innerHTML = rows.map((m, i) => smcard(m, i, worksTab === 'others' ? (loginOf[m.owner] || '—') : '')).join('') || '<p class="muted">Ничего не найдено.</p>';
   };
-  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${me.role === 'admin' ? ' · админ' : ''}</small><h1>Мои работы</h1></div>
+  const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
+  const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».';
+  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
       <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
-    ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».</p></div>`}</div>`;
+    ${tabs}
+    ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
   if (list.length) { draw(''); $('#mGrid').onclick = e => modelCardAction(e, myWorks); }
   if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
+  document.querySelectorAll('.wtabs button').forEach(b => { b.onclick = () => { worksTab = b.dataset.w; myWorks(); }; });
 }
 
 async function home() {

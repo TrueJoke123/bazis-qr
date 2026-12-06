@@ -493,3 +493,9 @@ h2 small { font-weight: 500; }
 .brand.custom img.logo { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
 .brand.custom .bname { font-weight: 800; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn.lang { font-weight: 800; font-size: 12px; letter-spacing: .3px; min-width: 36px; justify-content: center; }
+
+/* «Мои работы» у администратора: вкладки «Мои» / «Работы пользователей» */
+.wtabs { display: inline-flex; gap: 4px; padding: 4px; margin: 0 0 16px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.wtabs button { border: 0; background: transparent; padding: 7px 14px; border-radius: 9px; font-weight: 600; color: var(--muted); display: inline-flex; gap: 8px; align-items: center; }
+.wtabs button.on { background: var(--grad); color: #fff; box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 35%, transparent); }
+.wtabs button i { font-style: normal; font-size: 12px; padding: 1px 7px; border-radius: 9px; background: color-mix(in srgb, currentColor 18%, transparent); }
