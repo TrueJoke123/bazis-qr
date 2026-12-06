@@ -135,7 +135,7 @@ export class Viewer {
     const lineMat = new THREE.LineBasicMaterial({ color: 0x1b1f24, transparent: true, opacity: 0.45 });
     const box = new THREE.Box3();
     const mats = this.model.mats || {};
-    const loader = new THREE.TextureLoader(), texCache = new Map();
+    const loader = new THREE.TextureLoader(), texCache = new Map(), geoCache = new Map();
     const texOf = info => {
       if (!info || !info.tex) return null;
       if (!texCache.has(info.tex)) {
@@ -154,8 +154,11 @@ export class Viewer {
     };
     for (const p of this.model.parts) {
       if (!p.outer.length && !p.mesh) continue;
-      let geo;
-      if (p.mesh && p.mesh.f && p.mesh.f.length) {
+      let geo, edges = null;
+      if (p.mesh && geoCache.has(p.mesh)) {
+        // Та же форма у нескольких деталей (18 одинаковых ножек) — одна геометрия на всех.
+        ({ geo, edges } = geoCache.get(p.mesh));
+      } else if (p.mesh && p.mesh.f && p.mesh.f.length) {
         // Настоящая форма из Базиса: с выборками, фрезеровкой, пазами.
         geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(p.mesh.v, 3));
@@ -165,6 +168,7 @@ export class Viewer {
         const pos = geo.attributes.position, uv = new Float32Array(pos.count * 2);
         for (let i = 0; i < pos.count; i++) { uv[i * 2] = pos.getX(i); uv[i * 2 + 1] = pos.getY(i); }
         geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        geoCache.set(p.mesh, { geo, edges: null });
       } else {
         const shape = new THREE.Shape(p.outer.map(q => new THREE.Vector2(q[0], q[1])));
         for (const l of p.loops) if (l.pts !== p.outer) shape.holes.push(new THREE.Path(l.pts.map(q => new THREE.Vector2(q[0], q[1]))));
@@ -191,7 +195,11 @@ export class Viewer {
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true; mesh.receiveShadow = true;
-      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), lineMat.clone());
+      if (!edges) {
+        edges = new THREE.EdgesGeometry(geo, 25);
+        if (p.mesh && geoCache.has(p.mesh)) geoCache.get(p.mesh).edges = edges;
+      }
+      const lines = new THREE.LineSegments(edges, lineMat.clone());
       const g = new THREE.Group(); g.add(mesh); g.add(lines);
       const m = p.m;
       const M = new THREE.Matrix4().set(m[3], m[6], m[9], m[0], m[4], m[7], m[10], m[1], m[5], m[8], m[11], m[2], 0, 0, 0, 1);

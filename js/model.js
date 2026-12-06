@@ -197,6 +197,8 @@ export function prepare(model) {
   // Служебные объекты Базиса (габаритная рамка модели, материал «~$$$ModelLimits») — не изделие:
   // раздувают габарит и камеру. Старые выгрузки их содержат, новый скрипт уже отсекает.
   model.parts = model.parts.filter(p => !/^~\$\$\$/.test(p.mat || '') && !/^Габаритная рамка$/i.test(p.name || ''));
+  // Общие сетки (скрипт 4.1+): одинаковые покупные детали (ножки) ссылаются на одну форму — p.mi.
+  if (Array.isArray(model.meshes)) for (const p of model.parts) if (p.mi != null && !p.mesh) p.mesh = model.meshes[p.mi] || null;
   for (const p of model.parts) {
     p.loops = buildLoops(p.c || []);
     const outer = p.loops.find(l => !l.circle) || p.loops[0];
