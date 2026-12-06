@@ -291,6 +291,28 @@ export class Viewer {
 
     const isFacadeName = it => /^ф[\s.-]|фасад/i.test(it.part.name || '');
     const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+    // Сторона «наружу» у фасада: корпус (боковины/дно/полки/щиты) лежит с ВНУТРЕННЕЙ стороны.
+    // В выгрузке блоки часто сгруппированы по типу (все «Фасад» в одном блоке), поэтому центр
+    // блока как ориентир не годится — определяем сторону по реальной геометрии корпуса рядом.
+    const structRe = /бок|дно|полк|щит|крыш|топ|стен|хдф|задн|короб/i;   // корпусные детали
+    const facadeOutward = (it, n) => {
+      const ax = Math.abs(n.x) >= Math.abs(n.z) ? 'x' : 'z';     // ось нормали (двери горизонтальные)
+      const pl = ax === 'x' ? 'z' : 'x';                          // вторая ось плоскости фасада
+      const nax = n[ax], fb = it.box, c = it.center;
+      let signed = 0;
+      for (const o of items) {
+        if (o === it || o.part.buy || !structRe.test(o.part.name || '')) continue;  // только корпус, не планки/профили/цоколь
+        const b = o.box;
+        if (ov(fb.min.y, fb.max.y, b.min.y, b.max.y) < 30) continue;      // перекрытие проёма по высоте
+        const w = ov(fb.min[pl], fb.max[pl], b.min[pl], b.max[pl]);
+        if (w < 30) continue;                                             // и по второй оси
+        const d = (b.min[ax] + b.max[ax]) / 2 - c[ax];
+        if (Math.abs(d) > 700) continue;                                  // только ближний корпус
+        signed += Math.sign(d * nax) * w;                                 // >0: корпус со стороны +n
+      }
+      if (signed > 0) n.negate();          // корпус с +n стороны → наружу это -n (нормаль смотрела внутрь)
+      return n;
+    };
     // Фасад ящика: тонкая вертикальная деталь сразу перед коробом ящика, по размеру как ящик.
     const findFront = (B, list) => {
       let best = null, bestS = 0;
@@ -348,8 +370,7 @@ export class Viewer {
     for (const dc of doorCand) {
       const it = dc.it; if (used.has(it)) continue;
       const n = normalOf(it); n.y = 0; n.normalize();
-      const c = it.center, bc = blockCenter(it);
-      if (n.dot(c.clone().sub(bc)) < 0) n.negate();
+      facadeOutward(it, n);              // сторона «наружу» — по геометрии корпуса рядом, не по центру блока
       const h = new THREE.Vector3().crossVectors(Y, n).normalize();
       used.add(it);
       // Рамочная дверь (алюминиевый профиль + стекло): петли в одном профиле —
@@ -806,65 +827,49 @@ export class Viewer {
     this._linDim(V(bb.min.x, bb.min.y, zc), V(bb.max.x, bb.min.y, zc), nY, u * 1.35, rmm(size.x), u);
     if (size.z > 1) this._linDim(V(bb.max.x, bb.min.y, bb.min.z), V(bb.max.x, bb.min.y, bb.max.z), X, u * 0.9, rmm(size.z), u);
 
-    // Габариты блоков (если блоков больше одного): ширина сверху, высота справа, глубина — подписью.
-    const own = it => it.part && !it.part.buy;
-    const blocks = new Map();
-    for (const it of this.items) {
-      if (!own(it)) continue;
-      const b = it.part.block || '—';
-      if (!b || b === '—') continue;                      // пропускаем безблочные детали; мебель уже отсеяна own()
-      if (!blocks.has(b)) blocks.set(b, new THREE.Box3());
-      blocks.get(b).union(it.box);
-    }
-    if (blocks.size > 1) {
-      for (const [bn, box] of blocks) {
-        if (box.isEmpty()) continue;
-        const w = box.max.x - box.min.x, h = box.max.y - box.min.y, d = box.max.z - box.min.z;
-        if (w > 1) this._linDim(V(box.min.x, box.max.y, zc), V(box.max.x, box.max.y, zc), Y, u * 0.55, rmm(w), u);
-        if (h > 1) this._linDim(V(box.max.x, box.min.y, zc), V(box.max.x, box.max.y, zc), X, u * 0.55, rmm(h), u);
-        // Глубина блока — компактной подписью у передней грани (привязка габаритов к блоку).
-        if (d > 1) this._label('Г ' + rmm(d), V((box.min.x + box.max.x) / 2, box.min.y + u * 0.3, box.max.z), this.dimLabelH * 0.6);
-      }
-    }
-
-    // Просветы между полками (по каждому блоку): вертикальная цепочка, висящая перед блоком.
-    const shelvesBy = new Map();
-    for (const it of this.items) {
-      if (!own(it) || !/полка/i.test(it.part.name || '')) continue;
-      const m = it.part.m, ny = Math.abs(new THREE.Vector3(m[9], m[10], m[11]).normalize().y);
-      if (ny < 0.6) continue;                              // полка — горизонтальная панель
-      const b = it.part.block || '—';
-      if (!shelvesBy.has(b)) shelvesBy.set(b, []);
-      shelvesBy.get(b).push(it);
-    }
-    for (const [b, list] of shelvesBy) {
-      if (list.length < 2) continue;
-      const box = blocks.get(b) || (() => { const bx = new THREE.Box3(); list.forEach(it => bx.union(it.box)); return bx; })();
-      list.sort((a, c) => a.box.min.y - c.box.min.y);
-      const xc = box.min.x + Math.min((box.max.x - box.min.x) * 0.22, u);
-      const zf = zc + u * 1.2;                             // цепочка висит перед блоком
-      for (let i = 0; i + 1 < list.length; i++) {
-        const y0 = list[i].box.max.y, y1 = list[i + 1].box.min.y, gap = y1 - y0;
-        if (gap < 12) continue;
-        // выносные от передней грани блока к плоскости цепочки
-        this._dash([V(xc, y0, zc), V(xc, y0, zf)], u);
-        this._dash([V(xc, y1, zc), V(xc, y1, zf)], u);
-        this._dash([V(xc, y0, zf), V(xc, y1, zf)], u);
-        this._slash(V(xc, y0, zf), Y, Y, u); this._slash(V(xc, y1, zf), Y, Y, u);
-        this._label(rmm(gap), V(xc, (y0 + y1) / 2, zf).add(V(u * 0.28, 0, 0)), this.dimLabelH * 0.85);
-      }
-    }
-
-    // Ящики: компактная подпись Ш×Г×В (внешние габариты) у передней грани ящика.
-    for (const mv of this.movers || []) {
-      if (mv.type !== 'drawer') continue;
+    // Детализация показывается ТОЛЬКО для выбранного блока — в общем виде только габариты (аккуратно).
+    // В выгрузке детали часто сгруппированы по типу, а не по шкафу, поэтому «габариты блоков» для всех
+    // сразу дают мусор и мешанину; детали смотрим, выбрав блок в списке слева.
+    if (this.block) {
+      const inBlock = it => it.part && !it.part.buy && (it.part.block || '—') === this.block;
       const box = new THREE.Box3();
-      for (const it of mv.items) if (it.box) box.union(it.box);
-      if (box.isEmpty()) continue;
-      const s = box.getSize(new THREE.Vector3());
-      const p = V((box.min.x + box.max.x) / 2, box.min.y + s.y * 0.5, box.max.z + u * 0.5);
-      this._dash([V(p.x, box.min.y, box.max.z), p], u);
-      this._label('Я ' + rmm(s.x) + '×' + rmm(s.z) + '×' + rmm(s.y), p, this.dimLabelH * 0.72);
+      this.items.forEach(it => { if (inBlock(it)) box.union(it.box); });
+      if (!box.isEmpty()) {
+        const w = box.max.x - box.min.x, h = box.max.y - box.min.y, d = box.max.z - box.min.z;
+        if (w > 1) this._linDim(V(box.min.x, box.max.y, box.max.z), V(box.max.x, box.max.y, box.max.z), Y, u * 0.55, rmm(w), u);
+        if (h > 1) this._linDim(V(box.max.x, box.min.y, box.max.z), V(box.max.x, box.max.y, box.max.z), X, u * 0.55, rmm(h), u);
+        if (d > 1) this._linDim(V(box.max.x, box.min.y, box.min.z), V(box.max.x, box.min.y, box.max.z), X, u * 0.9, rmm(d), u);
+      }
+
+      // Просветы между горизонтальными полками выбранного блока — цепочка перед блоком.
+      const shelves = this.items.filter(it => inBlock(it) && /полк|п\s*съем|псъем/i.test(it.part.name || '')
+        && Math.abs(new THREE.Vector3(it.part.m[9], it.part.m[10], it.part.m[11]).normalize().y) >= 0.6);
+      if (shelves.length >= 2) {
+        shelves.sort((a, c) => a.box.min.y - c.box.min.y);
+        const xc = box.min.x + Math.min((box.max.x - box.min.x) * 0.22, u);
+        const zf = box.max.z + u * 1.2;
+        for (let i = 0; i + 1 < shelves.length; i++) {
+          const y0 = shelves[i].box.max.y, y1 = shelves[i + 1].box.min.y, gap = y1 - y0;
+          if (gap < 12) continue;
+          this._dash([V(xc, y0, box.max.z), V(xc, y0, zf)], u);
+          this._dash([V(xc, y1, box.max.z), V(xc, y1, zf)], u);
+          this._dash([V(xc, y0, zf), V(xc, y1, zf)], u);
+          this._slash(V(xc, y0, zf), Y, Y, u); this._slash(V(xc, y1, zf), Y, Y, u);
+          this._label(rmm(gap), V(xc, (y0 + y1) / 2, zf).add(V(u * 0.28, 0, 0)), this.dimLabelH * 0.85);
+        }
+      }
+
+      // Ящики выбранного блока: компактная подпись Ш×Г×В у передней грани.
+      for (const mv of this.movers || []) {
+        if (mv.type !== 'drawer' || !mv.items.some(inBlock)) continue;
+        const bx = new THREE.Box3();
+        for (const it of mv.items) if (it.box) bx.union(it.box);
+        if (bx.isEmpty()) continue;
+        const s = bx.getSize(new THREE.Vector3());
+        const p = V((bx.min.x + bx.max.x) / 2, bx.min.y + s.y * 0.5, bx.max.z + u * 0.5);
+        this._dash([V(p.x, bx.min.y, bx.max.z), p], u);
+        this._label('Я ' + rmm(s.x) + '×' + rmm(s.z) + '×' + rmm(s.y), p, this.dimLabelH * 0.72);
+      }
     }
     this.render();
   }
@@ -1112,7 +1117,7 @@ export class Viewer {
     this.render();
   }
 
-  setBlock(b) { this.block = b; this.applyVisibility(); this.fit('iso'); }
+  setBlock(b) { this.block = b; this.applyVisibility(); if (this.dims) this.rebuildDims(); this.fit('iso'); }
 
   select(part, opts = {}) {
     this.selected = part ? this.items.find(it => it.part === part) : null;

@@ -1,1 +1,4 @@
 last_export_log.txt
+
+# Личные локальные настройки Claude Code
+.claude/settings.local.json
