@@ -505,6 +505,54 @@ export class Viewer {
     this._facades = set; return set;
   }
 
+  // Съёмные полки: горизонтальная панель БЕЗ крепления (нет присадки в теле),
+  // находящаяся внутри блока (боковины слева и справа). Исключаем ящики, фасады,
+  // планки/царги/цоколи и прочие наружные элементы.
+  removableShelfSet() {
+    const set = new Set();
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const drawers = new Set();
+    for (const mv of this.movers || []) if (mv.type === 'drawer') for (const it of mv.items) drawers.add(it.part);
+    const facades = this.facadeSet();
+    const trimRe = /планк|царг|цокол|плинтус|карниз|фальш|крагис|зеркал/i;
+    const holes = this.model.holes || [];
+    const hasHoleIn = box => {
+      for (const h of holes) { const p = h.p; if (p[0] >= box.min.x - 8 && p[0] <= box.max.x + 8 && p[1] >= box.min.y - 8 && p[1] <= box.max.y + 8 && p[2] >= box.min.z - 8 && p[2] <= box.max.z + 8) return true; }
+      return false;
+    };
+    // Вертикальные панели (боковины) по блокам — для проверки «внутри блока».
+    const sidesByBlock = new Map();
+    const normalOf = p => p.m ? V(p.m[9], p.m[10], p.m[11]).normalize() : V(0, 1, 0);
+    for (const it of this.items) {
+      const p = it.part; if (!p || p.buy || it.cat === 'room' || !it.box) continue;
+      if (Math.abs(normalOf(p).y) < 0.3) {
+        const b = p.block || '—';
+        if (!sidesByBlock.has(b)) sidesByBlock.set(b, []);
+        sidesByBlock.get(b).push(it.box);
+      }
+    }
+    for (const it of this.items) {
+      const p = it.part; if (!p || p.buy || it.cat === 'room' || !it.box) continue;
+      if (drawers.has(p) || facades.has(p)) continue;
+      if (trimRe.test(p.name || '')) continue;
+      if (Math.abs(normalOf(p).y) < 0.6) continue;              // только горизонтальные панели
+      const s = it.box.getSize(new THREE.Vector3());
+      if (Math.min(s.x, s.z) < 120) continue;                   // не узкая планка
+      if (hasHoleIn(it.box)) continue;                          // есть крепление → не съёмная
+      const sides = sidesByBlock.get(p.block || '—') || [];
+      const cy = (it.box.min.y + it.box.max.y) / 2;
+      let left = false, right = false;
+      for (const sb of sides) {
+        if (sb.max.y < cy - 5 || sb.min.y > cy + 5) continue;    // боковина перекрывает полку по высоте
+        if (sb.max.z < it.box.min.z - 5 || sb.min.z > it.box.max.z + 5) continue;
+        if (sb.max.x <= it.box.min.x + 5) left = true;
+        if (sb.min.x >= it.box.max.x - 5) right = true;
+      }
+      if (left && right) set.add(p);
+    }
+    return set;
+  }
+
   setHideFacades(on) {
     this.hideFacades = on;
     if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; }
@@ -578,11 +626,10 @@ export class Viewer {
       this._label('Ящик внутр\n' + iw + '×' + id + '×' + ih, p, this.dimLabelH * 0.68);
     }
 
-    // Подпись съёмных полок (детали «СП») — «Съёмная полка».
-    const spRe = /(^|[\s/·_-])сп([\s/·_-]|$)|съ[её]мн/i;
+    // Подпись съёмных полок: горизонтальная панель без крепления, внутри блока.
+    const rem = this.removableShelfSet();
     for (const it of this.items) {
-      if (!own(it) || facades.has(it.part)) continue;
-      if (!spRe.test(it.part.name || '')) continue;
+      if (!own(it) || !rem.has(it.part)) continue;
       const c = it.box.getCenter(new THREE.Vector3());
       this._label('Съёмная полка', V(c.x, c.y, Math.max(c.z, zc) + u * 0.4), this.dimLabelH * 0.7);
     }
