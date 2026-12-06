@@ -79,6 +79,16 @@ h2 small { font-weight: 500; }
 #canvas canvas { display: block; width: 100%; height: 100%; touch-action: none; animation: fadeIn .6s ease; }
 .loading { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: 24px; }
 .spinner { width: 54px; height: 54px; animation: spin 1.6s linear infinite; }
+/* Анимированные точки загрузки */
+.dots { display: flex; gap: 12px; align-items: center; justify-content: center; }
+.dots i { width: 13px; height: 13px; border-radius: 50%; display: block; animation: dotpulse 1.15s ease-in-out infinite; }
+.dots i:nth-child(1) { background: #1f6feb; animation-delay: 0s; }
+.dots i:nth-child(2) { background: #ff4d5e; animation-delay: .14s; }
+.dots i:nth-child(3) { background: #2fd9b8; animation-delay: .28s; }
+.dots i:nth-child(4) { background: #c56cf0; animation-delay: .42s; }
+@keyframes dotpulse { 0%, 100% { transform: translateY(0); opacity: .5; } 50% { transform: translateY(-9px); opacity: 1; } }
+/* Навигационный куб (правый верхний угол, под кнопками видов) */
+#canvas canvas.viewcube { position: absolute; inset: auto 16px auto auto; top: 60px; z-index: 5; width: 92px; height: 92px; cursor: pointer; animation: fadeIn .6s ease .2s both; touch-action: manipulation; }
 .glass { background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--shadow); backdrop-filter: saturate(1.6) blur(18px); -webkit-backdrop-filter: saturate(1.6) blur(18px); border-radius: var(--r); }
 .tools { position: absolute; z-index: 5; display: flex; gap: 4px; align-items: center; padding: 5px; animation: dropIn .6s var(--ease) both; }
 .tools.tl { top: 14px; left: 14px; }
@@ -260,6 +270,7 @@ h2 small { font-weight: 500; }
   .mbody { grid-template-columns: 1fr; } .modal { padding: 0; } .mbox { border-radius: 0; height: 100%; }
   .dlg { padding: 0; align-items: flex-end; } .dlg .mbox { height: auto; border-radius: 20px 20px 0 0; animation: sheet .4s var(--ease); }
   .tools.tl { top: 10px; left: 10px; } .tools.tr { top: 58px; left: 10px; right: auto; }
+  #canvas canvas.viewcube { top: 10px; right: 10px; width: 72px; height: 72px; }
   .tools button, .tools select, .dock button { padding: 5px 9px; font-size: 13px; }
   .dock { bottom: 10px; } .expl input { width: 80px; } .expl span { display: none; }
   .card { left: 10px; bottom: 66px; width: calc(100% - 20px); }
@@ -286,7 +297,7 @@ h2 small { font-weight: 500; }
 
 @media print {
   body { background: #fff; display: block; height: auto; }
-  .top, .noprint, .tools, .dock, .card, .toast { display: none !important; }
+  .top, .noprint, .tools, .dock, .card, .toast, .viewcube { display: none !important; }
   main, .page { height: auto; overflow: visible; }
   .page.enter { animation: none; }
   .doc { max-width: none; padding: 0; }

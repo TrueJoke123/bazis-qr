@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { matColor } from './model.js';
+import { ViewCube } from './viewcube.js';
 
 // Раскраска по материалам (режим «Рентген»).
 const MATCOLORS = { ldsp: 0x2f6bff, mdf: 0x8b5cf6, hdf: 0x1faa5a, room: 0x16181d, other: 0x9aa0a8 };
@@ -66,7 +67,11 @@ export class Viewer {
     this.resize();
     this.fit('iso', null, false);
     new ResizeObserver(() => this.resize()).observe(el);
+    // Навигационный куб (правый верхний угол).
+    try { this.viewcube = new ViewCube(this); el.appendChild(this.viewcube.el); this.viewcube.update(); }
+    catch (e) { console.warn('viewcube', e); this.viewcube = null; }
     const tick = now => {
+      if (this._dead) return;
       let dirty = this.controls.update();
       if (this.tweens.length) {
         dirty = true;
@@ -76,7 +81,7 @@ export class Viewer {
           return k < 1;
         });
       }
-      if (dirty) this.render();
+      if (dirty) { this.render(); if (this.viewcube) this.viewcube.update(); }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -694,7 +699,12 @@ export class Viewer {
     const vf = THREE.MathUtils.degToRad(this.camera.fov / 2);
     const hf = Math.atan(Math.tan(vf) * this.camera.aspect);
     const dist = r / Math.sin(Math.min(vf, hf)) * 1.02;
-    const dirs = { front: [0, 0, 1], side: [1, 0, 0], top: [0, 1, 0.0001], iso: [0.55, 0.45, 1] };
+    const dirs = {
+      front: [0, 0, 1], back: [0, 0, -1],
+      side: [1, 0, 0], right: [1, 0, 0], left: [-1, 0, 0],
+      top: [0, 1, 0.0001], bottom: [0, -1, 0.0001],
+      iso: [0.55, 0.45, 1]
+    };
     const d = new THREE.Vector3(...(dirs[view] || dirs.iso)).normalize();
     const toPos = c.clone().addScaledVector(d, dist);
     this.camera.near = Math.min(this.camera.near, dist / 100); this.camera.far = Math.max(this.camera.far, dist * 20);
@@ -812,6 +822,14 @@ export class Viewer {
 
   toggleHoles(on) { this.holeGroup.visible = on; this.render(); }
   toggleFurn(on) { this.showFurn = on; this.applyVisibility(); }
+
+  // Освобождаем WebGL-контексты при открытии другой модели (их число в браузере ограничено).
+  dispose() {
+    this._dead = true;
+    if (this.viewcube) { this.viewcube.dispose(); this.viewcube = null; }
+    try { this.renderer.dispose(); this.renderer.forceContextLoss(); } catch { /* ok */ }
+    if (this.renderer.domElement && this.renderer.domElement.parentNode) this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+  }
 }
 
 const rmm = v => String(Math.round(v));

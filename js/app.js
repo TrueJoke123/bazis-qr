@@ -47,6 +47,8 @@ const ICON = {
   trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>'
 };
 const LOGO = '<svg class="spinner" viewBox="0 0 32 32"><defs><linearGradient id="lg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d8bff"/><stop offset="1" stop-color="#b06dff"/></linearGradient></defs><path d="M16 2 29 9v14l-13 7-13-7V9z" fill="url(#lg2)"/><path d="M16 16 29 9M16 16 3 9M16 16v14" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" fill="none"/></svg>';
+// Анимированные точки загрузки (синяя, красная, бирюзовая, фиолетовая).
+const DOTS = '<div class="dots" aria-label="Загрузка"><i></i><i></i><i></i><i></i></div>';
 
 // ------------------------------------------------------------ окно-диалог
 function dialog(html, onOpen) {
@@ -359,7 +361,7 @@ function landing() {
 
 // «Мои работы» — модели владельца из Supabase.
 async function myWorks() {
-  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${LOGO}</div></div>`;
+  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
   let list = [];
   try { list = await api.listModels(); } catch { list = []; }
   const draw = q => {
@@ -379,7 +381,7 @@ async function home() {
     if (me) return myWorks();
     landing(); return;
   }
-  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${LOGO}</div></div>`;
+  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
   let list = [];
   try { list = await (await fetch(`models/${W}/index.json`, { cache: 'no-cache' })).json(); } catch { list = []; }
   list.sort((x, y) => +new Date(y.date) - +new Date(x.date));
@@ -839,7 +841,7 @@ async function openModel(id, opts = {}) {
   document.body.classList.add('has-model');
   if (CLIENT) document.body.classList.add('client');
   $('#tab-3d').hidden = false;
-  $('#canvas').innerHTML = `<div class="loading">${LOGO}<b>Загружаем модель…</b></div>`;
+  $('#canvas').innerHTML = `<div class="loading">${DOTS}<b>Загружаем модель…</b></div>`;
   const data = opts.data || await loadModel(id);
   if (data) api.logVisit(opts.supaId || null, CLIENT);
   if (!data) {
@@ -861,6 +863,7 @@ async function openModel(id, opts = {}) {
 
   try {
     const { Viewer } = await import('./viewer.js');
+    if (viewer && viewer.dispose) { try { viewer.dispose(); } catch { /* ok */ } }
     $('#canvas').innerHTML = '';
     viewer = new Viewer($('#canvas'), model, p => pick(p));
     window.profi3d = viewer; // для отладки в консоли
@@ -925,7 +928,7 @@ async function adminPage() {
     $('#home').innerHTML = '<div class="doc"><h1>Нет доступа</h1><p class="muted">Нужны права администратора.</p><p><a href="./">← На главную</a></p></div>';
     return;
   }
-  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${LOGO}</div></div>`;
+  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
   let users = [], models = [], stats = [];
   try {
     [users, models, stats] = await Promise.all([
