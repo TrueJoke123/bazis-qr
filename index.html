@@ -61,6 +61,7 @@
     </div>
     <div class="dock glass">
       <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете">Цвет</button><button data-mode="xray" title="Рентген: детали прозрачные, контуры окрашены по материалам (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный), паз подсветки светится">Рентген</button></span>
+      <a class="dl" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скачать скрипт выгрузки моделей из Базиса на сайт"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Скрипт</span></a>
       <button id="bMore" class="tg more" title="Ещё инструменты" aria-label="Ещё инструменты">⋮</button>
       <button id="bOpen" class="tg" title="Открыть двери и выдвинуть ящики. Одну дверь или ящик — нажмите на неё колёсиком мыши или дважды щёлкните" hidden>Открыть</button>
       <button id="bObj" class="tg" title="Скрыть или показать блоки и детали">Объекты</button>
@@ -84,11 +85,10 @@
         </div>
       </div>
       <div class="grp">
-        <button class="gbtn" title="Заметки, скриншот, скрипт для Базиса">Ещё<b class="car">▾</b></button>
+        <button class="gbtn" title="Заметки, скриншот">Ещё<b class="car">▾</b></button>
         <div class="pop glass">
           <button id="bNotes" class="tg" title="Заметки к модели: оставить замечание к модели или к выбранной детали — владелец увидит его в уведомлениях" hidden>Заметки</button>
           <button id="bShot" title="Скриншот текущего вида в высоком разрешении (4K, только модель — без интерфейса)">Скриншот</button>
-          <a class="pbtn" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скрипт выгрузки моделей из Базиса на сайт">Скачать скрипт для Базиса</a>
         </div>
       </div>
       <label class="expl" title="Разнести детали"><span>Разнести</span><input id="explode" type="range" min="0" max="100" value="0"></label>

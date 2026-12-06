@@ -122,7 +122,15 @@ h2 small { font-weight: 500; }
 .pop .pbtn { padding: 6px 11px; border-radius: 10px; color: var(--accent); text-decoration: none; border-top: 1px solid var(--glass-line); border-radius: 0 0 10px 10px; margin-top: 4px; padding-top: 9px; }
 .pop .pbtn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .dock .tg.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
-.dock .more { display: none; font-size: 18px; line-height: 1; font-weight: 700; }
+.dock .more { display: inline-flex; align-items: center; font-size: 18px; line-height: 1; font-weight: 700; }
+/* Инструменты спрятаны за «⋮» на любом экране; всегда видны: Цвет/Рентген, «Скрипт», «⋮» */
+.dock > *:not(#modeSeg):not(.more):not(.dl) { display: none; }
+.dock.open > *:not(#modeSeg):not(.more):not(.dl) { display: inline-flex; }
+.dock.open .expl { display: flex; }
+.dock .more.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.dock .dl { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 10px; color: var(--accent); font-weight: 600; font-size: 14px; text-decoration: none; }
+.dock .dl:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.dock .dl svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .seg { position: relative; display: inline-flex; padding: 3px; border-radius: 11px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .seg button { position: relative; z-index: 1; border: 0; background: transparent !important; color: var(--muted); padding: 5px 12px; border-radius: 8px; }
 .seg button.on { color: #fff; }
@@ -305,15 +313,12 @@ h2 small { font-weight: 500; }
   .tools button, .tools select, .dock button { padding: 7px 11px; font-size: 13px; }
   .dock { bottom: 10px; } .expl input { width: 80px; } .expl span { display: none; }
   /* #20: на телефоне прячем инструменты за кнопку «⋮» */
-  .dock .more { display: inline-flex; align-items: center; }
-  .dock > *:not(#modeSeg):not(.more) { display: none; }
   .dock.open { flex-wrap: wrap; justify-content: center; gap: 6px; width: calc(100% - 20px); }
-  .dock.open > *:not(#modeSeg):not(.more) { display: inline-flex; }
   /* на телефоне выпадающее меню группы — по центру экрана над панелью */
   .grp { position: static; }
   .pop { position: absolute; left: 0; right: 0; transform: none; bottom: calc(100% + 8px); min-width: 0; }
   .pop button, .pop .pbtn { padding: 11px 12px; font-size: 15px; }
-  .dock.open .expl { display: flex; } .dock.open .more.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .dock .dl { padding: 7px 10px; font-size: 13px; }
   .card { left: 10px; bottom: 66px; width: calc(100% - 20px); }
   .objpanel { top: auto; bottom: 66px; right: 10px; left: 10px; width: auto; max-height: 45%; }
   .hero { padding-top: 36px; }

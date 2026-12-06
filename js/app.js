@@ -1010,11 +1010,13 @@ async function openModel(id, opts = {}) {
     toast('Снимок сохранён (4K, только модель).', 3200);
   };
   const bMore = $('#bMore');
-  if (bMore) bMore.onclick = () => {
+  if (bMore) {
+    // «⋮» раскрывает инструменты; состояние запоминаем (на компьютере удобно оставить открытым)
     const dock = document.querySelector('.dock');
-    const open = dock.classList.toggle('open');
-    bMore.classList.toggle('on', open);
-  };
+    const setOpen = open => { dock.classList.toggle('open', open); bMore.classList.toggle('on', open); };
+    setOpen(store.get('bqr-dock-open', false) && innerWidth > 760);
+    bMore.onclick = () => { const open = !dock.classList.contains('open'); setOpen(open); store.set('bqr-dock-open', open); };
+  }
   // группы нижней панели («Вид», «Размеры», «Ещё») — выпадающие меню
   const grps = [...document.querySelectorAll('.dock .grp')];
   const closeGrps = except => grps.forEach(g => { if (g !== except) g.classList.remove('open'); });
