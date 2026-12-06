@@ -43,9 +43,14 @@ function stamp(n, total, title, model, author) {
     </div></div>`;
 }
 
+// Деталь помещения (стена, пол, потолок) — не мебель, в схему сборки не идёт.
+const isRoom = p => /^\s*(стена|помещ|потолок)/i.test(p.mat || '') || /^\s*пол(\s|$)/i.test(p.mat || '')
+  || /помещ|комнат/i.test((p.name || '') + ' ' + (p.path || ''));
+
 export function renderAssembly(root, model, viewer, meta = {}) {
   const author = meta.author || 'PROFI3D';
-  const blocks = (model.blocks || []).filter(b => b && b !== '—');
+  const blocks = (model.blocks || []).filter(b => b && b !== '—'
+    && !(model.own || []).filter(p => p.block === b).every(isRoom));
   const loose = (model.own || []).some(p => p.block === '—');
   const sheetBlocks = blocks.concat(loose ? ['—'] : []);
   const total = 1 + sheetBlocks.length + 2;  // обложка + блоки + фурнитура + материалы

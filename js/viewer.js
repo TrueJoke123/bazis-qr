@@ -11,6 +11,7 @@ function matCategory(p) {
   const nm = (p.name || '') + ' ' + (p.path || '') + ' ' + (p.des || '');
   if (/помещ|комнат/i.test(nm) || /(^|[\s/·])стена([\s/·]|$)/i.test(nm)) return 'room';
   const s = p.mat || '';
+  if (/^\s*(стена|помещ|потолок)/i.test(s) || /^\s*пол(\s|$)/i.test(s)) return 'room';    // материал «Стена прозрачная», «Пол» и т.п. — это помещение
   if (/лдсп/i.test(s)) return 'ldsp';
   if (/мдф|mdf/i.test(s)) return 'mdf';
   if (/хдф|hdf|двп/i.test(s)) return 'hdf';
@@ -1052,7 +1053,11 @@ export class Viewer {
       const box = new THREE.Box3();
       for (const it of this.items) if (it.part.block === b && !it.part.buy && it.obj.visible) box.expandByObject(it.obj);
       if (box.isEmpty()) return { block: b, empty: true };
-      this.fit('front', box, false); this.render();
+      // Снимаем шкаф с той стороны, куда смотрят его фасады (угловой/торцевой шкаф — сбоку, а не в торец).
+      const its = this.items.filter(it => it.part.block === b && !it.part.buy && it.box);
+      const fr = this._blockFront(its, this.facadeSet(), box);
+      const view = fr.axis === 'z' ? (fr.sign > 0 ? 'front' : 'back') : (fr.sign > 0 ? 'right' : 'left');
+      this.fit(view, box, false); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
       const marks = [];
       for (const it of this.items) {
@@ -1063,7 +1068,7 @@ export class Viewer {
         marks.push({ n: p.n, x: (v.x + 1) / 2 * 100, y: (1 - (v.y + 1) / 2) * 100 });
       }
       const s = box.getSize(new THREE.Vector3());
-      return { block: b, url, marks, w: s.x, h: s.y, d: s.z };
+      return { block: b, url, marks, w: fr.axis === 'z' ? s.x : s.z, h: s.y, d: fr.axis === 'z' ? s.z : s.x };
     }), 0.72);
   }
   // Скриншот ТЕКУЩЕГО вида в высоком разрешении (только модель, без интерфейса).
