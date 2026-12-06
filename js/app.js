@@ -1002,6 +1002,20 @@ async function openModel(id, opts = {}) {
     const open = dock.classList.toggle('open');
     bMore.classList.toggle('on', open);
   };
+  // группы нижней панели («Вид», «Размеры», «Ещё») — выпадающие меню
+  const grps = [...document.querySelectorAll('.dock .grp')];
+  const closeGrps = except => grps.forEach(g => { if (g !== except) g.classList.remove('open'); });
+  grps.forEach(g => {
+    g.querySelector('.gbtn').onclick = e => { e.stopPropagation(); closeGrps(g); g.classList.toggle('open'); };
+    // переключатели (галочки) оставляют меню открытым, действия — закрывают
+    g.querySelectorAll('.pop > :not(.tg)').forEach(b => b.addEventListener('click', () => g.classList.remove('open')));
+    g.querySelector('#bNotes')?.addEventListener('click', () => g.classList.remove('open'));
+  });
+  if (!window.__grpDoc) {
+    window.__grpDoc = true;
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('.dock .grp')) document.querySelectorAll('.dock .grp.open').forEach(g => g.classList.remove('open')); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.dock .grp.open').forEach(g => g.classList.remove('open')); });
+  }
   document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
 
   const d = +params.get('d');

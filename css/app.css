@@ -103,7 +103,24 @@ h2 small { font-weight: 500; }
 .tools button:hover, .dock button:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tools select { max-width: 170px; background: transparent; }
 .tools select option { background: var(--panel); }
-.dock { position: absolute; z-index: 5; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; padding: 5px; white-space: nowrap; animation: riseIn .6s var(--ease) .12s both; max-width: calc(100% - 20px); overflow-x: auto; scrollbar-width: none; }
+.dock { position: absolute; z-index: 5; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; padding: 5px; white-space: nowrap; animation: riseIn .6s var(--ease) .12s both; max-width: calc(100% - 20px); }
+/* Группы кнопок нижней панели: «Вид», «Размеры», «Ещё» — выпадают вверх */
+.grp { position: relative; display: inline-flex; }
+.gbtn { display: inline-flex; align-items: center; gap: 5px; }
+.grp.open > .gbtn { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.gbtn .car { font-size: 10px; opacity: .6; transition: transform .25s var(--ease); }
+.grp.open .car { transform: rotate(180deg); }
+.gdot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.grp:has(.pop .tg.on) .gdot { display: inline-block; }
+.pop { display: none; position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); flex-direction: column; gap: 2px; padding: 6px; min-width: 200px; z-index: 7; animation: riseIn .25s var(--ease); }
+.grp.open > .pop { display: flex; }
+.pop button, .pop .pbtn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; justify-content: flex-start; font-size: 14px; font-weight: 600; }
+.pop button[hidden] { display: none; }
+.pop .tg::after { content: ''; margin-left: auto; width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid color-mix(in srgb, var(--ink) 30%, transparent); box-sizing: border-box; }
+.pop .tg.on::after { content: '✓'; border-color: var(--accent); background: var(--accent); color: #fff; font-size: 11px; line-height: 13px; text-align: center; }
+.pop #bNotes::after { display: none; }
+.pop .pbtn { padding: 6px 11px; border-radius: 10px; color: var(--accent); text-decoration: none; border-top: 1px solid var(--glass-line); border-radius: 0 0 10px 10px; margin-top: 4px; padding-top: 9px; }
+.pop .pbtn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .dock .tg.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .dock .more { display: none; font-size: 18px; line-height: 1; font-weight: 700; }
 .seg { position: relative; display: inline-flex; padding: 3px; border-radius: 11px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
@@ -290,8 +307,12 @@ h2 small { font-weight: 500; }
   /* #20: на телефоне прячем инструменты за кнопку «⋮» */
   .dock .more { display: inline-flex; align-items: center; }
   .dock > *:not(#modeSeg):not(.more) { display: none; }
-  .dock.open { flex-wrap: wrap; justify-content: center; gap: 6px; max-height: 58vh; overflow-y: auto; }
+  .dock.open { flex-wrap: wrap; justify-content: center; gap: 6px; width: calc(100% - 20px); }
   .dock.open > *:not(#modeSeg):not(.more) { display: inline-flex; }
+  /* на телефоне выпадающее меню группы — по центру экрана над панелью */
+  .grp { position: static; }
+  .pop { position: absolute; left: 0; right: 0; transform: none; bottom: calc(100% + 8px); min-width: 0; }
+  .pop button, .pop .pbtn { padding: 11px 12px; font-size: 15px; }
   .dock.open .expl { display: flex; } .dock.open .more.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
   .card { left: 10px; bottom: 66px; width: calc(100% - 20px); }
   .objpanel { top: auto; bottom: 66px; right: 10px; left: 10px; width: auto; max-height: 45%; }
