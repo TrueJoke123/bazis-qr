@@ -161,11 +161,33 @@ function pickZ(part, bb) {
   return best;
 }
 
-export function blockOf(p) {
-  const m = /(ШК-\d+[А-Яа-яA-Za-z]?)\s*$/.exec(p.name || '');
-  if (m) return m[1];
-  const segs = (p.path || '').split(' / ').filter(Boolean);
-  return segs.length ? segs[segs.length - 1] : '—';
+// Блок = ШКАФ, а не тип детали. Путь в выгрузке: «Изделие / T1 / Бок Левый БП / …» — последний
+// сегмент это ТИП (на кухне все фасады лежат в одном «Фасад», все дна в «Дно»), а шкаф — уровень
+// сразу под общим «стволом» пути. Ствол = цепочка сегментов, в которой лежит подавляющее
+// большинство деталей (≥85%). p.group — прежний «тип» (последний сегмент) для подписи детали.
+function assignBlocks(parts) {
+  const segs = parts.map(p => (p.path || '').split(' / ').map(s => s.trim()).filter(Boolean));
+  let depth = 0, idx = segs.map((_, i) => i);
+  for (;;) {
+    const cnt = new Map();
+    for (const i of idx) if (segs[i].length > depth) cnt.set(segs[i][depth], (cnt.get(segs[i][depth]) || 0) + 1);
+    let top = null, n = 0;
+    for (const [k, c] of cnt) if (c > n) { top = k; n = c; }
+    if (top == null || n < idx.length * 0.85) break;
+    idx = idx.filter(i => segs[i][depth] === top); depth++;
+  }
+  const trunk = new Set(idx);
+  parts.forEach((p, i) => {
+    const s = segs[i];
+    p.group = s.length ? s[s.length - 1] : '';
+    const m = /(ШК-\d+[А-Яа-яA-Za-z]?)\s*$/.exec(p.name || '');
+    if (m) { p.block = m[1]; return; }
+    if (!s.length) { p.block = '—'; return; }
+    // В стволе: шкаф — сегмент под стволом (деталь прямо в корне ствола — его имя).
+    // Вне ствола (редкие одиночки): их собственный сегмент на той же глубине.
+    p.block = s[Math.min(depth, s.length - 1)];
+    if (!trunk.has(i)) p.block = s[Math.min(depth, s.length) - 1] || s[0];
+  });
 }
 
 const r1 = v => Math.round(v * 10) / 10;
@@ -184,10 +206,10 @@ export function prepare(model) {
     p.dw = bb.x1 - bb.x0; p.dh = bb.y1 - bb.y0;
     p.L = Math.max(p.dw, p.dh); p.W = Math.min(p.dw, p.dh);
     [p.z0, p.ed] = pickZ(p, bb);
-    p.block = blockOf(p);
     p.holes = [];
     p.label = p.des || p.name || ('Деталь ' + (p.n || ''));
   }
+  assignBlocks(model.parts);
   assignHoles(model);
   model.own = model.parts.filter(p => !p.buy).sort((a, b) => a.n - b.n);
   model.byN = new Map(model.own.map(p => [p.n, p]));

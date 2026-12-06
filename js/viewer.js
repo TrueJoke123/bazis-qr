@@ -826,61 +826,65 @@ export class Viewer {
   buildDims() {
     if (!this.items || !this.items.length) return;
     const g = this.dimGroup = new THREE.Group(); this.scene.add(g); this._g = g;
-    const bb = this.bbox, size = bb.getSize(new THREE.Vector3());
-    const span = Math.max(size.x, size.y, size.z, 100);
-    const u = Math.max(span * 0.06, 60);                 // базовый вынос
-    const zc = bb.max.z;                                  // передняя плоскость модели
-    this.dimColor = this.dark ? 0xff9f9f : 0xd81e2c;      // контрастный к теме «чертёжный» красный
-    this.dimLabelH = Math.max(span * 0.04, 48);
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
     const X = V(1, 0, 0), Y = V(0, 1, 0), nX = V(-1, 0, 0), nY = V(0, -1, 0);
+    // Блок = шкаф (см. assignBlocks в model.js). Выбран шкаф — меряем ЕГО (в его масштабе), без
+    // общих габаритов кухни: камера смотрит на шкаф, а общие размеры улетели бы за кадр.
+    const inBlock = it => it.part && !it.part.buy && (it.part.block || '—') === this.block;
+    let bb = this.bbox;
+    if (this.block) {
+      const box = new THREE.Box3();
+      this.items.forEach(it => { if (inBlock(it) && it.box) box.union(it.box); });
+      if (!box.isEmpty()) bb = box;
+    }
+    const size = bb.getSize(new THREE.Vector3());
+    const span = Math.max(size.x, size.y, size.z, 100);
+    const u = Math.max(span * 0.06, this.block ? 30 : 60); // базовый вынос
+    const zc = bb.max.z;                                  // передняя плоскость
+    this.dimColor = this.dark ? 0xff9f9f : 0xd81e2c;      // контрастный к теме «чертёжный» красный
+    this.dimLabelH = Math.max(span * 0.04, this.block ? 26 : 48);
 
-    // Общие габариты: высота слева, ширина снизу, глубина по правому нижнему ребру.
+    // Габариты: высота слева, ширина снизу, глубина по правому нижнему ребру.
     this._linDim(V(bb.min.x, bb.min.y, zc), V(bb.min.x, bb.max.y, zc), nX, u * 1.35, rmm(size.y), u);
     this._linDim(V(bb.min.x, bb.min.y, zc), V(bb.max.x, bb.min.y, zc), nY, u * 1.35, rmm(size.x), u);
     if (size.z > 1) this._linDim(V(bb.max.x, bb.min.y, bb.min.z), V(bb.max.x, bb.min.y, bb.max.z), X, u * 0.9, rmm(size.z), u);
 
-    // Детализация показывается ТОЛЬКО для выбранного блока — в общем виде только габариты (аккуратно).
-    // В выгрузке детали часто сгруппированы по типу, а не по шкафу, поэтому «габариты блоков» для всех
-    // сразу дают мусор и мешанину; детали смотрим, выбрав блок в списке слева.
-    if (this.block) {
-      const inBlock = it => it.part && !it.part.buy && (it.part.block || '—') === this.block;
-      const box = new THREE.Box3();
-      this.items.forEach(it => { if (inBlock(it)) box.union(it.box); });
-      if (!box.isEmpty()) {
-        const w = box.max.x - box.min.x, h = box.max.y - box.min.y, d = box.max.z - box.min.z;
-        if (w > 1) this._linDim(V(box.min.x, box.max.y, box.max.z), V(box.max.x, box.max.y, box.max.z), Y, u * 0.55, rmm(w), u);
-        if (h > 1) this._linDim(V(box.max.x, box.min.y, box.max.z), V(box.max.x, box.max.y, box.max.z), X, u * 0.55, rmm(h), u);
-        if (d > 1) this._linDim(V(box.max.x, box.min.y, box.min.z), V(box.max.x, box.min.y, box.max.z), X, u * 0.9, rmm(d), u);
-      }
-
-      // Просветы между горизонтальными полками выбранного блока — цепочка перед блоком.
-      const shelves = this.items.filter(it => inBlock(it) && /полк|п\s*съем|псъем/i.test(it.part.name || '')
-        && Math.abs(new THREE.Vector3(it.part.m[9], it.part.m[10], it.part.m[11]).normalize().y) >= 0.6);
+    // Детализация (полки, ящики) — ТОЛЬКО для выбранного шкафа; в общем виде только габариты.
+    if (this.block && bb !== this.bbox) {
+      const box = bb;
+      // Просветы между полками шкафа — цепочка ВНУТРИ шкафа у левой стенки, на передней кромке
+      // полок, с выносными от кромок (не «висит» перед шкафом).
+      const fac = this.facadeSet();
+      const shelves = this.items.filter(it => inBlock(it) && it.box && !fac.has(it.part)
+        && Math.abs(new THREE.Vector3(it.part.m[9], it.part.m[10], it.part.m[11]).normalize().y) >= 0.6
+        && it.box.max.y - it.box.min.y < 60 && it.box.max.x - it.box.min.x > 60 && it.box.max.z - it.box.min.z > 60
+        && !/планк|царг|цокол|карн|уплотн|фальш/i.test(it.part.name || '')
+        && !(this.movers || []).some(m => m.type === 'drawer' && m.items.includes(it)));
       if (shelves.length >= 2) {
         shelves.sort((a, c) => a.box.min.y - c.box.min.y);
-        const xc = box.min.x + Math.min((box.max.x - box.min.x) * 0.22, u);
-        const zf = box.max.z + u * 1.2;
+        const zF = Math.max(...shelves.map(s => s.box.max.z)), x0 = Math.min(...shelves.map(s => s.box.min.x));
+        const xc = x0 + Math.min((box.max.x - box.min.x) * 0.16, u * 0.6) + 6;
+        const zf = zF + u * 0.06;
         for (let i = 0; i + 1 < shelves.length; i++) {
           const y0 = shelves[i].box.max.y, y1 = shelves[i + 1].box.min.y, gap = y1 - y0;
           if (gap < 12) continue;
-          this._dash([V(xc, y0, box.max.z), V(xc, y0, zf)], u);
-          this._dash([V(xc, y1, box.max.z), V(xc, y1, zf)], u);
+          this._dash([V(x0, y0, zF), V(xc, y0, zf)], u);
+          this._dash([V(x0, y1, zF), V(xc, y1, zf)], u);
           this._dash([V(xc, y0, zf), V(xc, y1, zf)], u);
           this._slash(V(xc, y0, zf), Y, Y, u); this._slash(V(xc, y1, zf), Y, Y, u);
-          this._label(rmm(gap), V(xc, (y0 + y1) / 2, zf).add(V(u * 0.28, 0, 0)), this.dimLabelH * 0.85);
+          this._label(rmm(gap), V(xc, (y0 + y1) / 2, zf).add(V(0, 0, u * 0.14)), this.dimLabelH * 0.85);
         }
       }
 
-      // Ящики выбранного блока: компактная подпись Ш×Г×В у передней грани.
+      // Ящики шкафа: компактная подпись Ш×Г×В на передней грани.
       for (const mv of this.movers || []) {
         if (mv.type !== 'drawer' || !mv.items.some(inBlock)) continue;
         const bx = new THREE.Box3();
         for (const it of mv.items) if (it.box) bx.union(it.box);
         if (bx.isEmpty()) continue;
         const s = bx.getSize(new THREE.Vector3());
-        const p = V((bx.min.x + bx.max.x) / 2, bx.min.y + s.y * 0.5, bx.max.z + u * 0.5);
-        this._dash([V(p.x, bx.min.y, bx.max.z), p], u);
+        const p = V((bx.min.x + bx.max.x) / 2, bx.min.y + s.y * 0.5, bx.max.z + u * 0.16);
+        this._dash([V(p.x, p.y, bx.max.z), p], u);
         this._label('Я ' + rmm(s.x) + '×' + rmm(s.z) + '×' + rmm(s.y), p, this.dimLabelH * 0.72);
       }
     }

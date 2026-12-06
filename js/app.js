@@ -557,7 +557,10 @@ function showTab(t) {
 }
 
 function blockOptions(sel, val) {
-  sel.innerHTML = `<option value="">Все блоки</option>` + model.blocks.map(b => `<option${b === val ? ' selected' : ''}>${esc(b)}</option>`).join('');
+  const n = new Map();
+  for (const p of model.own) n.set(p.block, (n.get(p.block) || 0) + 1);
+  sel.innerHTML = `<option value="">Все блоки</option>` + model.blocks.map(b =>
+    `<option value="${esc(b)}"${b === val ? ' selected' : ''}>${esc(b)} · ${n.get(b) || 0} дет.</option>`).join('');
 }
 
 // ------------------------------------------------------------ карточка детали
@@ -582,7 +585,7 @@ function partCard(p) {
       <div class="cd">${fmt(p.L)} × ${fmt(p.W)} × ${fmt(p.t)} мм</div>
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
-      <div class="cm">Блок: ${esc(p.block)} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
+      <div class="cm">Блок: ${esc(p.block)}${p.group && p.group !== p.block ? ' / ' + esc(p.group) : ''} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
       <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}</div>`;
   }
   if (card.hidden) { card.hidden = false; } else card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' });
