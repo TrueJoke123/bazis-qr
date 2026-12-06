@@ -37,6 +37,7 @@ export class Viewer {
     this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false; this.dims = false; this.dimGroup = null;
     this.hideFacades = false; this.innerGroup = null; this._facades = null;
     this.fit2 = false; this.fitGroup = null;
+    this.autoRoom = true; this._occluded = new Set(); this._furnBox = null;
     this.updateTheme();
     this.camera = new THREE.PerspectiveCamera(40, 1, 5, 200000);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -72,6 +73,7 @@ export class Viewer {
     // Навигационный куб (правый верхний угол).
     try { this.viewcube = new ViewCube(this); el.appendChild(this.viewcube.el); this.viewcube.update(); }
     catch (e) { console.warn('viewcube', e); this.viewcube = null; }
+    if (this.autoRoom) this.updateRoomOcclusion();
     const tick = now => {
       if (this._dead) return;
       let dirty = this.controls.update();
@@ -83,7 +85,7 @@ export class Viewer {
           return k < 1;
         });
       }
-      if (dirty) { this.render(); if (this.viewcube) this.viewcube.update(); }
+      if (dirty) { if (this.autoRoom) this.updateRoomOcclusion(); this.render(); if (this.viewcube) this.viewcube.update(); }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -553,6 +555,63 @@ export class Viewer {
     return set;
   }
 
+  // --- Авто-скрытие стен/пола/потолка, когда они закрывают изделие от камеры.
+  setAutoRoom(on) {
+    this.autoRoom = on;
+    if (!on) this._occluded = new Set();
+    else this._occluded = this.computeOccludedRoom();
+    this.applyVisibility();
+  }
+
+  furnitureBox() {
+    if (this._furnBox) return this._furnBox;
+    const b = new THREE.Box3();
+    for (const it of this.items) { const p = it.part; if (!p || p.buy || it.cat === 'room' || !it.box) continue; b.union(it.box); }
+    this._furnBox = b.isEmpty() ? null : b;
+    return this._furnBox;
+  }
+  // Габариты блоков изделия (для выбора ближайшего к камере).
+  blockBoxes() {
+    if (this._blockBoxes) return this._blockBoxes;
+    const map = new Map();
+    for (const it of this.items) { const p = it.part; if (!p || p.buy || it.cat === 'room' || !it.box) continue; const b = p.block || '—'; if (!map.has(b)) map.set(b, new THREE.Box3()); map.get(b).union(it.box); }
+    this._blockBoxes = [...map.values()].filter(b => !b.isEmpty());
+    return this._blockBoxes;
+  }
+
+  // Какие детали помещения мешают обзору: они ближе к камере, чем ближайший к камере блок изделия.
+  computeOccludedRoom() {
+    const occ = new Set();
+    const boxes = this.blockBoxes(); if (!boxes.length) return occ;
+    const cam = this.camera.position, tgt = this.controls.target;
+    let dx = tgt.x - cam.x, dy = tgt.y - cam.y, dz = tgt.z - cam.z;
+    const L = Math.hypot(dx, dy, dz); if (L < 1) return this._occluded || occ;
+    dx /= L; dy /= L; dz /= L;
+    const adx = Math.abs(dx), ady = Math.abs(dy), adz = Math.abs(dz);
+    const depth = (box, sign) => {
+      const cx = (box.min.x + box.max.x) / 2, cy = (box.min.y + box.max.y) / 2, cz = (box.min.z + box.max.z) / 2;
+      const hx = (box.max.x - box.min.x) / 2, hy = (box.max.y - box.min.y) / 2, hz = (box.max.z - box.min.z) / 2;
+      return (cx - cam.x) * dx + (cy - cam.y) * dy + (cz - cam.z) * dz + sign * (hx * adx + hy * ady + hz * adz);
+    };
+    // ближайший к камере блок изделия — относительно него прячем мешающие поверхности
+    let fNear = Infinity, ref = null;
+    for (const b of boxes) { const n = depth(b, -1); if (n < fNear) { fNear = n; ref = b; } }
+    if (!ref) return occ;
+    for (const it of this.items) {
+      const p = it.part; if (!p || it.cat !== 'room' || !it.box) continue;
+      if (depth(it.box, 1) < fNear + 20) occ.add(p);           // вся поверхность ближе ближней грани блока
+    }
+    return occ;
+  }
+
+  updateRoomOcclusion() {
+    const occ = this.computeOccludedRoom();
+    const prev = this._occluded || new Set();
+    let same = occ.size === prev.size;
+    if (same) for (const p of occ) if (!prev.has(p)) { same = false; break; }
+    if (!same) { this._occluded = occ; this.applyVisibility(); }
+  }
+
   setHideFacades(on) {
     this.hideFacades = on;
     if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; }
@@ -877,14 +936,16 @@ export class Viewer {
   _withShotCanvas(size, fn, ratio = 0.66) {
     const r = this.renderer, cam = this.camera;
     const old = new THREE.Vector2(); r.getSize(old);
-    const save = { aspect: cam.aspect, block: this.block, hidden: new Set(this.hidden), dims: this.dims, explode: this.explode, pos: cam.position.clone(), tgt: this.controls.target.clone(), near: cam.near, far: cam.far, xray: this.xray, colorMode: this.colorMode };
+    const save = { aspect: cam.aspect, block: this.block, hidden: new Set(this.hidden), dims: this.dims, explode: this.explode, pos: cam.position.clone(), tgt: this.controls.target.clone(), near: cam.near, far: cam.far, xray: this.xray, colorMode: this.colorMode, autoRoom: this.autoRoom };
     if (this.dims) this.setDims(false);
+    this.autoRoom = false;                                   // в снимках для PDF помещение не прячем автоматически
     this.xray = false; this.colorMode = 'color';            // снимки для PDF — всегда в обычном цвете
     if (this.explode) { this.explode = 0; for (const it of this.items) this.placeItem(it); }
     const W = Math.round(size), H = Math.round(size * ratio);
     r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
     let res;
     try { res = fn(); } finally {
+      this.autoRoom = save.autoRoom;
       this.xray = save.xray; this.colorMode = save.colorMode;
       this.hidden = save.hidden; this.block = save.block; this.applyVisibility();
       if (save.explode) { this.explode = save.explode; for (const it of this.items) this.placeItem(it); }
@@ -983,7 +1044,8 @@ export class Viewer {
     for (const it of this.items) {
       const p = it.part;
       it.obj.visible = !this.hidden.has(p) && (p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block))
-        && !(this.hideFacades && this.facadeSet().has(p));
+        && !(this.hideFacades && this.facadeSet().has(p))
+        && !(this.autoRoom && it.cat === 'room' && this._occluded.has(p));
       const sel = this.selected && this.selected.part === p;
       it.dim = !!(this.ghost && this.selected && !sel);
       const mt = it.mesh.material, xr = this.xray && !sel;
