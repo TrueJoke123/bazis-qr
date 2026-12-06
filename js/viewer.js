@@ -697,18 +697,22 @@ export class Viewer {
       const cx0 = Math.min(...list.map(l => l.b.min.x)), cx1 = Math.max(...list.map(l => l.b.max.x));
       const cz1 = Math.max(...list.map(l => l.b.max.z));           // передняя грань этой колонки
       list.sort((a, c) => a.b.min.y - c.b.min.y);
-      // Цепочка висит у ЛЕВОГО края колонки, в плоскости её фасада — не «улетает» вперёд.
-      const xDim = cx0 - Math.min(u * 0.4, (cx1 - cx0) * 0.25 + u * 0.15);
+      // Размерную цепочку держим ВНУТРИ колонки, у её левой стенки, на глубине передней кромки
+      // полок. От каждой реальной кромки — короткая выносная к линии, чтобы числа визуально
+      // сидели в проёме между полками, а не «летали» слева от колонки в ISO-перспективе.
+      const inset = Math.min((cx1 - cx0) * 0.16, u * 0.34) + 8;
+      const xDim = cx0 + inset;
+      const zDim = cz1 + u * 0.06;                                // чуть вперёд кромки — линия видна
       for (let i = 0; i + 1 < list.length; i++) {
         const yA = list[i].b.max.y, yB = list[i + 1].b.min.y, gap = yB - yA;
         if (gap < 20) continue;
-        this._dash([V(cx0, yA, cz1), V(xDim, yA, cz1)], u);        // короткие выносные влево
-        this._dash([V(cx0, yB, cz1), V(xDim, yB, cz1)], u);
-        this._dash([V(xDim, yA, cz1), V(xDim, yB, cz1)], u);       // размерная линия (вертикальная)
-        this._slash(V(xDim, yA, cz1), Y, Y, u); this._slash(V(xDim, yB, cz1), Y, Y, u);
-        this._label(rmm(gap), V(xDim, (yA + yB) / 2, cz1).add(V(-u * 0.3, 0, 0)), this.dimLabelH * 0.8);
+        this._dash([V(cx0, yA, cz1), V(xDim, yA, zDim)], u);       // выносная от кромки нижней полки
+        this._dash([V(cx0, yB, cz1), V(xDim, yB, zDim)], u);       // выносная от кромки верхней полки
+        this._dash([V(xDim, yA, zDim), V(xDim, yB, zDim)], u);     // размерная линия (вертикальная)
+        this._slash(V(xDim, yA, zDim), Y, Y, u); this._slash(V(xDim, yB, zDim), Y, Y, u);
+        this._label(rmm(gap), V(xDim, (yA + yB) / 2, zDim).add(V(0, 0, u * 0.14)), this.dimLabelH * 0.8);
       }
-      for (const l of list) if (l.rod) this._label('Штанга', V(xDim, (l.b.min.y + l.b.max.y) / 2, cz1).add(V(-u * 0.95, 0, 0)), this.dimLabelH * 0.68);
+      for (const l of list) if (l.rod) this._label('Штанга', V((l.b.min.x + l.b.max.x) / 2, (l.b.min.y + l.b.max.y) / 2, Math.max(l.b.max.z, cz1) + u * 0.12), this.dimLabelH * 0.68);
     }
 
     // Внутренние размеры ящиков (прибл.: габарит минус толщина стенок).
@@ -721,8 +725,9 @@ export class Viewer {
       const ts = mv.items.map(it => it.part && it.part.t).filter(x => x > 0 && x < 40);   // стенки тонкие; фурнитура Blum с большим «t» не в счёт
       const t = ts.length ? Math.min(...ts) : 16;
       const iw = Math.max(Math.round(s.x - 2 * t), 0), id = Math.max(Math.round(s.z - 2 * t), 0), ih = Math.max(Math.round(s.y - t), 0);
-      const p = V((box.min.x + box.max.x) / 2, box.min.y + s.y * 0.5, box.max.z + u * 0.5);
-      this._dash([V(p.x, box.min.y, box.max.z), p], u);
+      // Подпись сидит у передней стенки ящика (короткая выноска), а не «улетает» вперёд.
+      const p = V((box.min.x + box.max.x) / 2, box.min.y + s.y * 0.5, box.max.z + u * 0.16);
+      this._dash([V(p.x, box.min.y + s.y * 0.5, box.max.z), p], u);
       this._label('Ящик внутр\n' + iw + '×' + id + '×' + ih, p, this.dimLabelH * 0.68);
     }
 
