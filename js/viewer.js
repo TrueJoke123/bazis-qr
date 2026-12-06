@@ -667,41 +667,53 @@ export class Viewer {
     const own = it => it.part && !it.part.buy;
     const facades = this.facadeSet();
 
-    // Уровни по блокам: полки (горизонтальные) + штанги.
-    const levelsBy = new Map(), boxBy = new Map();
+    // Полки (горизонтальные) и штанги группируем по вертикальным КОЛОНКАМ (пересечение по X и Z),
+    // а не по блокам: в выгрузке детали часто сгруппированы по типу, а не по шкафу, и цепочка
+    // «по блоку» смешала бы полки из разных шкафов. Колонка ≈ отсек одного шкафа.
+    const ovl = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+    const shelfRe = /полк|п\s*съем|псъем|п\s*вн/i, rodRe = /штанг|перекладин|рейл|труб/i;
+    const levels = [];
     for (const it of this.items) {
-      if (!own(it)) continue;
-      const p = it.part, b = p.block || '—';
-      if (!boxBy.has(b)) boxBy.set(b, new THREE.Box3());
-      if (!facades.has(p)) boxBy.get(b).union(it.box);
-      const nm = p.name || '';
+      if (!own(it) || facades.has(it.part)) continue;
+      const p = it.part, nm = p.name || '';
       const dir = p.m ? V(p.m[9], p.m[10], p.m[11]).normalize() : Y;
-      const isShelf = /полка/i.test(nm) && Math.abs(dir.y) >= 0.6;
-      const isRod = /штанг|перекладин|рейл|труб/i.test(nm);
-      if (isShelf || isRod) {
-        if (!levelsBy.has(b)) levelsBy.set(b, []);
-        levelsBy.get(b).push({ y0: it.box.min.y, y1: it.box.max.y, rod: isRod });
-      }
+      const isShelf = shelfRe.test(nm) && Math.abs(dir.y) >= 0.6, isRod = rodRe.test(nm);
+      if (isShelf || isRod) levels.push({ b: it.box, rod: isRod });
     }
-    // Цепочка просветов: между границами блока и каждым уровнем.
-    for (const [b, list] of levelsBy) {
-      const box = boxBy.get(b); if (!box || box.isEmpty()) continue;
-      list.sort((a, c) => a.y0 - c.y0);
-      const xc = box.min.x + Math.min((box.max.x - box.min.x) * 0.22, u);
-      const zf = zc + u * 1.2;
-      const marks = [{ y1: box.min.y }, ...list, { y0: box.max.y }];
+    const par = levels.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
+    for (let i = 0; i < levels.length; i++) for (let j = i + 1; j < levels.length; j++) {
+      const a = levels[i].b, c = levels[j].b;
+      const o = ovl(a.min.x, a.max.x, c.min.x, c.max.x), w = Math.min(a.max.x - a.min.x, c.max.x - c.min.x);
+      if (w > 0 && o >= w * 0.5 && ovl(a.min.z, a.max.z, c.min.z, c.max.z) > 20) par[find(i)] = find(j);
+    }
+    const cols = new Map();
+    levels.forEach((l, i) => { const k = find(i); if (!cols.has(k)) cols.set(k, []); cols.get(k).push(l); });
+    const carc = this.items.filter(it => own(it) && !facades.has(it.part) && !shelfRe.test(it.part.name || '') && !rodRe.test(it.part.name || ''));
+    for (const list of cols.values()) {
+      const cx0 = Math.min(...list.map(l => l.b.min.x)), cx1 = Math.max(...list.map(l => l.b.max.x));
+      const cz0 = Math.min(...list.map(l => l.b.min.z)), cz1 = Math.max(...list.map(l => l.b.max.z));
+      let yMin = Math.min(...list.map(l => l.b.min.y)), yMax = Math.max(...list.map(l => l.b.max.y));
+      for (const it of carc) {                                   // границы шкафа по этой колонке
+        const b = it.box, cxc = (b.min.x + b.max.x) / 2;
+        if (cxc < cx0 - 5 || cxc > cx1 + 5 || ovl(cz0, cz1, b.min.z, b.max.z) < 20) continue;
+        yMin = Math.min(yMin, b.min.y); yMax = Math.max(yMax, b.max.y);
+      }
+      list.sort((a, c) => a.b.min.y - c.b.min.y);
+      const xc = cx0 + Math.min((cx1 - cx0) * 0.22, u);
+      const zf = Math.max(cz1, zc) + u * 1.2;
+      const marks = [{ y1: yMin }, ...list.map(l => ({ y0: l.b.min.y, y1: l.b.max.y })), { y0: yMax }];
       for (let i = 0; i + 1 < marks.length; i++) {
         const yA = marks[i].y1, yB = marks[i + 1].y0;
         if (yA == null || yB == null) continue;
         const gap = yB - yA;
         if (gap < 20) continue;
-        this._dash([V(xc, yA, zc), V(xc, yA, zf)], u);
-        this._dash([V(xc, yB, zc), V(xc, yB, zf)], u);
+        this._dash([V(xc, yA, cz1), V(xc, yA, zf)], u);
+        this._dash([V(xc, yB, cz1), V(xc, yB, zf)], u);
         this._dash([V(xc, yA, zf), V(xc, yB, zf)], u);
         this._slash(V(xc, yA, zf), Y, Y, u); this._slash(V(xc, yB, zf), Y, Y, u);
         this._label(rmm(gap), V(xc, (yA + yB) / 2, zf).add(V(u * 0.28, 0, 0)), this.dimLabelH * 0.85);
       }
-      for (const l of list) if (l.rod) this._label('Штанга', V(xc, (l.y0 + l.y1) / 2, zf).add(V(u * 0.95, 0, 0)), this.dimLabelH * 0.68);
+      for (const l of list) if (l.rod) this._label('Штанга', V(xc, (l.b.min.y + l.b.max.y) / 2, zf).add(V(u * 0.95, 0, 0)), this.dimLabelH * 0.68);
     }
 
     // Внутренние размеры ящиков (прибл.: габарит минус толщина стенок).
@@ -756,14 +768,15 @@ export class Viewer {
     }
     if (!roomBoxes.length) return 0;
 
-    // Блоки изделия (свои детали, без помещения и покупной фурнитуры).
+    // Массивы изделия — связные группы по близости (не по блокам: в выгрузке блоки часто по типу).
+    // Сплошной ряд кухни → одна группа (общая посадка); разнесённые зоны (как в санузле) → по зонам;
+    // низ и верх кухни обычно с зазором → низ меряется к полу/стенам, верх — к потолку/стенам.
+    const parts = this.items.filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty());
+    const par = parts.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
+    const grown = parts.map(it => it.box.clone().expandByScalar(30));
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) if (grown[i].intersectsBox(grown[j])) par[find(i)] = find(j);
     const blocks = new Map();
-    for (const it of this.items) {
-      const p = it.part; if (!p || p.buy || it.cat === 'room' || !it.box) continue;
-      const b = p.block || '—';
-      if (!blocks.has(b)) blocks.set(b, new Box3());
-      blocks.get(b).union(it.box);
-    }
+    parts.forEach((it, i) => { const k = find(i); if (!blocks.has(k)) blocks.set(k, new Box3()); blocks.get(k).union(it.box); });
 
     const ov = (B, box, o) => Math.min(B.max[o], box.max[o]) - Math.max(B.min[o], box.min[o]);
     const tol = 25, maxGap = 3000;
