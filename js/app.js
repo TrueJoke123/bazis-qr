@@ -409,6 +409,7 @@ function landing() {
     <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
     <p class="lead">Выгрузите модель скриптом PROFI3D — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
+    <p><a class="btn ghost big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a></p>
     <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
       <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт PROFI3D в Базисе после выгрузки.</p></div>
     <div class="feats">
@@ -429,7 +430,7 @@ async function myWorks() {
     $('#mGrid').innerHTML = rows.map((m, i) => smcard(m, i)).join('') || '<p class="muted">Ничего не найдено.</p>';
   };
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${me.role === 'admin' ? ' · админ' : ''}</small><h1>Мои работы</h1></div>
-      <span class="muted">${list.length} мод.</span><span class="sp"></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».</p></div>`}</div>`;
   if (list.length) { draw(''); $('#mGrid').onclick = e => modelCardAction(e, myWorks); }
   if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
@@ -450,7 +451,7 @@ async function home() {
     $('#mGrid').innerHTML = rows.map((m, i) => mcard(W, m, i)).join('') || '<p class="muted">Ничего не найдено.</p>';
   };
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>Папка ${esc(W.replace(/-[a-z0-9]{8}$/, '').toUpperCase())}</small><h1>Работы</h1></div>
-      <span class="muted">${list.length} мод.</span><span class="sp"></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Запустите в Базисе скрипт «PROFI3D_Выгрузка».</p></div>`}</div>`;
   if (list.length) draw('');
   if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
