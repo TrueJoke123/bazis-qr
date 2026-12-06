@@ -131,9 +131,9 @@ function authForm() {
     <form class="form" id="authForm" data-mode="in">
       <label>Логин<input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
       <label>Пароль<input name="pass" type="password" autocomplete="current-password" required></label>
-      <label class="upOnly" hidden>Почта <span class="muted">(по желанию, для сброса пароля)</span><input name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false"></label>
+      <label class="upOnly" hidden><span>Почта <span class="muted">(по желанию, для сброса пароля)</span></span><input name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false"></label>
       <div class="err"></div>
-      <button class="btn grad big" type="submit"><span class="lbl">Войти</span></button>
+      <button class="btn grad big" type="submit"><span class="btxt">Войти</span></button>
       <button type="button" class="linkbtn inOnly" id="forgotBtn">Забыли пароль?</button>
     </form>
   </div>`;
@@ -147,7 +147,9 @@ function bindAuth(root, onDone) {
     sw.forEach(b => b.classList.toggle('on', b.dataset.m === m));
     root.querySelectorAll('.upOnly').forEach(e => e.hidden = m !== 'up');
     root.querySelectorAll('.inOnly').forEach(e => e.hidden = m !== 'in');
-    form.querySelector('.lbl').textContent = m === 'up' ? 'Создать аккаунт' : 'Войти';
+    form.querySelector('.btxt').textContent = m === 'up' ? 'Создать аккаунт' : 'Войти';
+    const ttl = root.querySelector('.authttl');
+    if (ttl) ttl.textContent = m === 'up' ? ttl.dataset.up : ttl.dataset.in;
     form.pass.autocomplete = m === 'up' ? 'new-password' : 'current-password';
     form.querySelector('.err').textContent = '';
   };
@@ -187,7 +189,7 @@ function accDialog() {
         box.querySelector('#logout').onclick = async () => { try { await api.signOut(); } catch {} me = null; closeDialog(); updateAcc(); location.href = './'; };
       });
   } else {
-    dialog(`<h2>Вход в PROFI3D</h2>${authForm()}
+    dialog(`<h2 class="authttl" data-in="Вход в PROFI3D" data-up="Регистрация в PROFI3D">Вход в PROFI3D</h2>${authForm()}
       <p class="hint">Аккаунт также создаёт скрипт PROFI3D в Базисе после выгрузки.</p>`,
       box => { bindAuth(box, () => { closeDialog(); location.href = './'; }); box.querySelector('input').focus(); });
   }
@@ -407,7 +409,7 @@ function landing() {
     <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
     <p class="lead">Выгрузите модель скриптом PROFI3D — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
-    <div class="loginbox glass"><h3>Вход в аккаунт</h3>${authForm()}
+    <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
       <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт PROFI3D в Базисе после выгрузки.</p></div>
     <div class="feats">
       <div class="feat" style="animation-delay:.2s"><span class="ic">${ICON.cube}</span><b>3D как в Базисе</b><span>Текстуры и цвета материалов, выборки на фасадах, зеркала, режим «Рентген».</span></div>
