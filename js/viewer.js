@@ -444,11 +444,30 @@ export class Viewer {
   }
   setGrid(on) { if (this.grid) this.grid.visible = on; this.render(); }
 
-  // Подсветка: тёплое свечение помеченных LED-элементов + мягкий свет на соседние детали.
+  // Тонкая светящаяся полоска-«паз» внутри LED-детали (строится один раз, следует за деталью).
+  // #10: светится только паз, а не вся деталь целиком.
+  buildGlowStrips() {
+    this.glowStrips = [];
+    for (const it of this.items.filter(i => i.led)) {
+      const geo0 = it.mesh.geometry;
+      if (!geo0.boundingBox) geo0.computeBoundingBox();
+      const bb = geo0.boundingBox, s = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+      const axis = s.x >= s.y && s.x >= s.z ? 'x' : (s.y >= s.z ? 'y' : 'z');
+      const thin = Math.max(Math.min(s.x, s.y, s.z) * 0.6, 3);
+      const dx = axis === 'x' ? s.x * 0.98 : thin, dy = axis === 'y' ? s.y * 0.98 : thin, dz = axis === 'z' ? s.z * 0.98 : thin;
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(dx, 1), Math.max(dy, 1), Math.max(dz, 1)),
+        new THREE.MeshBasicMaterial({ color: LED_COLOR }));
+      bar.position.copy(c); bar.visible = false; bar.renderOrder = 6;
+      it.mesh.add(bar); it.glowBar = bar; this.glowStrips.push(bar);
+    }
+  }
+  // Подсветка: свечение паза LED-элементов + мягкий свет на соседние детали.
   // Если в модели нет помеченных элементов — кнопка ничего не меняет (это норма).
   setGlow(on) {
     this.glow = on;
     const leds = this.items.filter(it => it.led);
+    if (!this.glowStrips) this.buildGlowStrips();
     if (!this.glowLights) { this.glowLights = new THREE.Group(); this.scene.add(this.glowLights); }
     if (on && !this.glowLights.children.length && leds.length) {
       for (const it of leds) {
@@ -457,14 +476,8 @@ export class Viewer {
         pl.position.copy(it.center); this.glowLights.add(pl);
       }
     }
-    for (const it of leds) {
-      const mt = it.mesh.material;
-      if (on) { mt.emissive = new THREE.Color(LED_COLOR); mt.emissiveIntensity = 1.1; }
-      else { mt.emissiveIntensity = 0; }
-      mt.needsUpdate = true;
-    }
     if (this.glowLights) for (const pl of this.glowLights.children) pl.intensity = on ? Math.max(200, pl.distance * 1.2) : 0;
-    this.render();
+    this.applyVisibility();        // покажет/спрячет полоски-пазы и обновит рендер
     return leds.length;
   }
 
@@ -788,26 +801,29 @@ export class Viewer {
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
     const X = V(1, 0, 0), Y = V(0, 1, 0), nX = V(-1, 0, 0), nY = V(0, -1, 0);
 
-    // Общие габариты: высота слева, ширина снизу.
+    // Общие габариты: высота слева, ширина снизу, глубина по правому нижнему ребру.
     this._linDim(V(bb.min.x, bb.min.y, zc), V(bb.min.x, bb.max.y, zc), nX, u * 1.35, rmm(size.y), u);
     this._linDim(V(bb.min.x, bb.min.y, zc), V(bb.max.x, bb.min.y, zc), nY, u * 1.35, rmm(size.x), u);
+    if (size.z > 1) this._linDim(V(bb.max.x, bb.min.y, bb.min.z), V(bb.max.x, bb.min.y, bb.max.z), X, u * 0.9, rmm(size.z), u);
 
-    // Габариты блоков ШК-N (если блоков больше одного): ширина сверху, высота справа.
+    // Габариты блоков (если блоков больше одного): ширина сверху, высота справа, глубина — подписью.
     const own = it => it.part && !it.part.buy;
     const blocks = new Map();
     for (const it of this.items) {
       if (!own(it)) continue;
       const b = it.part.block || '—';
-      if (!/шк/i.test(b)) continue;                       // только реальные блоки шкафа, не '—'/фурнитура
+      if (!b || b === '—') continue;                      // пропускаем безблочные детали; мебель уже отсеяна own()
       if (!blocks.has(b)) blocks.set(b, new THREE.Box3());
       blocks.get(b).union(it.box);
     }
     if (blocks.size > 1) {
-      for (const [, box] of blocks) {
+      for (const [bn, box] of blocks) {
         if (box.isEmpty()) continue;
-        const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
+        const w = box.max.x - box.min.x, h = box.max.y - box.min.y, d = box.max.z - box.min.z;
         if (w > 1) this._linDim(V(box.min.x, box.max.y, zc), V(box.max.x, box.max.y, zc), Y, u * 0.55, rmm(w), u);
         if (h > 1) this._linDim(V(box.max.x, box.min.y, zc), V(box.max.x, box.max.y, zc), X, u * 0.55, rmm(h), u);
+        // Глубина блока — компактной подписью у передней грани (привязка габаритов к блоку).
+        if (d > 1) this._label('Г ' + rmm(d), V((box.min.x + box.max.x) / 2, box.min.y + u * 0.3, box.max.z), this.dimLabelH * 0.6);
       }
     }
 
@@ -884,7 +900,7 @@ export class Viewer {
   _label(text, pos, h) {
     const lines = String(text).split('\n'), fs = 54, padX = 22, padY = 12, lh = fs * 1.15;
     const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
-    const font = `700 ${fs}px Manrope, Arial, sans-serif`;
+    const font = `700 ${fs}px 'GOST A','Arial Narrow',Manrope,Arial,sans-serif`;
     ctx.font = font;
     const tw = Math.ceil(Math.max(...lines.map(s => ctx.measureText(s).width)));
     cv.width = tw + padX * 2; cv.height = Math.ceil(lh * lines.length) + padY * 2;
@@ -932,6 +948,27 @@ export class Viewer {
       return { block: b, url, marks, w: s.x, h: s.y, d: s.z };
     }), 0.72);
   }
+  // Скриншот ТЕКУЩЕГО вида в высоком разрешении (только модель, без интерфейса).
+  // Куб навигации, легенда и панели — отдельные слои и в снимок не попадают.
+  shot4K(maxW = 3840) {
+    const r = this.renderer, cam = this.camera;
+    const old = new THREE.Vector2(); r.getSize(old);
+    const vw = this.el.clientWidth || old.x || 1600, vh = this.el.clientHeight || old.y || 1000;
+    const ar = vw / vh;
+    const W = Math.round(ar >= 1 ? maxW : maxW * ar), H = Math.round(ar >= 1 ? maxW / ar : maxW);
+    const savedAspect = cam.aspect, savedPR = r.getPixelRatio();
+    r.setPixelRatio(1);
+    r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+    this.render();
+    let url;
+    try { url = r.domElement.toDataURL('image/png'); } finally {
+      r.setSize(old.x, old.y, false); r.setPixelRatio(savedPR);
+      cam.aspect = savedAspect; cam.updateProjectionMatrix();
+      this.render();
+    }
+    return url;
+  }
+
   // Общая обвязка: временно переключает буфер рендера на нужный размер и восстанавливает состояние.
   _withShotCanvas(size, fn, ratio = 0.66) {
     const r = this.renderer, cam = this.camera;
@@ -1041,6 +1078,7 @@ export class Viewer {
   }
 
   applyVisibility() {
+    if (!this.glowStrips && this.items && this.items.length) this.buildGlowStrips();
     for (const it of this.items) {
       const p = it.part;
       it.obj.visible = !this.hidden.has(p) && (p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block))
@@ -1066,8 +1104,9 @@ export class Viewer {
       const matLine = (it.cat === 'ldsp' || it.cat === 'mdf' || it.cat === 'hdf') ? MATCOLORS[it.cat] : (this.dark ? 0xcfe6ff : 0x1b1f24);
       it.lines.material.color.set(xr ? (MATCOLORS[it.cat] ?? MATCOLORS.other) : matLine);
       it.lines.material.depthTest = !this.xray;
-      if (ledGlow) { mt.emissive.set(LED_COLOR); mt.emissiveIntensity = xr ? 1.4 : 1.1; }
-      else { mt.emissive.set(sel ? 0xff7a00 : 0x000000); mt.emissiveIntensity = sel ? 0.4 : 0; }
+      // Деталь целиком НЕ светится — светится только паз (отдельная полоска it.glowBar).
+      if (it.glowBar) it.glowBar.visible = it.obj.visible && ledGlow;
+      mt.emissive.set(sel ? 0xff7a00 : 0x000000); mt.emissiveIntensity = sel ? 0.4 : 0;
     }
     this.furnBoxes.visible = this.showFurn && !this.block;
     this.render();

@@ -71,6 +71,47 @@ function dialog(html, onOpen) {
   if (onOpen) onOpen(box);
 }
 function closeDialog() { $('#dlg').hidden = true; $('#dlgBox').innerHTML = ''; }
+
+// Справка по 3D-просмотрщику — как пользоваться.
+function helpDialog() {
+  dialog(`<div class="help">
+    <h2>Как пользоваться</h2>
+    <h3>Просмотр модели</h3>
+    <ul>
+      <li><b>Повернуть</b> — зажмите левую кнопку мыши и ведите (на телефоне — одним пальцем).</li>
+      <li><b>Приблизить</b> — колесо мыши (на телефоне — щипок двумя пальцами).</li>
+      <li><b>Сдвинуть</b> — зажмите правую кнопку мыши или колесо (на телефоне — два пальца).</li>
+      <li><b>Навигационный куб</b> справа вверху крутится вместе с моделью. Нажмите на грань куба — вид повернётся к ней.</li>
+      <li><b>Спереди / Сбоку / Сверху / 3D</b> — быстрый поворот к стандартному виду.</li>
+    </ul>
+    <h3>Блоки и детали</h3>
+    <ul>
+      <li><b>Блок</b> (список слева вверху) — показать только один шкаф/тумбу. <b>Все</b> — вернуть всё и сбросить вид.</li>
+      <li><b>Объекты</b> — дерево блоков и деталей: можно скрывать и показывать по отдельности.</li>
+      <li>Нажмите на деталь — откроется карточка с названием, размером и материалом.</li>
+      <li><b>Разнести</b> — ползунок разносит детали в стороны, чтобы увидеть внутреннее устройство.</li>
+    </ul>
+    <h3>Режимы и подсказки</h3>
+    <ul>
+      <li><b>Цвет / Рентген</b> — обычный вид или прозрачные детали с цветными контурами по материалу (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный).</li>
+      <li><b>Открыть</b> — открыть все двери и выдвинуть ящики. Одну дверь или ящик — щёлкните по ней колёсиком мыши или дважды.</li>
+      <li><b>Присадка</b> — отверстия. <b>Фурнитура</b> — петли, ручки и т.п. <b>Тени</b>, <b>Сетка</b> (пол), <b>Подсветка</b> (LED).</li>
+    </ul>
+    <h3>Размеры</h3>
+    <ul>
+      <li><b>Авторазмеры</b> — общие габариты, габариты блоков, просветы между полками и габариты ящиков.</li>
+      <li><b>Скрыть фасады</b> — прячет двери/фасады и показывает синие внутренние размеры; съёмные полки подписаны «Съёмная полка».</li>
+      <li><b>Посадка на замер</b> — зелёные отступы изделия от стен, пола и потолка.</li>
+      <li><b>Прятать стены</b> — автоматически убирает стены/пол/потолок, когда они закрывают обзор.</li>
+    </ul>
+    <h3>Ещё</h3>
+    <ul>
+      <li>Вкладки вверху: <b>Детали</b>, <b>Спецификация</b>, <b>Сборка</b>, <b>Чек-лист</b>, <b>Бирки</b> (с QR-кодами).</li>
+      <li><b>Поделиться</b> — ссылка и QR для клиента.</li>
+    </ul>
+  </div>`);
+}
+
 $('#dlg').onclick = e => { if (e.target.id === 'dlg') closeDialog(); };
 addEventListener('keydown', e => { if (e.key === 'Escape') { closeDialog(); $('#modal').hidden = true; } });
 
@@ -261,8 +302,11 @@ async function sharePng(url, info) {
     g.fillStyle = '#eef1f6'; g.fillRect(100, y, bw, bh);
     g.drawImage(shot, 100 + (bw - w) / 2, y + (bh - h) / 2, w, h); g.restore();
     y += bh + 40;
+  } else {
+    y = 340;   // без 3D-картинки QR крупнее и по центру
   }
-  const q = qrOf(url), n = q.getModuleCount(), size = Math.min(520, H2 - y - 250), cell = Math.floor(size / n), qs = cell * n;
+  const qcap = shot && shot.width ? 520 : 760;
+  const q = qrOf(url), n = q.getModuleCount(), size = Math.min(qcap, H2 - y - 250), cell = Math.floor(size / n), qs = cell * n;
   const qx = (W2 - qs) / 2;
   g.fillStyle = '#111';
   for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) if (q.isDark(yy, xx)) g.fillRect(qx + xx * cell, y + yy * cell, cell, cell);
@@ -307,7 +351,9 @@ function shareDialog(src) {
     box.querySelector('#shLink').onclick = e => e.target.select();
     box.querySelector('#shCopy').onclick = async () => { toast(await copyText(link(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
     box.querySelector('#shPng').onclick = async () => {
-      const blob = await sharePng(link(client), pinfo(client));
+      // #16: чистый QR без 3D-картинки — только название, код и ссылка.
+      const base = pinfo(client) || { name: model.name, order: model.order };
+      const blob = await sharePng(link(client), { name: base.name, order: base.order, shot: null });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName(name) + ' — QR.png';
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       toast('✓ Картинка с QR сохранена');
@@ -882,7 +928,7 @@ async function openModel(id, opts = {}) {
     matLegend(viewer);
   } catch (e) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
-    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, ghost: false };
+    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, ghost: false };
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
   $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.select(null); partCard(null); viewer.setExplode(0, true); $('#explode').value = 0; viewer.setBlock(''); };
@@ -924,6 +970,23 @@ async function openModel(id, opts = {}) {
   };
   const bRoom = $('#bRoom');
   if (bRoom) bRoom.onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setAutoRoom(e.currentTarget.classList.contains('on')); };
+  const bShot = $('#bShot');
+  if (bShot) bShot.onclick = () => {
+    if (!viewer || !viewer.shot4K) return;
+    const url = viewer.shot4K();
+    if (!url) { toast('Не удалось сделать снимок.', 3600); return; }
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (((model && model.name) || 'model').replace(/[^\wа-яёА-ЯЁ .-]+/gi, '_')) + '.png';
+    a.click();
+    toast('Снимок сохранён (4K, только модель).', 3200);
+  };
+  const bMore = $('#bMore');
+  if (bMore) bMore.onclick = () => {
+    const dock = document.querySelector('.dock');
+    const open = dock.classList.toggle('open');
+    bMore.classList.toggle('on', open);
+  };
   document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
 
   const d = +params.get('d');
@@ -1068,6 +1131,7 @@ async function openShared(code, full) {
 
 const mid = params.get('m');
 initTheme();
+{ const hb = $('#helpBtn'); if (hb) hb.onclick = helpDialog; }
 (async function init() {
   await refreshMe();
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }

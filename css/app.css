@@ -90,7 +90,7 @@ h2 small { font-weight: 500; }
 /* Навигационный куб (правый верхний угол, под кнопками видов) */
 #canvas canvas.viewcube { position: absolute; inset: auto 16px auto auto; top: 60px; z-index: 5; width: 92px; height: 92px; cursor: pointer; animation: fadeIn .6s ease .2s both; touch-action: manipulation; }
 /* Легенда материалов (ЛДСП/МДФ/ХДФ) */
-.matlegend { position: absolute; left: 14px; top: 60px; z-index: 5; display: flex; gap: 10px; padding: 7px 12px; font-weight: 800; font-size: 13px; animation: fadeIn .6s ease .2s both; }
+.matlegend { position: absolute; left: 14px; top: 60px; z-index: 5; display: flex; gap: 10px; padding: 7px 12px; font-family: var(--gost); font-weight: 800; font-size: 14px; animation: fadeIn .6s ease .2s both; }
 .matlegend .ldsp { color: #2f6bff; }
 .matlegend .mdf { color: #8b5cf6; }
 .matlegend .hdf { color: #1faa5a; }
@@ -104,6 +104,7 @@ h2 small { font-weight: 500; }
 .tools select option { background: var(--panel); }
 .dock { position: absolute; z-index: 5; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; padding: 5px; white-space: nowrap; animation: riseIn .6s var(--ease) .12s both; max-width: calc(100% - 20px); overflow-x: auto; scrollbar-width: none; }
 .dock .tg.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.dock .more { display: none; font-size: 18px; line-height: 1; font-weight: 700; }
 .seg { position: relative; display: inline-flex; padding: 3px; border-radius: 11px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .seg button { position: relative; z-index: 1; border: 0; background: transparent !important; color: var(--muted); padding: 5px 12px; border-radius: 8px; }
 .seg button.on { color: #fff; }
@@ -235,6 +236,11 @@ h2 small { font-weight: 500; }
 .dlg .mbox { width: min(440px, 100%); padding: 22px; display: block; overflow: auto; }
 .dlg h2 { margin: 0 0 4px; font-size: 21px; }
 .dlg .dx { float: right; border: 0; background: transparent; padding: 4px 8px; margin: -6px -8px 0 0; }
+.dlg:has(.help) .mbox { width: min(560px, 100%); }
+.help h2 { margin: 0 0 6px; font-size: 21px; }
+.help h3 { margin: 16px 0 6px; font-size: 14px; letter-spacing: .3px; text-transform: uppercase; opacity: .62; }
+.help ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+.help li { line-height: 1.45; font-size: 14px; }
 .qrwrap { margin: 16px auto 12px; width: min(260px, 100%); aspect-ratio: 1; border-radius: 18px; background: #fff; padding: 14px; box-shadow: var(--shadow); animation: pop .45s var(--ease) .05s both; }
 .qrwrap svg { width: 100%; height: 100%; display: block; }
 .linkrow { display: flex; gap: 6px; margin: 12px 0; }
@@ -277,8 +283,14 @@ h2 small { font-weight: 500; }
   .tools.tl { top: 10px; left: 10px; } .tools.tr { top: 58px; left: 10px; right: auto; }
   #canvas canvas.viewcube { top: 10px; right: 10px; width: 72px; height: 72px; }
   .matlegend { top: 92px; left: auto; right: 10px; }
-  .tools button, .tools select, .dock button { padding: 5px 9px; font-size: 13px; }
+  .tools button, .tools select, .dock button { padding: 7px 11px; font-size: 13px; }
   .dock { bottom: 10px; } .expl input { width: 80px; } .expl span { display: none; }
+  /* #20: на телефоне прячем инструменты за кнопку «⋮» */
+  .dock .more { display: inline-flex; align-items: center; }
+  .dock > *:not(#modeSeg):not(.more) { display: none; }
+  .dock.open { flex-wrap: wrap; justify-content: center; gap: 6px; max-height: 58vh; overflow-y: auto; }
+  .dock.open > *:not(#modeSeg):not(.more) { display: inline-flex; }
+  .dock.open .expl { display: flex; } .dock.open .more.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
   .card { left: 10px; bottom: 66px; width: calc(100% - 20px); }
   .objpanel { top: auto; bottom: 66px; right: 10px; left: 10px; width: auto; max-height: 45%; }
   .hero { padding-top: 36px; }

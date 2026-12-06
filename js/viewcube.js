@@ -54,7 +54,7 @@ export class ViewCube {
     g.fillStyle = '#eef1f6'; g.fillRect(0, 0, s, s);
     g.strokeStyle = '#c4ccd8'; g.lineWidth = 6; g.strokeRect(3, 3, s - 6, s - 6);
     g.fillStyle = '#1b2330';
-    g.font = '600 25px Manrope, Arial, sans-serif';
+    g.font = "600 25px 'GOST A','Arial Narrow',Manrope,Arial,sans-serif";
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(text, s / 2, s / 2);
     const t = new THREE.CanvasTexture(c);
