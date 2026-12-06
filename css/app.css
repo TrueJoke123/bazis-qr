@@ -89,6 +89,11 @@ h2 small { font-weight: 500; }
 @keyframes dotpulse { 0%, 100% { transform: translateY(0); opacity: .5; } 50% { transform: translateY(-9px); opacity: 1; } }
 /* Навигационный куб (правый верхний угол, под кнопками видов) */
 #canvas canvas.viewcube { position: absolute; inset: auto 16px auto auto; top: 60px; z-index: 5; width: 92px; height: 92px; cursor: pointer; animation: fadeIn .6s ease .2s both; touch-action: manipulation; }
+/* Легенда материалов (ЛДСП/МДФ/ХДФ) */
+.matlegend { position: absolute; left: 14px; top: 60px; z-index: 5; display: flex; gap: 10px; padding: 7px 12px; font-weight: 800; font-size: 13px; animation: fadeIn .6s ease .2s both; }
+.matlegend .ldsp { color: #2f6bff; }
+.matlegend .mdf { color: #8b5cf6; }
+.matlegend .hdf { color: #1faa5a; }
 .glass { background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--shadow); backdrop-filter: saturate(1.6) blur(18px); -webkit-backdrop-filter: saturate(1.6) blur(18px); border-radius: var(--r); }
 .tools { position: absolute; z-index: 5; display: flex; gap: 4px; align-items: center; padding: 5px; animation: dropIn .6s var(--ease) both; }
 .tools.tl { top: 14px; left: 14px; }
@@ -271,6 +276,7 @@ h2 small { font-weight: 500; }
   .dlg { padding: 0; align-items: flex-end; } .dlg .mbox { height: auto; border-radius: 20px 20px 0 0; animation: sheet .4s var(--ease); }
   .tools.tl { top: 10px; left: 10px; } .tools.tr { top: 58px; left: 10px; right: auto; }
   #canvas canvas.viewcube { top: 10px; right: 10px; width: 72px; height: 72px; }
+  .matlegend { top: 92px; left: auto; right: 10px; }
   .tools button, .tools select, .dock button { padding: 5px 9px; font-size: 13px; }
   .dock { bottom: 10px; } .expl input { width: 80px; } .expl span { display: none; }
   .card { left: 10px; bottom: 66px; width: calc(100% - 20px); }
@@ -297,7 +303,7 @@ h2 small { font-weight: 500; }
 
 @media print {
   body { background: #fff; display: block; height: auto; }
-  .top, .noprint, .tools, .dock, .card, .toast, .viewcube { display: none !important; }
+  .top, .noprint, .tools, .dock, .card, .toast, .viewcube, .matlegend { display: none !important; }
   main, .page { height: auto; overflow: visible; }
   .page.enter { animation: none; }
   .doc { max-width: none; padding: 0; }

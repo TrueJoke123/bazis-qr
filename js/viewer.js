@@ -760,7 +760,9 @@ export class Viewer {
       if (mt.map !== wantMap) { mt.map = wantMap; mt.needsUpdate = true; }
       mt.color.set(xr ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base);
       it.lines.material.opacity = lineOp;
-      it.lines.material.color.set(xr ? (MATCOLORS[it.cat] ?? MATCOLORS.other) : (this.dark ? 0xcfe6ff : 0x1b1f24));
+      // Контуры красим по материалу (ЛДСП синий, МДФ фиолетовый, ХДФ зелёный) — и в рентгене, и в обычном виде.
+      const matLine = (it.cat === 'ldsp' || it.cat === 'mdf' || it.cat === 'hdf') ? MATCOLORS[it.cat] : (this.dark ? 0xcfe6ff : 0x1b1f24);
+      it.lines.material.color.set(xr ? (MATCOLORS[it.cat] ?? MATCOLORS.other) : matLine);
       it.lines.material.depthTest = !this.xray;
       if (ledGlow) { mt.emissive.set(LED_COLOR); mt.emissiveIntensity = xr ? 1.4 : 1.1; }
       else { mt.emissive.set(sel ? 0xff7a00 : 0x000000); mt.emissiveIntensity = sel ? 0.4 : 0; }
@@ -822,6 +824,13 @@ export class Viewer {
 
   toggleHoles(on) { this.holeGroup.visible = on; this.render(); }
   toggleFurn(on) { this.showFurn = on; this.applyVisibility(); }
+
+  // Какие категории материалов есть в модели (для легенды ЛДСП/МДФ/ХДФ).
+  presentMats() {
+    const have = new Set();
+    for (const it of this.items) if (!it.part.buy) have.add(it.cat);
+    return have;
+  }
 
   // Освобождаем WebGL-контексты при открытии другой модели (их число в браузере ограничено).
   dispose() {

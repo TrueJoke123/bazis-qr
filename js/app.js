@@ -50,6 +50,18 @@ const LOGO = '<svg class="spinner" viewBox="0 0 32 32"><defs><linearGradient id=
 // Анимированные точки загрузки (синяя, красная, бирюзовая, фиолетовая).
 const DOTS = '<div class="dots" aria-label="Загрузка"><i></i><i></i><i></i><i></i></div>';
 
+// Легенда материалов в окне 3D: ЛДСП (синий), МДФ (фиолетовый), ХДФ (зелёный).
+function matLegend(viewer) {
+  const prev = document.querySelector('#canvas .matlegend'); if (prev) prev.remove();
+  const have = viewer && viewer.presentMats ? viewer.presentMats() : new Set();
+  const rows = [['ldsp', 'ЛДСП'], ['mdf', 'МДФ'], ['hdf', 'ХДФ']].filter(([c]) => have.has(c));
+  if (!rows.length) return;
+  const el = document.createElement('div');
+  el.className = 'matlegend glass';
+  el.innerHTML = rows.map(([c, l]) => `<span class="${c}">${l}</span>`).join('');
+  $('#canvas').appendChild(el);
+}
+
 // ------------------------------------------------------------ окно-диалог
 function dialog(html, onOpen) {
   const d = $('#dlg'), box = $('#dlgBox');
@@ -867,9 +879,10 @@ async function openModel(id, opts = {}) {
     $('#canvas').innerHTML = '';
     viewer = new Viewer($('#canvas'), model, p => pick(p));
     window.profi3d = viewer; // для отладки в консоли
+    matLegend(viewer);
   } catch (e) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
-    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, ghost: false };
+    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, ghost: false };
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
   $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.select(null); partCard(null); viewer.setExplode(0, true); $('#explode').value = 0; viewer.setBlock(''); };
