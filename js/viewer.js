@@ -610,8 +610,19 @@ export class Viewer {
     const facades = this.facadeSet();
     const trimRe = /планк|царг|цокол|плинтус|карниз|фальш|крагис|зеркал/i;
     const holes = this.model.holes || [];
+    // Крепление полки = отверстие, которое ВХОДИТ в тело полки (середина или конец сверления внутри неё).
+    // Отверстия под полкодержатели сверлятся в боковины рядом с полкой — это не крепление,
+    // как и крепёж соседних деталей, лишь касающийся полки.
+    const fs = this.model.fasteners || [];
+    const supportRe = /полкодерж|полкоде?рж|держатель полк|штифт|pin/i;
+    const inside = (box, x, y, z) => x > box.min.x + 0.5 && x < box.max.x - 0.5 && y > box.min.y + 0.5 && y < box.max.y - 0.5 && z > box.min.z + 0.5 && z < box.max.z - 0.5;
     const hasHoleIn = box => {
-      for (const h of holes) { const p = h.p; if (p[0] >= box.min.x - 8 && p[0] <= box.max.x + 8 && p[1] >= box.min.y - 8 && p[1] <= box.max.y + 8 && p[2] >= box.min.z - 8 && p[2] <= box.max.z + 8) return true; }
+      for (const h of holes) {
+        if (h.f >= 0 && fs[h.f] && supportRe.test(fs[h.f].name || '')) continue;
+        const p = h.p, d = h.d || [0, 0, 0], L = h.dep || 0;
+        if (inside(box, p[0] + d[0] * L / 2, p[1] + d[1] * L / 2, p[2] + d[2] * L / 2)
+          || inside(box, p[0] + d[0] * L * 0.95, p[1] + d[1] * L * 0.95, p[2] + d[2] * L * 0.95)) return true;
+      }
       return false;
     };
     // Вертикальные панели (боковины) по блокам — для проверки «внутри блока».
@@ -809,7 +820,7 @@ export class Viewer {
       const c = b.getCenter(new THREE.Vector3()); c.y = b.max.y + 1;
       const front = fr.axis === 'z' ? V(0, 0, fr.sign) : V(fr.sign, 0, 0);
       c.addScaledVector(front, d * 0.22);
-      this._flatLabel('Съёмная полка', c, tx, ty, nY, Math.min(Math.max(w * 0.07, 28), 50, d * 0.3));
+      this._flatLabel('Съёмная полка', c, tx, ty, nY, Math.max(Math.min(w * 0.12, d * 0.4, 75), 24));
     }
     this.render();
   }
