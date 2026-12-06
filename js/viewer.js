@@ -224,6 +224,30 @@ export class Viewer {
       mesh.position.set(f.gab[0] + s[0] / 2, f.gab[1] + s[1] / 2, f.gab[2] + s[2] / 2);
       this.furnBoxes.add(mesh);
     });
+    // Крепёж (конфирматы, евровинты, эксцентрики и стяжки Minifix, полкодержатели, петли):
+    // своей формы в выгрузке нет — рисуем металлом по его отверстиям (тело = отверстие),
+    // одним InstancedMesh. Ножки/опоры пропускаем — у них настоящая форма в фурнитуре.
+    {
+      const fs = this.model.fasteners || [];
+      const list = (this.model.holes || []).filter(h => h.f >= 0 && fs[h.f] && !/нож|опор|колес|колёс|подпят|ролик/i.test(fs[h.f].name || ''));
+      if (list.length) {
+        const geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
+        const mat = new THREE.MeshStandardMaterial({ color: 0xb4bac2, metalness: 0.65, roughness: 0.35 });
+        const im = new THREE.InstancedMesh(geo, mat, list.length);
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+        list.forEach((h, i) => {
+          const d = new THREE.Vector3(...h.d).normalize(), len = Math.max(h.dep, 2) * 0.97, r = h.dia * 0.9;
+          q.setFromUnitVectors(up, d);
+          pos.set(...h.p).addScaledVector(d, len / 2 + 0.3);
+          m4.compose(pos, q, sc.set(r, len, r));
+          im.setMatrixAt(i, m4);
+        });
+        im.instanceMatrix.needsUpdate = true;
+        im.computeBoundingSphere();
+        this.fastMesh = im; this.fastCount = list.length;
+        this.scene.add(im);
+      }
+    }
     // Отверстия
     const hm = new THREE.MeshBasicMaterial({ color: 0xd2232a });
     for (const h of this.model.holes || []) {
@@ -1224,7 +1248,11 @@ export class Viewer {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.render();
   }
-  render() { this.renderer.render(this.scene, this.camera); }
+  render() {
+    // крепёж стоит на месте — при разнесении деталей и при выборе блока прячем
+    if (this.fastMesh) this.fastMesh.visible = this.showFurn !== false && !this.block && !(this.explode > 0.01);
+    this.renderer.render(this.scene, this.camera);
+  }
   snapshot() { this.render(); return this.renderer.domElement; }
 
   visibleBox() {
