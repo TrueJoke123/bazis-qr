@@ -175,10 +175,13 @@ export class Viewer {
       const map = p.buy ? null : texOf(info);
       // Правило: есть текстура — берём текстуру, нет — цвет материала из Базиса (ЛДСП, МДФ, зеркало, стекло…).
       const mirror = (info && info.mir > 0) || /зеркал/i.test(p.mat);
-      const col = p.buy ? '#a7adb5' : ((info && info.c) || p.col || matColor(p.mat));
-      const trv = info && info.tr > 0 ? (info.tr > 1 ? info.tr / 100 : info.tr) : 0;
+      // Покупное (ножки, профили, ручки) — цвет материала из Базиса, если он есть, иначе «металл».
+      const col = p.buy ? ((info && info.c) || '#a7adb5') : ((info && info.c) || p.col || matColor(p.mat));
+      // Прозрачность — ровно как в Базисе: непрозрачность = 1 − прозрачность (TransparentValue
+      // приходит 0…1 или 0…100). Стекло без заданной прозрачности — 35% по умолчанию.
+      const trv = info && info.tr > 0 ? Math.min(1, info.tr > 1 ? info.tr / 100 : info.tr) : 0;
       const glass = !mirror && (trv > 0 || /стекл/i.test(p.mat));
-      const glassOp = trv > 0 ? Math.min(0.9, Math.max(0.2, 1 - trv)) : 0.35;
+      const glassOp = trv > 0 ? Math.max(0.04, 1 - trv) : 0.35;
       const mir01 = mirror ? (info && info.mir ? Math.min(1, info.mir) : 1) : 0;
       const mat = new THREE.MeshStandardMaterial({ color: map ? '#ffffff' : col, map,
         roughness: p.buy ? 0.4 : (mirror ? Math.max(0.02, 0.45 * (1 - mir01)) : glass ? 0.05 : 0.8),

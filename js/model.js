@@ -202,10 +202,23 @@ export function prepare(model) {
     for (const l of p.loops) for (const q of l.pts) {
       bb.x0 = Math.min(bb.x0, q[0]); bb.y0 = Math.min(bb.y0, q[1]); bb.x1 = Math.max(bb.x1, q[0]); bb.y1 = Math.max(bb.y1, q[1]);
     }
+    // Тела без плоского контура (ножки-тела вращения, импортированные 3D-модели, сложные
+    // профили) приходят только сеткой (p.mesh.v в ЛСК детали) — габарит берём из её вершин.
+    let meshZ = null;
+    if (!isFinite(bb.x0) && p.mesh && p.mesh.v && p.mesh.v.length >= 9) {
+      let z0 = Infinity, z1 = -Infinity;
+      for (let i = 0; i < p.mesh.v.length; i += 3) {
+        const x = p.mesh.v[i], y = p.mesh.v[i + 1], z = p.mesh.v[i + 2];
+        bb.x0 = Math.min(bb.x0, x); bb.x1 = Math.max(bb.x1, x); bb.y0 = Math.min(bb.y0, y); bb.y1 = Math.max(bb.y1, y);
+        z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+      }
+      meshZ = [z0, z1 - z0];
+    }
     p.bb = bb;
     p.dw = bb.x1 - bb.x0; p.dh = bb.y1 - bb.y0;
     p.L = Math.max(p.dw, p.dh); p.W = Math.min(p.dw, p.dh);
-    [p.z0, p.ed] = pickZ(p, bb);
+    if (meshZ) { [p.z0, p.ed] = meshZ; if (!(p.t > 0)) p.t = r1(meshZ[1]); }
+    else [p.z0, p.ed] = pickZ(p, bb);
     p.holes = [];
     p.label = p.des || p.name || ('Деталь ' + (p.n || ''));
   }
