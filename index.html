@@ -39,7 +39,10 @@
   <div class="actions">
     <button id="shareBtn" class="btn grad" hidden><svg viewBox="0 0 24 24"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg><span>Поделиться</span></button>
     <button id="accBtn" class="btn ghost" title="Аккаунт"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span id="accName">Войти</span></button>
+    <button id="bellBtn" class="btn ghost icon bell" title="Уведомления" hidden><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><i class="bdg" id="bellCnt" hidden></i></button>
+    <button id="supBtn" class="btn ghost icon" title="Поддержка — написать нам"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></button>
     <button id="helpBtn" class="btn ghost icon" title="Справка — как пользоваться просмотрщиком"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.2 9.3a2.8 2.8 0 0 1 5.4 1c0 1.9-2.6 2.2-2.6 3.9"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none"/></svg></button>
+    <button id="langBtn" class="btn ghost icon lang" title="Язык интерфейса">RU</button>
     <button id="themeBtn" class="btn ghost icon" title="Светлая / тёмная тема"><svg viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z"/></svg></button>
   </div>
 </header>
@@ -60,6 +63,7 @@
       <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете">Цвет</button><button data-mode="xray" title="Рентген: детали прозрачные, контуры окрашены по материалам (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный), паз подсветки светится">Рентген</button></span>
       <button id="bMore" class="tg more" title="Ещё инструменты" aria-label="Ещё инструменты">⋮</button>
       <button id="bOpen" class="tg" title="Открыть двери и выдвинуть ящики. Одну дверь или ящик — нажмите на неё колёсиком мыши или дважды щёлкните" hidden>Открыть</button>
+      <button id="bNotes" class="tg" title="Заметки к модели: оставить замечание к модели или к выбранной детали — владелец увидит его в уведомлениях" hidden>Заметки</button>
       <button id="bObj" class="tg" title="Скрыть или показать блоки и детали">Объекты</button>
       <button id="bHoles" class="tg" title="Показать отверстия">Присадка</button>
       <button id="bFurn" class="tg on" title="Показать фурнитуру">Фурнитура</button>

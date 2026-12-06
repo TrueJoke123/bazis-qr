@@ -194,3 +194,64 @@ export async function setRole(userId, role) {
   const { error } = await sb.from('profiles').update({ role }).eq('id', userId);
   if (error) throw new Error(error.message);
 }
+
+// ---------------------------------------------------------------- свой бренд (#7)
+export async function setMyBrand(display, brand, logo) {
+  const { error } = await sb.rpc('set_my_brand', { p_display: display || '', p_brand: brand || '', p_logo: logo || '' });
+  if (error) throw new Error(error.message);
+}
+export async function brandOfModel(id) {
+  const { data, error } = await sb.rpc('brand_of_model', { p_model: id });
+  if (error) return null;
+  return data;
+}
+
+// ---------------------------------------------------------------- заметки (#4)
+export async function addNote({ code, model, name, partN, partName, body }) {
+  const { data, error } = await sb.rpc('add_note', { p_code: code || null, p_model: model || null, p_name: name || '',
+    p_part_n: partN == null ? null : partN, p_part_name: partName || null, p_body: body });
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function listNotes({ code, model }) {
+  if (code) {
+    const { data, error } = await sb.rpc('notes_by_share', { p_code: code });
+    if (error) throw new Error(error.message);
+    return data || [];
+  }
+  const { data, error } = await sb.from('notes').select('id,name,part_n,part_name,body,created_at').eq('model', model).order('created_at');
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+export async function deleteNote(id) {
+  const { error } = await sb.from('notes').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+// ---------------------------------------------------------------- уведомления
+export async function listNotifications() {
+  const { data, error } = await sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(50);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+export async function markNotificationsRead(ids) {
+  if (!ids || !ids.length) return;
+  const { error } = await sb.from('notifications').update({ read: true }).in('id', ids);
+  if (error) throw new Error(error.message);
+}
+
+// ---------------------------------------------------------------- поддержка (#6)
+export async function sendSupport({ name, contact, body, page }) {
+  const { data, error } = await sb.rpc('send_support', { p_name: name || '', p_contact: contact || '', p_body: body, p_page: page || '' });
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function listSupport() {
+  const { data, error } = await sb.from('support').select('*').order('created_at', { ascending: false }).limit(200);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+export async function answerSupport(id, reply) {
+  const { error } = await sb.rpc('answer_support', { p_id: id, p_reply: reply });
+  if (error) throw new Error(error.message);
+}

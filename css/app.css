@@ -438,3 +438,37 @@ h2 small { font-weight: 500; }
 .micon:hover { color: var(--accent); border-color: var(--accent); }
 .micon.del:hover { color: #e5484d; border-color: #e5484d; background: color-mix(in srgb, #e5484d 8%, transparent); }
 .admsw { width: auto; display: inline-flex; margin: 14px 0 4px; }
+
+/* ---------- уведомления, заметки, поддержка, бренд */
+.btn.bell { position: relative; }
+.bdg { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #ff4d5e; color: #fff; font: 700 10px/16px system-ui, sans-serif; font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--bg, #fff); }
+.bdg[hidden] { display: none; }
+.notes { max-height: 42vh; overflow: auto; display: grid; gap: 8px; margin: 4px 0 14px; padding-right: 2px; }
+.note { border: 1px solid var(--line, #e3e6ef); border-radius: 12px; padding: 9px 11px; background: var(--panel, transparent); }
+.note .nh { display: flex; gap: 8px; align-items: baseline; }
+.note .nh small { color: var(--muted); font-size: 12px; }
+.note .nh .x { margin-left: auto; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; }
+.note .nb, .sup .nb { margin-top: 4px; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
+.npart { margin-top: 4px; border: 0; border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; background: #e7ecff; color: #3a55d9; cursor: pointer; }
+.form label.chk { display: flex; gap: 8px; align-items: center; font-weight: 600; color: inherit; }
+.form label.chk input { width: auto; }
+.form textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line, #d9dce6); background: var(--field, transparent); color: inherit; resize: vertical; }
+.notifs { display: grid; gap: 6px; max-height: 60vh; overflow: auto; }
+.nf { display: flex; gap: 10px; text-align: left; border: 1px solid var(--line, #e3e6ef); border-radius: 12px; padding: 9px 11px; background: none; color: inherit; cursor: pointer; font: inherit; }
+.nf:hover { border-color: #6d8bff; }
+.nf.new { border-color: #6d8bff; background: rgba(109, 139, 255, .08); }
+.nf .ni { font-size: 18px; line-height: 1.2; }
+.nf .nt { display: grid; gap: 2px; min-width: 0; }
+.nf .nt small { color: var(--muted); overflow-wrap: anywhere; }
+.nf .nt i { color: var(--muted); font-size: 11px; font-style: normal; }
+.sup .reply { margin-top: 8px; padding: 8px 10px; border-left: 3px solid #6d8bff; background: rgba(109, 139, 255, .08); border-radius: 6px; }
+.sup .rform { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
+.sup .rform textarea { flex: 1; font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line, #d9dce6); background: transparent; color: inherit; }
+.logorow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.logorow label.btn { display: inline-flex; cursor: pointer; font-size: 13px; color: inherit; }
+.lprev { width: 56px; height: 56px; border-radius: 12px; border: 1px dashed var(--line, #ccd); display: grid; place-items: center; overflow: hidden; }
+.lprev img { max-width: 100%; max-height: 100%; }
+.lprev i { font-size: 10px; color: var(--muted); text-align: center; font-style: normal; }
+.brand.custom img.logo { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
+.brand.custom .bname { font-weight: 800; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.lang { font-weight: 800; font-size: 12px; letter-spacing: .3px; min-width: 36px; justify-content: center; }

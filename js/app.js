@@ -3,6 +3,7 @@ import { drawingSVG, holeTable, edgeTable } from './drawing.js';
 import { SIZES, labelHTML } from './labels.js';
 import { renderAssembly } from './assembly.js';
 import * as api from './backend.js';
+import { initI18n } from './i18n.js';
 
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -44,6 +45,8 @@ const ICON = {
   copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>',
   out: '<svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>',
+  user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
+  key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>'
 };
 const LOGO = '<svg class="spinner" viewBox="0 0 32 32"><defs><linearGradient id="lg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d8bff"/><stop offset="1" stop-color="#b06dff"/></linearGradient></defs><path d="M16 2 29 9v14l-13 7-13-7V9z" fill="url(#lg2)"/><path d="M16 16 29 9M16 16 3 9M16 16v14" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" fill="none"/></svg>';
@@ -182,10 +185,14 @@ function accDialog() {
       <div class="form">
         <a class="btn grad big" href="./" style="justify-content:center;text-decoration:none">${ICON.list}<span>Мои работы</span></a>
         ${adm ? `<a class="btn big" href="./?admin=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Управление</span></a>` : ''}
+        <button class="btn big" id="brandBtn">${ICON.user}<span>Профиль и бренд</span></button>
+        <button class="btn big" id="pwBtn">${ICON.key}<span>Сменить пароль</span></button>
         <button class="btn big" id="emailBtn">${ICON.qr}<span>${me.hasRealEmail ? 'Почта: ' + esc(me.email || '') : 'Добавить почту для сброса'}</span></button>
         <button class="btn big" id="logout">${ICON.out}<span>Выйти</span></button>
       </div>`, box => {
         box.querySelector('#emailBtn').onclick = () => emailDialog();
+        box.querySelector('#brandBtn').onclick = () => brandDialog();
+        box.querySelector('#pwBtn').onclick = () => passwordDialog();
         box.querySelector('#logout').onclick = async () => { try { await api.signOut(); } catch {} me = null; closeDialog(); updateAcc(); location.href = './'; };
       });
   } else {
@@ -578,7 +585,7 @@ function partCard(p) {
     card.innerHTML = `<div class="ch"><b>${esc(p.name || p.label)}</b><button class="x" data-act="close">✕</button></div>
       <div class="cd">${fmt(p.L)} × ${fmt(p.W)} × ${fmt(p.t)} мм</div>
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
-      <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button></div>`;
+      <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>`;
   } else if (p.buy) {
     const f = model.furn[p.fi] || {};
     card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div><div class="cm">${esc(p.mat)}</div><div class="cb">${moverBtn(p)}<button data-act="hide">Скрыть</button></div>`;
@@ -589,13 +596,14 @@ function partCard(p) {
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
       <div class="cm">Блок: ${esc(p.block)}${p.group && p.group !== p.block ? ' / ' + esc(p.group) : ''} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
-      <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}</div>`;
+      <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>`;
   }
   if (card.hidden) { card.hidden = false; } else card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' });
   card.onclick = e => {
     const a = e.target.dataset.act; if (!a) return;
     if (a === 'close') { viewer.select(null); partCard(null); }
     if (a === 'draw') openDrawing(p);
+    if (a === 'note') notesDialog(p);
     if (a === 'ghost') { viewer.select(p, { ghost: !viewer.ghost }); partCard(p); }
     if (a === 'mark') { markScanned(p.n); partCard(p); }
     if (a === 'hide') { viewer.select(null); partCard(null); viewer.setHidden([p], true); refreshTree(); toast(`Скрыто: ${esc(p.label || p.name)} · <u data-undo>вернуть</u>`, 4000); lastHidden = [p]; }
@@ -945,6 +953,7 @@ async function openModel(id, opts = {}) {
     $('#bOpen').hidden = false;
     $('#bOpen').onclick = () => { const on = !viewer.opened; viewer.setOpen(on); $('#bOpen').classList.toggle('on', on); $('#bOpen').textContent = on ? 'Закрыть' : 'Открыть'; };
   }
+  { const bn = $('#bNotes'); if (bn) { bn.hidden = !noteSrc(); bn.onclick = () => notesDialog(); } }
   $('#bObj').onclick = () => openTree($('#objPanel').hidden);
   $('#objClose').onclick = () => openTree(false);
   $('#objShow').onclick = () => { viewer.showAll(); refreshTree(); };
@@ -1062,7 +1071,7 @@ async function adminPage() {
       <div class="stat"><b>${models.length}</b><span>моделей</span></div>
     </div>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})</button><button data-view="models">Все модели (${models.length})</button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})</button><button data-view="models">Все модели (${models.length})</button><button data-view="support">Поддержка</button></div>
     <div id="admUsers">
       <input id="uSearch" type="search" placeholder="Поиск по логину или почте" style="margin:14px 0">
       <div id="uList">${users.map(userSection).join('') || '<p class="muted">Пользователей пока нет.</p>'}</div>
@@ -1071,6 +1080,7 @@ async function adminPage() {
       <input id="mSearchAll" type="search" placeholder="Поиск по названию, заказу или логину" style="margin:14px 0">
       <div class="mlist" id="allGrid"></div>
     </div>
+    <div id="admSupport" hidden></div>
   </div>`;
 
   const loginOf = id => (users.find(u => u.id === id) || {}).login || '—';
@@ -1086,7 +1096,10 @@ async function adminPage() {
     document.querySelectorAll('.admsw button').forEach(x => x.classList.toggle('on', x === b));
     $('#admUsers').hidden = b.dataset.view !== 'users';
     $('#admModels').hidden = b.dataset.view !== 'models';
+    $('#admSupport').hidden = b.dataset.view !== 'support';
+    if (b.dataset.view === 'support') supportAdminList($('#admSupport'));
   });
+  if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
   const list = $('#uList');
   $('#uSearch').oninput = e => {
     const q = e.target.value.trim().toLowerCase();
@@ -1120,6 +1133,8 @@ async function openSupaModel(uuid) {
     return;
   }
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
+  api.brandOfModel(uuid).then(applyBrand).catch(() => {});
+  if (params.get('notes')) notesDialog();
 }
 
 // Модель по секретному коду ссылки (клиент/цех, без входа). ?s=<code>, ?f=1 — полный вид.
@@ -1133,13 +1148,231 @@ async function openShared(code, full) {
     return;
   }
   await openModel(code, { data: sh.data, share: code });
+  applyBrand(sh);
+}
+
+// ============================================================ заметки, уведомления, поддержка, бренд
+const fmtWhen = d => { const x = new Date(d); return isNaN(x) ? '' : x.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+const myName = () => { try { return localStorage.getItem('profi3d-name') || ''; } catch { return ''; } };
+const saveName = n => { try { localStorage.setItem('profi3d-name', n); } catch { /* ok */ } };
+const br = s => esc(s).replace(/\n/g, '<br>');
+// Таблицы заметок/поддержки ещё не созданы в базе — понятное сообщение вместо технической ошибки.
+const dbErr = x => /does not exist|schema cache|Could not find the function|relation .* does not/i.test(String((x && x.message) || x))
+  ? 'Функция ещё не включена на сервере (нужно выполнить backend/schema2.sql в Supabase).' : (x && x.message) || String(x);
+
+// --- #4 Заметки к модели. Видны всем, у кого есть ссылка; владелец получает уведомление.
+function noteSrc() {
+  if (!model) return null;
+  if (model.supaId) return { model: model.supaId, own: true };
+  if (model.supaShare) return { code: model.supaShare };
+  return null;
+}
+function notesDialog(part) {
+  const src = noteSrc();
+  if (!src) { toast('Заметки доступны для моделей, сохранённых в аккаунте'); return; }
+  const sel = part || (viewer && viewer.selected && viewer.selected.part) || null;
+  const selName = sel ? (sel.label || sel.name || '') : '';
+  dialog(`<h2>Заметки к модели</h2>
+    <div id="nList" class="notes"><div class="muted">Загружаем…</div></div>
+    <form class="form" id="nForm">
+      ${sel && sel.n ? `<label class="chk"><input type="checkbox" name="topart" checked><span>К детали №${sel.n} «${esc(selName)}»</span></label>` : ''}
+      <label>Ваше имя<input name="who" value="${esc(me ? (me.display_name || me.login) : myName())}" maxlength="60" required></label>
+      <label>Заметка<textarea name="body" rows="3" maxlength="2000" required placeholder="Например: эту полку сделать на 50 мм ниже"></textarea></label>
+      <div class="err"></div>
+      <button class="btn grad big" type="submit"><span class="btxt">Оставить заметку</span></button>
+    </form>`, async box => {
+    const list = box.querySelector('#nList');
+    const draw = async () => {
+      let rows = [];
+      try { rows = await api.listNotes(src); } catch (x) { list.innerHTML = `<p class="muted">${esc(dbErr(x))}</p>`; return; }
+      list.innerHTML = rows.length ? rows.map(n => `<div class="note">
+          <div class="nh"><b>${esc(n.name)}</b><small>${fmtWhen(n.created_at)}</small>${src.own ? `<button type="button" class="x" data-del="${n.id}" title="Удалить">✕</button>` : ''}</div>
+          ${n.part_n ? `<button type="button" class="npart" data-n="${n.part_n}">Деталь №${n.part_n}${n.part_name ? ' «' + esc(n.part_name) + '»' : ''}</button>` : ''}
+          <div class="nb">${br(n.body)}</div></div>`).join('')
+        : '<p class="muted">Заметок пока нет. Напишите первую — владелец модели увидит её в уведомлениях.</p>';
+      list.scrollTop = list.scrollHeight;
+    };
+    list.onclick = async e => {
+      const pn = e.target.closest('[data-n]'), del = e.target.closest('[data-del]');
+      if (pn) { const p = model.parts.find(x => x.n === +pn.dataset.n); if (p) { closeDialog(); showTab('3d'); pick(p); } }
+      if (del && confirm('Удалить заметку?')) { try { await api.deleteNote(+del.dataset.del); draw(); } catch (x) { toast(esc(dbErr(x))); } }
+    };
+    const f = box.querySelector('#nForm');
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const btn = f.querySelector('button[type=submit]'), err = f.querySelector('.err');
+      btn.disabled = true; err.textContent = '';
+      const toPart = !!(sel && f.topart && f.topart.checked);
+      try {
+        saveName(f.who.value.trim());
+        await api.addNote({ ...src, name: f.who.value, body: f.body.value,
+          partN: toPart ? sel.n : null, partName: toPart ? selName : null });
+        f.body.value = ''; toast('✓ Заметка сохранена'); await draw();
+      } catch (x) { err.textContent = dbErr(x); } finally { btn.disabled = false; }
+    };
+    await draw();
+  });
+}
+
+// --- Уведомления (колокольчик в шапке; только для вошедших).
+let notifs = [];
+async function refreshBell() {
+  const b = $('#bellBtn'); if (!b) return;
+  b.hidden = !me || CLIENT;
+  if (b.hidden) return;
+  try { notifs = await api.listNotifications(); } catch { notifs = []; }
+  const n = notifs.filter(x => !x.read).length, c = $('#bellCnt');
+  c.hidden = !n; c.textContent = n > 9 ? '9+' : String(n);
+}
+function bellDialog() {
+  const icon = k => k === 'note' ? '💬' : k === 'support' ? '🛟' : '✉️';
+  dialog(`<h2>Уведомления</h2>${notifs.length ? `<div class="notifs">${notifs.map(x => `<button type="button" class="nf${x.read ? '' : ' new'}" data-id="${x.id}">
+      <span class="ni">${icon(x.kind)}</span><span class="nt"><b>${esc(x.title)}</b>${x.body ? `<small>${esc(x.body)}</small>` : ''}<i>${fmtWhen(x.created_at)}</i></span></button>`).join('')}</div>`
+    : '<p class="muted">Пока ничего нет. Здесь появятся заметки к вашим моделям и ответы поддержки.</p>'}`, box => {
+    box.onclick = e => {
+      const it = e.target.closest('.nf'); if (!it) return;
+      const x = notifs.find(n => String(n.id) === it.dataset.id); if (!x) return;
+      if (x.kind === 'note' && x.model) location.href = './?id=' + x.model + '&notes=1';
+      else if (x.kind === 'support') location.href = './?admin=1&support=1';
+    };
+  });
+  const unread = notifs.filter(x => !x.read).map(x => x.id);
+  if (unread.length) api.markNotificationsRead(unread).then(() => { notifs.forEach(x => { x.read = true; }); refreshBell(); }).catch(() => {});
+}
+
+// --- #6 Поддержка: написать может любой посетитель; админы получают уведомление.
+function supportDialog() {
+  dialog(`<h2>Поддержка</h2><p class="muted">Вопрос, ошибка или пожелание — напишите, администратор ответит.</p>
+    <form class="form" id="spForm">
+      <label>Имя<input name="who" value="${esc(me ? (me.display_name || me.login) : myName())}" maxlength="60"></label>
+      <label><span>Как с вами связаться <span class="muted">(телефон, Telegram или почта — по желанию)</span></span><input name="contact" maxlength="120"></label>
+      <label>Сообщение<textarea name="body" rows="5" maxlength="4000" required></textarea></label>
+      <div class="err"></div>
+      <button class="btn grad big" type="submit"><span class="btxt">Отправить</span></button>
+    </form>`, box => {
+    const f = box.querySelector('#spForm');
+    f.body.focus();
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const btn = f.querySelector('button[type=submit]'), err = f.querySelector('.err');
+      btn.disabled = true; err.textContent = '';
+      try {
+        if (f.who.value.trim()) saveName(f.who.value.trim());
+        await api.sendSupport({ name: f.who.value, contact: f.contact.value, body: f.body.value, page: location.href });
+        closeDialog(); toast('✓ Сообщение отправлено. ' + (me ? 'Ответ придёт в уведомления (колокольчик).' : 'Мы свяжемся с вами.'), 5000);
+      } catch (x) { err.textContent = dbErr(x); btn.disabled = false; }
+    };
+  });
+}
+async function supportAdminList(root) {
+  root.innerHTML = '<p class="muted">Загружаем…</p>';
+  let rows = [];
+  try { rows = await api.listSupport(); } catch (x) { root.innerHTML = `<p class="muted">${esc(dbErr(x))}</p>`; return; }
+  root.innerHTML = rows.length ? rows.map(r => `<section class="folder sup" data-id="${r.id}">
+      <h2><b>${esc(r.name || 'Гость')}</b>${r.reply ? '<span class="badge adm">отвечено</span>' : '<span class="badge blk">новое</span>'}
+        <small>${fmtWhen(r.created_at)}${r.contact ? ' · ' + esc(r.contact) : ''}</small></h2>
+      <div class="nb">${br(r.body)}</div>
+      ${r.page ? `<p class="muted"><small>Страница: <a href="${esc(r.page)}" target="_blank" rel="noopener">${esc(r.page)}</a></small></p>` : ''}
+      ${r.reply ? `<div class="reply"><b>Ответ:</b> ${br(r.reply)}</div>` : ''}
+      ${r.author ? `<form class="rform"><textarea rows="2" maxlength="4000" placeholder="${r.reply ? 'Ответить ещё раз' : 'Ответ — придёт пользователю в уведомления'}"></textarea><button class="btn sm grad" type="submit">Ответить</button></form>`
+        : '<p class="muted"><small>Гость без аккаунта — ответьте по контакту выше.</small></p>'}
+    </section>`).join('') : '<p class="muted">Обращений пока нет.</p>';
+  root.onsubmit = async e => {
+    e.preventDefault();
+    const sec = e.target.closest('.sup'), ta = e.target.querySelector('textarea');
+    if (!ta.value.trim()) return;
+    try { await api.answerSupport(+sec.dataset.id, ta.value.trim()); toast('✓ Ответ отправлен'); supportAdminList(root); }
+    catch (x) { toast(esc(dbErr(x))); }
+  };
+}
+
+// --- #7 Свой бренд: название и логотип вместо «PROFI3D» (клиент видит их по ссылке).
+function applyBrand(b) {
+  const el = document.querySelector('.brand'); if (!el || !b || (!b.brand && !b.logo)) return;
+  const name = b.brand || '';
+  const logo = b.logo ? `<img class="logo" src="${esc(b.logo)}" alt="">` : (el.querySelector('.logo') || {}).outerHTML || '';
+  el.innerHTML = logo + (name ? `<span class="bname">${esc(name)}</span>` : '');
+  el.title = name || 'PROFI3D';
+  el.classList.add('custom');
+  if (model && model.name) document.title = model.name + (name ? ' — ' + name : '');
+}
+// Уменьшить картинку до 160 px по большей стороне и отдать PNG data-URL (хранится в профиле).
+function shrinkLogo(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onerror = () => rej(new Error('Не удалось прочитать файл'));
+    fr.onload = () => {
+      const img = new Image();
+      img.onerror = () => rej(new Error('Это не картинка'));
+      img.onload = () => {
+        const k = Math.min(1, 160 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/png'));
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+function brandDialog() {
+  let logo = me.brand_logo || '';
+  dialog(`<h2>Профиль и бренд</h2>
+    <p class="muted">Название и логотип показываются в шапке вместо «PROFI3D» — у вас и у клиентов по вашим ссылкам.</p>
+    <form class="form" id="brForm">
+      <label>Ваше имя<input name="display" value="${esc(me.display_name || '')}" maxlength="60" placeholder="${esc(me.login)}"></label>
+      <label>Название компании (бренд)<input name="brand" value="${esc(me.brand_name || '')}" maxlength="40" placeholder="Например: Мебель на заказ"></label>
+      <div class="logorow"><span class="lprev" id="lPrev">${logo ? `<img src="${esc(logo)}" alt="">` : '<i>нет логотипа</i>'}</span>
+        <label class="btn sm">Загрузить логотип<input type="file" accept="image/*" id="lFile" hidden></label>
+        <button type="button" class="btn sm ghost" id="lDel">Убрать</button></div>
+      <div class="err"></div>
+      <button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button>
+    </form>`, box => {
+    const prev = box.querySelector('#lPrev'), f = box.querySelector('#brForm'), err = f.querySelector('.err');
+    box.querySelector('#lFile').onchange = async e => {
+      const file = e.target.files[0]; if (!file) return;
+      try { logo = await shrinkLogo(file); prev.innerHTML = `<img src="${logo}" alt="">`; } catch (x) { err.textContent = x.message; }
+    };
+    box.querySelector('#lDel').onclick = () => { logo = ''; prev.innerHTML = '<i>нет логотипа</i>'; };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const btn = f.querySelector('button[type=submit]'); btn.disabled = true; err.textContent = '';
+      try { await api.setMyBrand(f.display.value, f.brand.value, logo); closeDialog(); toast('✓ Сохранено'); setTimeout(() => location.reload(), 600); }
+      catch (x) { err.textContent = dbErr(x); btn.disabled = false; }
+    };
+  });
+}
+function passwordDialog() {
+  dialog(`<h2>Сменить пароль</h2>
+    <form class="form" id="pwForm">
+      <label>Новый пароль<input name="p1" type="password" autocomplete="new-password" minlength="6" required></label>
+      <label>Повторите пароль<input name="p2" type="password" autocomplete="new-password" minlength="6" required></label>
+      <div class="err"></div>
+      <button class="btn grad big" type="submit"><span class="btxt">Сменить пароль</span></button>
+    </form>`, box => {
+    const f = box.querySelector('#pwForm'), err = f.querySelector('.err');
+    f.p1.focus();
+    f.onsubmit = async e => {
+      e.preventDefault();
+      if (f.p1.value !== f.p2.value) { err.textContent = 'Пароли не совпадают'; return; }
+      const btn = f.querySelector('button[type=submit]'); btn.disabled = true; err.textContent = '';
+      try { await api.applyNewPassword(f.p1.value); closeDialog(); toast('✓ Пароль изменён'); }
+      catch (x) { err.textContent = x.message || String(x); btn.disabled = false; }
+    };
+  });
 }
 
 const mid = params.get('m');
 initTheme();
+initI18n();
 { const hb = $('#helpBtn'); if (hb) hb.onclick = helpDialog; }
+{ const sp = $('#supBtn'); if (sp) sp.onclick = supportDialog; }
+{ const bb = $('#bellBtn'); if (bb) bb.onclick = bellDialog; }
 (async function init() {
   await refreshMe();
+  refreshBell(); setInterval(() => { if (!document.hidden) refreshBell(); }, 60000);
+  if (me && !params.get('s') && !params.get('id')) applyBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   if (params.get('reset')) return resetPasswordPage();
   if (params.get('s')) return openShared(params.get('s'), params.get('f') === '1');
