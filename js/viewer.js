@@ -667,53 +667,48 @@ export class Viewer {
     const own = it => it.part && !it.part.buy;
     const facades = this.facadeSet();
 
-    // Полки (горизонтальные) и штанги группируем по вертикальным КОЛОНКАМ (пересечение по X и Z),
-    // а не по блокам: в выгрузке детали часто сгруппированы по типу, а не по шкафу, и цепочка
-    // «по блоку» смешала бы полки из разных шкафов. Колонка ≈ отсек одного шкафа.
+    // Горизонтальные перегородки (дно/полка/верх) определяем ПО ГЕОМЕТРИИ (нормаль≈Y, тонкая,
+    // широкая), а не по названию — иначе теряются «Верх»/«Дно» и часть полок. Группируем по
+    // вертикальным КОЛОНКАМ (пересечение по X и Z), не по блокам (блоки в выгрузке — по типу).
     const ovl = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
-    const shelfRe = /полк|п\s*съем|псъем|п\s*вн/i, rodRe = /штанг|перекладин|рейл|труб/i;
+    const rodRe = /штанг|перекладин|рейл|труб/i, exclRe = /планк|царг|цокол|карн|штап|уплотн|фальш/i;
+    const drawerParts = new Set();
+    for (const mv of this.movers || []) if (mv.type === 'drawer') for (const it of mv.items) if (it.part) drawerParts.add(it.part);
     const levels = [];
     for (const it of this.items) {
-      if (!own(it) || facades.has(it.part)) continue;
-      const p = it.part, nm = p.name || '';
-      const dir = p.m ? V(p.m[9], p.m[10], p.m[11]).normalize() : Y;
-      const isShelf = shelfRe.test(nm) && Math.abs(dir.y) >= 0.6, isRod = rodRe.test(nm);
-      if (isShelf || isRod) levels.push({ b: it.box, rod: isRod });
+      const p = it.part;
+      if (!own(it) || facades.has(p) || drawerParts.has(p)) continue;
+      const nm = p.name || '', dir = p.m ? V(p.m[9], p.m[10], p.m[11]).normalize() : Y;
+      const s = it.box.getSize(new THREE.Vector3());
+      const isRod = rodRe.test(nm);
+      const isDiv = Math.abs(dir.y) >= 0.6 && s.y < 60 && s.x > 60 && s.z > 60 && !exclRe.test(nm);
+      if (isDiv || isRod) levels.push({ b: it.box, rod: isRod });
     }
     const par = levels.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
     for (let i = 0; i < levels.length; i++) for (let j = i + 1; j < levels.length; j++) {
       const a = levels[i].b, c = levels[j].b;
       const o = ovl(a.min.x, a.max.x, c.min.x, c.max.x), w = Math.min(a.max.x - a.min.x, c.max.x - c.min.x);
-      if (w > 0 && o >= w * 0.5 && ovl(a.min.z, a.max.z, c.min.z, c.max.z) > 20) par[find(i)] = find(j);
+      if (w > 0 && o >= w * 0.6 && ovl(a.min.z, a.max.z, c.min.z, c.max.z) > 20) par[find(i)] = find(j);
     }
     const cols = new Map();
     levels.forEach((l, i) => { const k = find(i); if (!cols.has(k)) cols.set(k, []); cols.get(k).push(l); });
-    const carc = this.items.filter(it => own(it) && !facades.has(it.part) && !shelfRe.test(it.part.name || '') && !rodRe.test(it.part.name || ''));
     for (const list of cols.values()) {
+      if (list.length < 2) continue;                              // нужна хотя бы пара перегородок (просвет)
       const cx0 = Math.min(...list.map(l => l.b.min.x)), cx1 = Math.max(...list.map(l => l.b.max.x));
-      const cz0 = Math.min(...list.map(l => l.b.min.z)), cz1 = Math.max(...list.map(l => l.b.max.z));
-      let yMin = Math.min(...list.map(l => l.b.min.y)), yMax = Math.max(...list.map(l => l.b.max.y));
-      for (const it of carc) {                                   // границы шкафа по этой колонке
-        const b = it.box, cxc = (b.min.x + b.max.x) / 2;
-        if (cxc < cx0 - 5 || cxc > cx1 + 5 || ovl(cz0, cz1, b.min.z, b.max.z) < 20) continue;
-        yMin = Math.min(yMin, b.min.y); yMax = Math.max(yMax, b.max.y);
-      }
+      const cz1 = Math.max(...list.map(l => l.b.max.z));           // передняя грань этой колонки
       list.sort((a, c) => a.b.min.y - c.b.min.y);
-      const xc = cx0 + Math.min((cx1 - cx0) * 0.22, u);
-      const zf = Math.max(cz1, zc) + u * 1.2;
-      const marks = [{ y1: yMin }, ...list.map(l => ({ y0: l.b.min.y, y1: l.b.max.y })), { y0: yMax }];
-      for (let i = 0; i + 1 < marks.length; i++) {
-        const yA = marks[i].y1, yB = marks[i + 1].y0;
-        if (yA == null || yB == null) continue;
-        const gap = yB - yA;
+      // Цепочка висит у ЛЕВОГО края колонки, в плоскости её фасада — не «улетает» вперёд.
+      const xDim = cx0 - Math.min(u * 0.4, (cx1 - cx0) * 0.25 + u * 0.15);
+      for (let i = 0; i + 1 < list.length; i++) {
+        const yA = list[i].b.max.y, yB = list[i + 1].b.min.y, gap = yB - yA;
         if (gap < 20) continue;
-        this._dash([V(xc, yA, cz1), V(xc, yA, zf)], u);
-        this._dash([V(xc, yB, cz1), V(xc, yB, zf)], u);
-        this._dash([V(xc, yA, zf), V(xc, yB, zf)], u);
-        this._slash(V(xc, yA, zf), Y, Y, u); this._slash(V(xc, yB, zf), Y, Y, u);
-        this._label(rmm(gap), V(xc, (yA + yB) / 2, zf).add(V(u * 0.28, 0, 0)), this.dimLabelH * 0.85);
+        this._dash([V(cx0, yA, cz1), V(xDim, yA, cz1)], u);        // короткие выносные влево
+        this._dash([V(cx0, yB, cz1), V(xDim, yB, cz1)], u);
+        this._dash([V(xDim, yA, cz1), V(xDim, yB, cz1)], u);       // размерная линия (вертикальная)
+        this._slash(V(xDim, yA, cz1), Y, Y, u); this._slash(V(xDim, yB, cz1), Y, Y, u);
+        this._label(rmm(gap), V(xDim, (yA + yB) / 2, cz1).add(V(-u * 0.3, 0, 0)), this.dimLabelH * 0.8);
       }
-      for (const l of list) if (l.rod) this._label('Штанга', V(xc, (l.b.min.y + l.b.max.y) / 2, zf).add(V(u * 0.95, 0, 0)), this.dimLabelH * 0.68);
+      for (const l of list) if (l.rod) this._label('Штанга', V(xDim, (l.b.min.y + l.b.max.y) / 2, cz1).add(V(-u * 0.95, 0, 0)), this.dimLabelH * 0.68);
     }
 
     // Внутренние размеры ящиков (прибл.: габарит минус толщина стенок).
@@ -723,8 +718,8 @@ export class Viewer {
       for (const it of mv.items) if (it.box) box.union(it.box);
       if (box.isEmpty()) continue;
       const s = box.getSize(new THREE.Vector3());
-      const ts = mv.items.map(it => it.part && it.part.t).filter(Boolean).sort((a, c) => a - c);
-      const t = ts.length ? ts[Math.floor(ts.length / 2)] : 16;
+      const ts = mv.items.map(it => it.part && it.part.t).filter(x => x > 0 && x < 40);   // стенки тонкие; фурнитура Blum с большим «t» не в счёт
+      const t = ts.length ? Math.min(...ts) : 16;
       const iw = Math.max(Math.round(s.x - 2 * t), 0), id = Math.max(Math.round(s.z - 2 * t), 0), ih = Math.max(Math.round(s.y - t), 0);
       const p = V((box.min.x + box.max.x) / 2, box.min.y + s.y * 0.5, box.max.z + u * 0.5);
       this._dash([V(p.x, box.min.y, box.max.z), p], u);
