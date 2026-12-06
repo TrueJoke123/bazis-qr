@@ -35,6 +35,7 @@ export class Viewer {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color();
     this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false; this.dims = false; this.dimGroup = null;
+    this.hideFacades = false; this.innerGroup = null; this._facades = null;
     this.updateTheme();
     this.camera = new THREE.PerspectiveCamera(40, 1, 5, 200000);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -425,6 +426,7 @@ export class Viewer {
     this.scene.background.set(css.getPropertyValue('--bg3d').trim() || '#eef1f4');
     this.dark = this.scene.background.getHSL({}).l < 0.5;
     if (this.dims) this.rebuildDims();
+    if (this.hideFacades && this.items) { if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; } this.buildInnerDims(); }
     if (this.items) this.applyVisibility(); else this.render && this.renderer && this.render();
   }
 
@@ -478,9 +480,116 @@ export class Viewer {
     this.render();
   }
 
+  // --- Режим «Скрыть фасады»: прячем двери/фасады, показываем синие внутренние размеры.
+  // Множество деталей-фасадов: двери, передние панели ящиков, детали с «фасад/дверь» в имени.
+  facadeSet() {
+    if (this._facades) return this._facades;
+    const set = new Set();
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const nameRe = /фасад|двер/i;
+    for (const it of this.items) { const p = it.part; if (p && !p.buy && nameRe.test(p.name || '')) set.add(p); }
+    for (const m of this.movers || []) {
+      if (m.type === 'door') { for (const it of m.items) set.add(it.part); }
+      else if (m.type === 'drawer') {
+        let front = null, fz = -Infinity;
+        for (const it of m.items) {
+          const mm = it.part && it.part.m; if (!mm) continue;
+          const nz = Math.abs(V(mm[9], mm[10], mm[11]).normalize().z);
+          if (nz > 0.6 && it.box && it.box.max.z > fz) { fz = it.box.max.z; front = it.part; }
+        }
+        if (front) set.add(front);
+      }
+    }
+    this._facades = set; return set;
+  }
+
+  setHideFacades(on) {
+    this.hideFacades = on;
+    if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; }
+    this.applyVisibility();
+    if (on) this.buildInnerDims();
+    this.render();
+  }
+
+  buildInnerDims() {
+    if (!this.items || !this.items.length) return;
+    const g = this.innerGroup = new THREE.Group(); this.scene.add(g); this._g = g;
+    const bb = this.bbox, size = bb.getSize(new THREE.Vector3());
+    const span = Math.max(size.x, size.y, size.z, 100);
+    const u = Math.max(span * 0.06, 60);
+    const zc = bb.max.z;
+    this.dimColor = this.dark ? 0x7db4ff : 0x1e5fd6;     // синий — внутренние размеры
+    this.dimLabelH = Math.max(span * 0.04, 48);
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), Y = V(0, 1, 0);
+    const own = it => it.part && !it.part.buy;
+    const facades = this.facadeSet();
+
+    // Уровни по блокам: полки (горизонтальные) + штанги.
+    const levelsBy = new Map(), boxBy = new Map();
+    for (const it of this.items) {
+      if (!own(it)) continue;
+      const p = it.part, b = p.block || '—';
+      if (!boxBy.has(b)) boxBy.set(b, new THREE.Box3());
+      if (!facades.has(p)) boxBy.get(b).union(it.box);
+      const nm = p.name || '';
+      const dir = p.m ? V(p.m[9], p.m[10], p.m[11]).normalize() : Y;
+      const isShelf = /полка/i.test(nm) && Math.abs(dir.y) >= 0.6;
+      const isRod = /штанг|перекладин|рейл|труб/i.test(nm);
+      if (isShelf || isRod) {
+        if (!levelsBy.has(b)) levelsBy.set(b, []);
+        levelsBy.get(b).push({ y0: it.box.min.y, y1: it.box.max.y, rod: isRod });
+      }
+    }
+    // Цепочка просветов: между границами блока и каждым уровнем.
+    for (const [b, list] of levelsBy) {
+      const box = boxBy.get(b); if (!box || box.isEmpty()) continue;
+      list.sort((a, c) => a.y0 - c.y0);
+      const xc = box.min.x + Math.min((box.max.x - box.min.x) * 0.22, u);
+      const zf = zc + u * 1.2;
+      const marks = [{ y1: box.min.y }, ...list, { y0: box.max.y }];
+      for (let i = 0; i + 1 < marks.length; i++) {
+        const yA = marks[i].y1, yB = marks[i + 1].y0;
+        if (yA == null || yB == null) continue;
+        const gap = yB - yA;
+        if (gap < 20) continue;
+        this._dash([V(xc, yA, zc), V(xc, yA, zf)], u);
+        this._dash([V(xc, yB, zc), V(xc, yB, zf)], u);
+        this._dash([V(xc, yA, zf), V(xc, yB, zf)], u);
+        this._slash(V(xc, yA, zf), Y, Y, u); this._slash(V(xc, yB, zf), Y, Y, u);
+        this._label(rmm(gap), V(xc, (yA + yB) / 2, zf).add(V(u * 0.28, 0, 0)), this.dimLabelH * 0.85);
+      }
+      for (const l of list) if (l.rod) this._label('Штанга', V(xc, (l.y0 + l.y1) / 2, zf).add(V(u * 0.95, 0, 0)), this.dimLabelH * 0.68);
+    }
+
+    // Внутренние размеры ящиков (прибл.: габарит минус толщина стенок).
+    for (const mv of this.movers || []) {
+      if (mv.type !== 'drawer') continue;
+      const box = new THREE.Box3();
+      for (const it of mv.items) if (it.box) box.union(it.box);
+      if (box.isEmpty()) continue;
+      const s = box.getSize(new THREE.Vector3());
+      const ts = mv.items.map(it => it.part && it.part.t).filter(Boolean).sort((a, c) => a - c);
+      const t = ts.length ? ts[Math.floor(ts.length / 2)] : 16;
+      const iw = Math.max(Math.round(s.x - 2 * t), 0), id = Math.max(Math.round(s.z - 2 * t), 0), ih = Math.max(Math.round(s.y - t), 0);
+      const p = V((box.min.x + box.max.x) / 2, box.min.y + s.y * 0.5, box.max.z + u * 0.5);
+      this._dash([V(p.x, box.min.y, box.max.z), p], u);
+      this._label('Ящик внутр\n' + iw + '×' + id + '×' + ih, p, this.dimLabelH * 0.68);
+    }
+
+    // Подпись съёмных полок (детали «СП») — «Съёмная полка».
+    const spRe = /(^|[\s/·_-])сп([\s/·_-]|$)|съ[её]мн/i;
+    for (const it of this.items) {
+      if (!own(it) || facades.has(it.part)) continue;
+      if (!spRe.test(it.part.name || '')) continue;
+      const c = it.box.getCenter(new THREE.Vector3());
+      this._label('Съёмная полка', V(c.x, c.y, Math.max(c.z, zc) + u * 0.4), this.dimLabelH * 0.7);
+    }
+    this.render();
+  }
+
   buildDims() {
     if (!this.items || !this.items.length) return;
-    const g = this.dimGroup = new THREE.Group(); this.scene.add(g);
+    const g = this.dimGroup = new THREE.Group(); this.scene.add(g); this._g = g;
     const bb = this.bbox, size = bb.getSize(new THREE.Vector3());
     const span = Math.max(size.x, size.y, size.z, 100);
     const u = Math.max(span * 0.06, 60);                 // базовый вынос
@@ -573,14 +682,14 @@ export class Viewer {
     const geo = new THREE.BufferGeometry().setFromPoints(pts);
     const mat = new THREE.LineDashedMaterial({ color: this.dimColor, dashSize: u * 0.16, gapSize: u * 0.1, transparent: true, depthTest: false });
     const l = new THREE.Line(geo, mat); l.computeLineDistances(); l.renderOrder = 998;
-    this.dimGroup.add(l);
+    this._g.add(l);
   }
   // Короткая «засечка» 45° на конце размерной линии (сплошная, для читаемости).
   _slash(at, along, out, u) {
     const d = along.clone().normalize().add(out.clone().normalize()).normalize().multiplyScalar(u * 0.1);
     const geo = new THREE.BufferGeometry().setFromPoints([at.clone().sub(d), at.clone().add(d)]);
     const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: this.dimColor, transparent: true, depthTest: false }));
-    l.renderOrder = 998; this.dimGroup.add(l);
+    l.renderOrder = 998; this._g.add(l);
   }
   // Подпись размера — спрайт с текстом (пилюля цвета размеров), всегда повёрнут к камере.
   _label(text, pos, h) {
@@ -598,7 +707,7 @@ export class Viewer {
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
     spr.renderOrder = 1000; spr.scale.set(h * cv.width / cv.height, h, 1); spr.position.copy(pos);
-    this.dimGroup.add(spr);
+    this._g.add(spr);
   }
 
   // ---------------------------------------------------------------- снимки для схемы сборки
@@ -743,7 +852,8 @@ export class Viewer {
   applyVisibility() {
     for (const it of this.items) {
       const p = it.part;
-      it.obj.visible = !this.hidden.has(p) && (p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block));
+      it.obj.visible = !this.hidden.has(p) && (p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block))
+        && !(this.hideFacades && this.facadeSet().has(p));
       const sel = this.selected && this.selected.part === p;
       it.dim = !!(this.ghost && this.selected && !sel);
       const mt = it.mesh.material, xr = this.xray && !sel;
