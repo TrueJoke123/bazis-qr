@@ -194,6 +194,9 @@ const r1 = v => Math.round(v * 10) / 10;
 export const fmt = v => String(r1(v)).replace('.', ',');
 
 export function prepare(model) {
+  // Служебные объекты Базиса (габаритная рамка модели, материал «~$$$ModelLimits») — не изделие:
+  // раздувают габарит и камеру. Старые выгрузки их содержат, новый скрипт уже отсекает.
+  model.parts = model.parts.filter(p => !/^~\$\$\$/.test(p.mat || '') && !/^Габаритная рамка$/i.test(p.name || ''));
   for (const p of model.parts) {
     p.loops = buildLoops(p.c || []);
     const outer = p.loops.find(l => !l.circle) || p.loops[0];

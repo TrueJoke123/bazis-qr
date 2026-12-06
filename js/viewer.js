@@ -208,7 +208,10 @@ export class Viewer {
       if (withGeo.has(i) || !f.gab) return;
       const s = [f.gab[3] - f.gab[0], f.gab[4] - f.gab[1], f.gab[5] - f.gab[2]];
       if (s.some(v => v <= 0)) return;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...s), new THREE.MeshStandardMaterial({ color: 0x7d8792, transparent: true, opacity: 0.55, metalness: 0.4, roughness: 0.4 }));
+      // Ножка/опора без своей формы — вертикальный цилиндр по габариту, а не «кубик».
+      const leg = /нож|опор|подпят/i.test(f.name || '') && s[1] >= Math.max(s[0], s[2]) * 0.8;
+      const geo = leg ? new THREE.CylinderGeometry(Math.min(s[0], s[2]) / 2, Math.min(s[0], s[2]) / 2, s[1], 24) : new THREE.BoxGeometry(...s);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: leg ? 0x9aa0a8 : 0x7d8792, transparent: !leg, opacity: leg ? 1 : 0.55, metalness: leg ? 0.7 : 0.4, roughness: leg ? 0.3 : 0.4 }));
       mesh.position.set(f.gab[0] + s[0] / 2, f.gab[1] + s[1] / 2, f.gab[2] + s[2] / 2);
       this.furnBoxes.add(mesh);
     });
