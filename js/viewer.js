@@ -841,68 +841,150 @@ export class Viewer {
     if (!this.items || !this.items.length) return;
     const g = this.dimGroup = new THREE.Group(); this.scene.add(g); this._g = g;
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
-    const X = V(1, 0, 0), Y = V(0, 1, 0), nX = V(-1, 0, 0), nY = V(0, -1, 0);
-    // Блок = шкаф (см. assignBlocks в model.js). Выбран шкаф — меряем ЕГО (в его масштабе), без
-    // общих габаритов кухни: камера смотрит на шкаф, а общие размеры улетели бы за кадр.
-    const inBlock = it => it.part && !it.part.buy && (it.part.block || '—') === this.block;
-    let bb = this.bbox;
-    if (this.block) {
-      const box = new THREE.Box3();
-      this.items.forEach(it => { if (inBlock(it) && it.box) box.union(it.box); });
-      if (!box.isEmpty()) bb = box;
-    }
-    const size = bb.getSize(new THREE.Vector3());
-    const span = Math.max(size.x, size.y, size.z, 100);
-    const u = Math.max(span * 0.06, this.block ? 30 : 60); // базовый вынос
-    const zc = bb.max.z;                                  // передняя плоскость
     this.dimColor = this.dark ? 0xff9f9f : 0xd81e2c;      // контрастный к теме «чертёжный» красный
-    this.dimLabelH = Math.max(span * 0.04, this.block ? 26 : 48);
-
-    // Габариты: высота слева, ширина снизу, глубина по правому нижнему ребру.
-    this._linDim(V(bb.min.x, bb.min.y, zc), V(bb.min.x, bb.max.y, zc), nX, u * 1.35, rmm(size.y), u);
-    this._linDim(V(bb.min.x, bb.min.y, zc), V(bb.max.x, bb.min.y, zc), nY, u * 1.35, rmm(size.x), u);
-    if (size.z > 1) this._linDim(V(bb.max.x, bb.min.y, bb.min.z), V(bb.max.x, bb.min.y, bb.max.z), X, u * 0.9, rmm(size.z), u);
-
-    // Детализация (полки, ящики) — ТОЛЬКО для выбранного шкафа; в общем виде только габариты.
-    if (this.block && bb !== this.bbox) {
-      const box = bb;
-      // Просветы между полками шкафа — цепочка ВНУТРИ шкафа у левой стенки, на передней кромке
-      // полок, с выносными от кромок (не «висит» перед шкафом).
-      const fac = this.facadeSet();
-      const shelves = this.items.filter(it => inBlock(it) && it.box && !fac.has(it.part)
-        && Math.abs(new THREE.Vector3(it.part.m[9], it.part.m[10], it.part.m[11]).normalize().y) >= 0.6
-        && it.box.max.y - it.box.min.y < 60 && it.box.max.x - it.box.min.x > 60 && it.box.max.z - it.box.min.z > 60
-        && !/планк|царг|цокол|карн|уплотн|фальш/i.test(it.part.name || '')
-        && !(this.movers || []).some(m => m.type === 'drawer' && m.items.includes(it)));
-      if (shelves.length >= 2) {
-        shelves.sort((a, c) => a.box.min.y - c.box.min.y);
-        const zF = Math.max(...shelves.map(s => s.box.max.z)), x0 = Math.min(...shelves.map(s => s.box.min.x));
-        const xc = x0 + Math.min((box.max.x - box.min.x) * 0.16, u * 0.6) + 6;
-        const zf = zF + u * 0.06;
-        for (let i = 0; i + 1 < shelves.length; i++) {
-          const y0 = shelves[i].box.max.y, y1 = shelves[i + 1].box.min.y, gap = y1 - y0;
-          if (gap < 12) continue;
-          this._dash([V(x0, y0, zF), V(xc, y0, zf)], u);
-          this._dash([V(x0, y1, zF), V(xc, y1, zf)], u);
-          this._dash([V(xc, y0, zf), V(xc, y1, zf)], u);
-          this._slash(V(xc, y0, zf), Y, Y, u); this._slash(V(xc, y1, zf), Y, Y, u);
-          this._label(rmm(gap), V(xc, (y0 + y1) / 2, zf).add(V(0, 0, u * 0.14)), this.dimLabelH * 0.85);
-        }
-      }
-
-      // Ящики шкафа: компактная подпись Ш×Г×В на передней грани.
-      for (const mv of this.movers || []) {
-        if (mv.type !== 'drawer' || !mv.items.some(inBlock)) continue;
-        const bx = new THREE.Box3();
-        for (const it of mv.items) if (it.box) bx.union(it.box);
-        if (bx.isEmpty()) continue;
-        const s = bx.getSize(new THREE.Vector3());
-        const p = V((bx.min.x + bx.max.x) / 2, bx.min.y + s.y * 0.5, bx.max.z + u * 0.16);
-        this._dash([V(p.x, p.y, bx.max.z), p], u);
-        this._label('Я ' + rmm(s.x) + '×' + rmm(s.z) + '×' + rmm(s.y), p, this.dimLabelH * 0.72);
-      }
+    // Как у nikdimigr: размеры не висят перед изделием, а лежат НА лицевой плоскости каждого шкафа,
+    // внутри его контура: ширина — под верхней кромкой, высота — у левой кромки. Подписи плоские,
+    // лежат на той же плоскости; что закрыто другими деталями — не видно (depthTest).
+    const own = it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty();
+    const fac = this.facadeSet();
+    const blocks = new Map();
+    for (const it of this.items) {
+      if (!own(it)) continue;
+      const b = it.part.block || '—';
+      if (this.block && b !== this.block) continue;
+      if (!blocks.has(b)) blocks.set(b, { box: new THREE.Box3(), core: new THREE.Box3(), items: [] });
+      const r = blocks.get(b); r.box.union(it.box); r.items.push(it);
+      // Контур шкафа — без планок, цоколей и фальш-панелей: они бывают во всю высоту стены и «раздувают» шкаф.
+      if (!/планк|цокол|карниз|уплотн|фальш/i.test((it.part.group || '') + ' ' + (it.part.name || ''))) r.core.union(it.box);
+    }
+    this._dimSeen = [];
+    for (const [name, r] of blocks) {
+      if (r.items.length < 3 && !this.block) continue;      // одиночные детали (стеновая панель «с») — без размеров
+      // Шкаф — это корпус (боковины) или фасады; блок из одних планок/цоколей («PL») не меряем.
+      if (!this.block && !r.items.some(it => fac.has(it.part) || /бок|стенк/i.test((it.part.group || '') + ' ' + (it.part.name || '')))) continue;
+      const B = r.core.isEmpty() ? r.box : r.core, fr = this._blockFront(r.items, fac, B);
+      this._faceDims(B, fr, !!this.block);
+      if (this.block) this._shelfGaps(r.items, fac, B, fr);
+      void name;
     }
     this.render();
+  }
+
+  // Куда смотрит шкаф: ось и знак нормали лицевой стороны (по фасадам; нет фасадов — вперёд, +Z).
+  _blockFront(items, fac, B) {
+    const c = B.getCenter(new THREE.Vector3());
+    let ax = 0, az = 0, sx = 0, sz = 0;
+    for (const it of items) {
+      if (!fac.has(it.part)) continue;
+      const m = it.part.m, n = new THREE.Vector3(m[9], m[10], m[11]).normalize();
+      const w = it.box.getSize(new THREE.Vector3()), area = Math.max(w.x, w.z) * w.y;
+      ax += Math.abs(n.x) * area; az += Math.abs(n.z) * area;
+      const fc = it.box.getCenter(new THREE.Vector3());
+      sx += (fc.x - c.x) * area; sz += (fc.z - c.z) * area;
+    }
+    if (ax > az * 1.5) return { axis: 'x', sign: sx < 0 ? -1 : 1 };
+    return { axis: 'z', sign: sz < 0 ? -1 : 1 };
+  }
+
+  // Плоскость лица шкафа: точка на плоскости по (горизонталь u, высота y) + нормаль и ось ширины.
+  _facePlane(B, fr) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    if (fr.axis === 'z') {
+      const z = (fr.sign > 0 ? B.max.z : B.min.z) + fr.sign * 1.5;
+      // Ширина читается слева направо, глядя на лицо шкафа.
+      const u0 = fr.sign > 0 ? B.min.x : B.max.x, u1 = fr.sign > 0 ? B.max.x : B.min.x;
+      return { n: V(0, 0, fr.sign), at: (u, y) => V(u, y, z), u0, u1 };
+    }
+    const x = (fr.sign > 0 ? B.max.x : B.min.x) + fr.sign * 1.5;
+    const u0 = fr.sign > 0 ? B.max.z : B.min.z, u1 = fr.sign > 0 ? B.min.z : B.max.z;
+    return { n: V(fr.sign, 0, 0), at: (u, y) => V(x, y, u), u0, u1 };
+  }
+
+  // Ширина и высота шкафа на его лицевой плоскости, внутри контура.
+  _faceDims(B, fr, big) {
+    const P = this._facePlane(B, fr);
+    const W = Math.abs(P.u1 - P.u0), H = B.max.y - B.min.y;
+    if (W < 40 || H < 40) return;
+    // Высота цифр, мм: в общем виде одна для всей модели (узкие шкафы не получают «мелочь»), у выбранного шкафа — по нему.
+    const sz = this.bbox.getSize(new THREE.Vector3()), span = Math.max(sz.x, sz.y, sz.z);
+    const h = Math.min(big ? Math.max(Math.min(W, H) * 0.12, 40) : Math.max(span * 0.018, 40), 100, W * 0.3, H * 0.3);
+    const du = Math.sign(P.u1 - P.u0), inset = Math.min(h * 1.6, W * 0.25, H * 0.25);
+    // Ширина — под верхней кромкой.
+    const yW = B.max.y - inset;
+    this._flatDim(P.at(P.u0, yW), P.at(P.u1, yW), P.n, rmm(W), h, P.at(P.u0, yW - 1).sub(P.at(P.u0, yW)).normalize());
+    // Высота — у левой кромки (если смотреть на шкаф).
+    const uH = P.u0 + du * inset;
+    this._flatDim(P.at(uH, B.min.y), P.at(uH, B.max.y), P.n, rmm(H), h, P.at(uH + du, B.min.y).sub(P.at(uH, B.min.y)).normalize());
+  }
+
+  // Просветы между полками выбранного шкафа — цепочка на лицевой плоскости внутри шкафа.
+  _shelfGaps(items, fac, B, fr) {
+    const shelves = items.filter(it => !fac.has(it.part)
+      && Math.abs(new THREE.Vector3(it.part.m[9], it.part.m[10], it.part.m[11]).normalize().y) >= 0.6
+      && it.box.max.y - it.box.min.y < 60 && it.box.max.x - it.box.min.x > 60 && it.box.max.z - it.box.min.z > 60
+      && !/планк|царг|цокол|карн|уплотн|фальш/i.test(it.part.name || '')
+      && !(this.movers || []).some(m => m.type === 'drawer' && m.items.includes(it)));
+    if (shelves.length < 2) return;
+    shelves.sort((a, c) => a.box.min.y - c.box.min.y);
+    const P = this._facePlane(B, fr), W = Math.abs(P.u1 - P.u0);
+    const du = Math.sign(P.u1 - P.u0), h = Math.min(Math.max(W * 0.11, 40), 75);
+    const uc = P.u0 + du * Math.min(W * 0.32, h * 5);
+    for (let i = 0; i + 1 < shelves.length; i++) {
+      const y0 = shelves[i].box.max.y, y1 = shelves[i + 1].box.min.y;
+      if (y1 - y0 < 12) continue;
+      this._flatDim(P.at(uc, y0), P.at(uc, y1), P.n, rmm(y1 - y0), h * 0.9, P.at(uc + du, y0).sub(P.at(uc, y0)).normalize());
+    }
+  }
+
+  // Плоский размер: линия a→b на плоскости с нормалью n, засечки, цифра лежит на плоскости рядом
+  // с линией со стороны side (единичный вектор в плоскости, внутрь шкафа).
+  _flatDim(a, b, n, text, h, side) {
+    // Тот же отрезок уже размерен (два блока с общей кромкой) — второй раз не рисуем.
+    if (this._dimSeen) {
+      if (this._dimSeen.some(([p, q]) => (p.distanceTo(a) < 40 && q.distanceTo(b) < 40) || (p.distanceTo(b) < 40 && q.distanceTo(a) < 40))) return;
+      this._dimSeen.push([a.clone(), b.clone()]);
+    }
+    const along = b.clone().sub(a).normalize();
+    const col = this.dimColor;
+    const line = (pts, w) => {
+      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: w }));
+      l.renderOrder = 998; this._g.add(l);
+    };
+    line([a, b], 0.95);
+    const t = along.clone().add(side.clone().multiplyScalar(-1)).normalize().multiplyScalar(h * 0.32);
+    for (const p of [a, b]) line([p.clone().sub(t), p.clone().add(t)], 1);
+    // Цифра: ось текста — вдоль линии, «вверх» текста — n × along; разворачиваем, чтобы не читалась вверх ногами.
+    let tx = along.clone(), ty = n.clone().cross(tx);
+    if (ty.y < -0.5 || (Math.abs(ty.y) < 0.5 && tx.y < -0.5)) { tx.negate(); ty.negate(); }
+    const len = a.distanceTo(b);
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    // Сторона цифры — та, куда «вверх» текста смотрит в сторону side, иначе с другой стороны линии.
+    const off = ty.dot(side) >= 0 ? 1 : -1;
+    mid.add(ty.clone().multiplyScalar(off * h * 0.62)).add(n.clone().multiplyScalar(0.5));
+    this._flatLabel(text, mid, tx, ty, n, Math.min(h, len * 0.45));
+  }
+
+  _flatLabel(text, pos, tx, ty, n, h) {
+    const fs = 64, pad = 10;
+    const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+    const font = `700 ${fs}px 'GOST A','Arial Narrow',Manrope,Arial,sans-serif`;
+    ctx.font = font;
+    cv.width = Math.ceil(ctx.measureText(text).width) + pad * 2; cv.height = Math.ceil(fs * 1.1) + pad * 2;
+    ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const c = '#' + this.dimColor.toString(16).padStart(6, '0');
+    // Светлая обводка — цифра читается и на тёмном фасаде, и на светлом.
+    ctx.lineJoin = 'round'; ctx.lineWidth = 12; ctx.strokeStyle = this.dark ? 'rgba(20,22,28,.9)' : 'rgba(255,255,255,.92)';
+    ctx.strokeText(text, cv.width / 2, cv.height / 2 + 2);
+    ctx.fillStyle = c; ctx.fillText(text, cv.width / 2, cv.height / 2 + 2);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const w = h * cv.width / cv.height;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.matrixAutoUpdate = false;
+    m.matrix.makeBasis(tx.clone().normalize(), ty.clone().normalize(), n.clone().normalize()).setPosition(pos);
+    m.renderOrder = 999; this._g.add(m);
   }
 
   // Размер между двумя точками p1,p2: выносные (dir·ext), размерная линия, засечки, подпись.
