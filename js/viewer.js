@@ -36,6 +36,7 @@ export class Viewer {
     this.scene.background = new THREE.Color();
     this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false; this.dims = false; this.dimGroup = null;
     this.hideFacades = false; this.innerGroup = null; this._facades = null;
+    this.fit2 = false; this.fitGroup = null;
     this.updateTheme();
     this.camera = new THREE.PerspectiveCamera(40, 1, 5, 200000);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -427,6 +428,7 @@ export class Viewer {
     this.dark = this.scene.background.getHSL({}).l < 0.5;
     if (this.dims) this.rebuildDims();
     if (this.hideFacades && this.items) { if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; } this.buildInnerDims(); }
+    if (this.fit2 && this.items) { if (this.fitGroup) { this.scene.remove(this.fitGroup); disposeTree(this.fitGroup); this.fitGroup = null; } this.buildFitDims(); }
     if (this.items) this.applyVisibility(); else this.render && this.renderer && this.render();
   }
 
@@ -585,6 +587,87 @@ export class Viewer {
       this._label('Съёмная полка', V(c.x, c.y, Math.max(c.z, zc) + u * 0.4), this.dimLabelH * 0.7);
     }
     this.render();
+  }
+
+  // --- Режим «Посадка на замер»: отступы изделия от стен, пола и потолка (по блокам).
+  setFit2(on) {
+    this.fit2 = on;
+    if (this.fitGroup) { this.scene.remove(this.fitGroup); disposeTree(this.fitGroup); this.fitGroup = null; }
+    let n = 0;
+    if (on) n = this.buildFitDims();
+    this.render();
+    return n;
+  }
+
+  buildFitDims() {
+    if (!this.items || !this.items.length) return 0;
+    const g = this.fitGroup = new THREE.Group(); this.scene.add(g); this._g = g;
+    const span0 = Math.max(this.bbox.getSize(new THREE.Vector3()).length(), 100);
+    const u = Math.max(span0 * 0.03, 50);
+    this.dimColor = this.dark ? 0x7fe0a6 : 0x1f9d55;      // зелёный — посадка/замер
+    this.dimLabelH = Math.max(span0 * 0.018, 44);
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), Box3 = THREE.Box3;
+
+    // Поверхности помещения: детали-«room» + крупные габаритные боксы (стена/замер).
+    const roomBoxes = [];
+    for (const it of this.items) if (it.cat === 'room' && it.box && !it.box.isEmpty()) roomBoxes.push(it.box);
+    for (const f of this.model.furn || []) {
+      if (f.gab && /стен|помещ|комнат|замер|санузел/i.test(f.name || '')) roomBoxes.push(new Box3(V(f.gab[0], f.gab[1], f.gab[2]), V(f.gab[3], f.gab[4], f.gab[5])));
+    }
+    if (!roomBoxes.length) return 0;
+
+    // Блоки изделия (свои детали, без помещения и покупной фурнитуры).
+    const blocks = new Map();
+    for (const it of this.items) {
+      const p = it.part; if (!p || p.buy || it.cat === 'room' || !it.box) continue;
+      const b = p.block || '—';
+      if (!blocks.has(b)) blocks.set(b, new Box3());
+      blocks.get(b).union(it.box);
+    }
+
+    const ov = (B, box, o) => Math.min(B.max[o], box.max[o]) - Math.max(B.min[o], box.min[o]);
+    const tol = 25, maxGap = 3000;
+    let count = 0;
+    const dirs = [
+      { a: 'x', s: -1 }, { a: 'x', s: 1 },
+      { a: 'y', s: -1 }, { a: 'y', s: 1 },
+      { a: 'z', s: -1 },
+    ];
+    for (const [, B] of blocks) {
+      if (B.isEmpty()) continue;
+      const sz = B.getSize(new THREE.Vector3());
+      if (Math.max(sz.x, sz.y, sz.z) < 120) continue;
+      const cen = B.getCenter(new THREE.Vector3());
+      for (const d of dirs) {
+        const a = d.a, oth = ['x', 'y', 'z'].filter(k => k !== a);
+        let best = null;
+        for (const box of roomBoxes) {
+          let okOv = true;
+          for (const o of oth) { const len = ov(B, box, o); if (len < sz[o] * 0.2 && len < 60) { okOv = false; break; } }
+          if (!okOv) continue;
+          for (const f of [box.min[a], box.max[a]]) {
+            if (d.s < 0) { if (f <= B.min[a] + tol) best = best == null ? f : Math.max(best, f); }
+            else { if (f >= B.max[a] - tol) best = best == null ? f : Math.min(best, f); }
+          }
+        }
+        if (best == null) continue;
+        const gap = d.s < 0 ? B.min[a] - best : best - B.max[a];
+        if (gap < 1 || gap > maxGap) continue;
+        const p1 = cen.clone(), p2 = cen.clone();
+        if (d.s < 0) { p1[a] = B.min[a]; p2[a] = best; } else { p1[a] = B.max[a]; p2[a] = best; }
+        if (a !== 'z') { p1.z = p2.z = B.max.z; }
+        if (a === 'y') { p1.x = p2.x = B.max.x; }
+        const along = p2.clone().sub(p1); if (along.length() < 1) continue; along.normalize();
+        const perp = a === 'y' ? V(1, 0, 0) : V(0, 1, 0);
+        this._dash([p1, p2], u);
+        this._slash(p1, along, perp, u); this._slash(p2, along, perp, u);
+        const mid = p1.clone().add(p2).multiplyScalar(0.5).add(perp.clone().multiplyScalar(u * 0.22));
+        this._label(rmm(gap), mid, this.dimLabelH);
+        count++;
+      }
+    }
+    this.render();
+    return count;
   }
 
   buildDims() {
