@@ -487,7 +487,24 @@ export class Viewer {
     for (const it of this.items.filter(i => i.led)) {
       const geo0 = it.mesh.geometry;
       if (!geo0.boundingBox) geo0.computeBoundingBox();
+      // Панель с пазом подсветки: светятся сами грани паза (дно и стенки) по всей длине.
+      const groove = !it.part.buy && it.part.k !== 'x' ? grooveGeometry(geo0) : null;
+      if (groove) {
+        const gm = new THREE.Mesh(groove, new THREE.MeshBasicMaterial({
+          color: LED_COLOR, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+        gm.visible = false; gm.renderOrder = 6;
+        it.mesh.add(gm); it.glowBar = gm; this.glowStrips.push(gm);
+        continue;
+      }
       const bb = geo0.boundingBox, s = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+      // Сам светильник (профиль, лента — покупное): светится целиком.
+      if (it.part.buy || it.part.k === 'x') {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(s.x * 1.02, 1.5), Math.max(s.y * 1.02, 1.5), Math.max(s.z * 1.02, 1.5)),
+          new THREE.MeshBasicMaterial({ color: LED_COLOR }));
+        bar.position.copy(c); bar.visible = false; bar.renderOrder = 6;
+        it.mesh.add(bar); it.glowBar = bar; this.glowStrips.push(bar);
+        continue;
+      }
       const axis = s.x >= s.y && s.x >= s.z ? 'x' : (s.y >= s.z ? 'y' : 'z');
       const thin = Math.max(Math.min(s.x, s.y, s.z) * 0.6, 3);
       const dx = axis === 'x' ? s.x * 0.98 : thin, dy = axis === 'y' ? s.y * 0.98 : thin, dz = axis === 'z' ? s.z * 0.98 : thin;
@@ -508,11 +525,13 @@ export class Viewer {
     if (on && !this.glowLights.children.length && leds.length) {
       for (const it of leds) {
         const size = it.box.getSize(new THREE.Vector3()), d = Math.max(size.x, size.y, size.z, 50);
-        const pl = new THREE.PointLight(LED_COLOR, 0, d * 3, 1.4);
-        pl.position.copy(it.center); this.glowLights.add(pl);
+        // мягкий свет на соседние детали — от самого паза, слабый, чтобы не «горела» вся панель
+        const pl = new THREE.PointLight(LED_COLOR, 0, d * 1.2, 1.4);
+        if (it.glowBar) { it.glowBar.updateWorldMatrix(true, false); new THREE.Box3().setFromObject(it.glowBar).getCenter(pl.position); } else pl.position.copy(it.center);
+        this.glowLights.add(pl);
       }
     }
-    if (this.glowLights) for (const pl of this.glowLights.children) pl.intensity = on ? Math.max(200, pl.distance * 1.2) : 0;
+    if (this.glowLights) for (const pl of this.glowLights.children) pl.intensity = on ? Math.max(60, pl.distance * 0.3) : 0;
     this.applyVisibility();        // покажет/спрячет полоски-пазы и обновит рендер
     return leds.length;
   }
@@ -1278,7 +1297,7 @@ export class Viewer {
       if (xr) {
         // Рентген как раньше: детали полупрозрачные (видно насквозь), но КОНТУР красим по материалам
         // (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный). Паз подсветки светится.
-        op = it.dim ? 0.05 : (ledGlow ? 0.6 : 0.16); lineOp = it.dim ? 0.12 : 0.9;
+        op = it.dim ? 0.05 : 0.16; lineOp = it.dim ? 0.12 : 0.9;
       }
       mt.opacity = op; mt.depthWrite = mt.opacity === 1;
       const wantMap = xr ? null : it.map;
@@ -1290,7 +1309,14 @@ export class Viewer {
       it.lines.material.color.set(xr ? (MATCOLORS[it.cat] ?? MATCOLORS.other) : matLine);
       it.lines.material.depthTest = !this.xray;
       // Деталь целиком НЕ светится — светится только паз (отдельная полоска it.glowBar).
-      if (it.glowBar) it.glowBar.visible = it.obj.visible && ledGlow;
+      if (it.glowBar) {
+        it.glowBar.visible = it.obj.visible && ledGlow;
+        // в рентгене паз виден сквозь полупрозрачный корпус (рисуется поверх, а не под синими панелями)
+        const gmat = it.glowBar.material;
+        // transparent: в рентгене паз попадает в список прозрачных и рисуется ПОСЛЕ синих панелей (renderOrder 999)
+        if (gmat.depthTest === !!this.xray) { gmat.depthTest = !this.xray; gmat.transparent = !!this.xray; gmat.needsUpdate = true; }
+        it.glowBar.renderOrder = this.xray ? 999 : 6;
+      }
       mt.emissive.set(sel ? 0xff7a00 : 0x000000); mt.emissiveIntensity = sel ? 0.4 : 0;
     }
     this.furnBoxes.visible = this.showFurn && !this.block;
@@ -1376,6 +1402,56 @@ function rrect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
+// Грани паза в сетке детали: треугольники, которые НЕ лежат на наружных плоскостях габарита
+// (дно и стенки выборки), сгруппированные по связности; берём вытянутые группы (паз во всю длину),
+// круглые выборки (чашки петель) отбрасываем. Нет таких граней — null.
+function grooveGeometry(geo0) {
+  const geo = geo0.index ? geo0.toNonIndexed() : geo0;
+  const pos = geo.attributes.position, n = pos.count, bb = geo0.boundingBox, eps = 0.3;
+  const lo = [bb.min.x, bb.min.y, bb.min.z], hi = [bb.max.x, bb.max.y, bb.max.z];
+  const v = i => [pos.getX(i), pos.getY(i), pos.getZ(i)];
+  const tris = [];
+  for (let i = 0; i + 2 < n; i += 3) {
+    const a = v(i), b = v(i + 1), c = v(i + 2);
+    let outer = false;
+    for (let k = 0; k < 3 && !outer; k++) {
+      if (Math.abs(a[k] - lo[k]) < eps && Math.abs(b[k] - lo[k]) < eps && Math.abs(c[k] - lo[k]) < eps) outer = true;
+      if (Math.abs(a[k] - hi[k]) < eps && Math.abs(b[k] - hi[k]) < eps && Math.abs(c[k] - hi[k]) < eps) outer = true;
+    }
+    if (!outer) tris.push([a, b, c]);
+  }
+  if (!tris.length) return null;
+  // связность по общим вершинам
+  const key = p => p.map(x => Math.round(x * 10)).join(',');
+  const par = tris.map((_, i) => i), find = i => (par[i] === i ? i : (par[i] = find(par[i])));
+  const seen = new Map();
+  tris.forEach((t, i) => t.forEach(p => { const k = key(p); if (seen.has(k)) par[find(i)] = find(seen.get(k)); else seen.set(k, i); }));
+  const comps = new Map();
+  tris.forEach((t, i) => { const r = find(i); if (!comps.has(r)) comps.set(r, []); comps.get(r).push(t); });
+  const partLen = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+  const out = [];
+  for (const list of comps.values()) {
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const t of list) for (const p of t) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], p[k]); mx[k] = Math.max(mx[k], p[k]); }
+    const ext = [0, 1, 2].map(k => mx[k] - mn[k]).sort((x, y) => y - x);
+    if (!(ext[0] >= partLen * 0.3 && ext[0] >= ext[1] * 4)) continue;
+    for (const t of list) for (const p of t) out.push(...p);
+    // «Рассеиватель»: светящийся прямоугольник вровень с пластью на открытой стороне паза
+    for (let k = 0; k < 3; k++) {
+      const atLo = Math.abs(mn[k] - lo[k]) < eps, atHi = Math.abs(mx[k] - hi[k]) < eps;
+      if (atLo === atHi || mx[k] - mn[k] < eps) continue;
+      const w = atLo ? lo[k] - 0.4 : hi[k] + 0.4, a = (k + 1) % 3, b = (k + 2) % 3;
+      const P = (ua, ub) => { const p = [0, 0, 0]; p[k] = w; p[a] = ua; p[b] = ub; return p; };
+      const q = [P(mn[a], mn[b]), P(mx[a], mn[b]), P(mx[a], mx[b]), P(mn[a], mx[b])];
+      out.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+    }
+  }
+  if (!out.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  return g;
+}
+
 function disposeTree(obj) {
   obj.traverse(o => {
     if (o.geometry) o.geometry.dispose();
