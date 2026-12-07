@@ -1002,7 +1002,7 @@ async function openModel(id, opts = {}) {
     const panel = $('#dimPanel'), bPanel = $('#bDimPanel');
     const PAL = [null, 0xd81e2c, 0x1e5fd6, 0x1f9d55, 0xe8590c, 0x8b5cf6, 0xdb2777, 0x0891b2, 0x111827];
     const saved = store.get('bqr-dimopts', {});
-    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, scale: +saved.scale || 1, color: saved.color ?? null };
+    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, scale: +saved.scale || 1, color: saved.color ?? null, innerColor: saved.innerColor ?? null, fitColor: saved.fitColor ?? null, rulerColor: saved.rulerColor ?? null };
     if (viewer.setDimOpts) viewer.setDimOpts(opts);
     const save = () => store.set('bqr-dimopts', viewer.dimOpts || opts);
     const sync = () => {
@@ -1036,13 +1036,24 @@ async function openModel(id, opts = {}) {
     sc.oninput = () => { $('#dScaleV').textContent = sc.value + '%'; };
     sc.onchange = () => { opts.scale = sc.value / 100; viewer.setDimOpts({ scale: opts.scale }); save(); };
     const hex = c => '#' + c.toString(16).padStart(6, '0');
-    $('#dPal').innerHTML = PAL.map(c => `<button data-c="${c ?? ''}" class="${c === null ? 'auto' : ''}${(c ?? null) === opts.color ? ' on' : ''}" title="${c === null ? 'Как обычно: красные, синие, зелёные' : hex(c)}" ${c === null ? '' : `style="background:${hex(c)}"`}></button>`).join('');
+    // Цвет выбирается для каждого вида размеров отдельно: габариты, между полками, посадка, линейка.
+    const DEF = { color: 0xd81e2c, innerColor: 0x1e5fd6, fitColor: 0x1f9d55, rulerColor: 0xe8590c };
+    let kind = 'color';
+    const drawPal = () => {
+      const cur = opts[kind] ?? null;
+      $('#dPal').innerHTML = PAL.map(c => `<button data-c="${c ?? ''}" class="${c === null ? 'auto' : ''}${(c ?? null) === cur ? ' on' : ''}" title="${c === null ? 'Как обычно (по умолчанию)' : hex(c)}" style="background:${c === null ? `radial-gradient(circle, #fff 0 34%, ${hex(DEF[kind])} 37%)` : hex(c)}"></button>`).join('');
+      $('#dKind').querySelectorAll('button').forEach(x => {
+        x.classList.toggle('on', x.dataset.k === kind);
+        x.style.setProperty('--kc', hex(opts[x.dataset.k] ?? DEF[x.dataset.k]));
+      });
+    };
+    $('#dKind').onclick = e => { const b = e.target.closest('button[data-k]'); if (!b) return; kind = b.dataset.k; drawPal(); };
     $('#dPal').onclick = e => {
       const b = e.target.closest('button[data-c]'); if (!b) return;
-      opts.color = b.dataset.c === '' ? null : +b.dataset.c;
-      $('#dPal').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-      viewer.setDimOpts({ color: opts.color }); save();
+      opts[kind] = b.dataset.c === '' ? null : +b.dataset.c;
+      viewer.setDimOpts({ [kind]: opts[kind] }); save(); drawPal();
     };
+    drawPal();
     $('#bRuler').onclick = () => setRuler(!viewer.measuring);
     $('#bRulerClr').onclick = () => { if (viewer.clearMeasures) viewer.clearMeasures(); sync(); };
     viewer.onMeasure = () => sync();
@@ -1303,15 +1314,42 @@ async function refreshBell() {
   b.hidden = !me || CLIENT;
   if (b.hidden) return;
   try { notifs = await api.listNotifications(); } catch { notifs = []; }
-  const n = notifs.filter(x => !x.read).length, c = $('#bellCnt');
+  refreshBellCount();
+}
+function refreshBellCount() {
+  const n = notifs.filter(x => !x.read).length, c = $('#bellCnt'); if (!c) return;
   c.hidden = !n; c.textContent = n > 9 ? '9+' : String(n);
 }
 function bellDialog() {
   const icon = k => k === 'note' ? '💬' : k === 'support' ? '🛟' : '✉️';
-  dialog(`<h2>Уведомления</h2>${notifs.length ? `<div class="notifs">${notifs.map(x => `<button type="button" class="nf${x.read ? '' : ' new'}" data-id="${x.id}">
-      <span class="ni">${icon(x.kind)}</span><span class="nt"><b>${esc(x.title)}</b>${x.body ? `<small>${esc(x.body)}</small>` : ''}<i>${fmtWhen(x.created_at)}</i></span></button>`).join('')}</div>`
-    : '<p class="muted">Пока ничего нет. Здесь появятся заметки к вашим моделям и ответы поддержки.</p>'}`, box => {
-    box.onclick = e => {
+  const adm = me && me.role === 'admin';
+  const del = x => adm ? `<button type="button" class="nfdel" data-del="${x.id}" title="${x.kind === 'note' && x.ref ? 'Удалить комментарий (и из модели)' : 'Удалить уведомление'}">🗑</button>` : '';
+  const list = () => notifs.length ? `<div class="notifs">${notifs.map(x => `<div role="button" tabindex="0" class="nf${x.read ? '' : ' new'}" data-id="${x.id}">
+      <span class="ni">${icon(x.kind)}</span><span class="nt"><b>${esc(x.title)}</b>${x.body ? `<small>${esc(x.body)}</small>` : ''}<i>${fmtWhen(x.created_at)}</i></span>${del(x)}</div>`).join('')}</div>
+      ${adm && notifs.length > 1 ? '<p style="text-align:right;margin:8px 0 0"><button type="button" class="btn ghost" id="nfClear">Удалить все уведомления</button></p>' : ''}`
+    : '<p class="muted">Пока ничего нет. Здесь появятся заметки к вашим моделям и ответы поддержки.</p>';
+  dialog(`<h2>Уведомления</h2><div id="nfList">${list()}</div>`, box => {
+    const redraw = () => { box.querySelector('#nfList').innerHTML = list(); refreshBellCount(); };
+    box.onclick = async e => {
+      const d = e.target.closest('[data-del]');
+      if (d) {
+        e.stopPropagation();
+        const x = notifs.find(n => String(n.id) === d.dataset.del); if (!x) return;
+        const isNote = x.kind === 'note' && x.ref;
+        if (!confirm(isNote ? 'Удалить этот комментарий? Он исчезнет и из заметок модели.' : 'Удалить уведомление?')) return;
+        try {
+          if (isNote) await api.deleteNote(x.ref).catch(() => {});
+          await api.deleteNotifications([x.id]);
+          notifs = notifs.filter(n => n !== x); redraw();
+        } catch (err) { alert('Не удалось удалить: ' + err.message); }
+        return;
+      }
+      if (e.target.closest('#nfClear')) {
+        if (!confirm(`Удалить все уведомления (${notifs.length})? Сами комментарии в моделях останутся.`)) return;
+        try { await api.deleteNotifications(notifs.map(n => n.id)); notifs = []; redraw(); }
+        catch (err) { alert('Не удалось удалить: ' + err.message); }
+        return;
+      }
       const it = e.target.closest('.nf'); if (!it) return;
       const x = notifs.find(n => String(n.id) === it.dataset.id); if (!x) return;
       if (x.kind === 'note' && x.model) location.href = './?id=' + x.model + '&notes=1';

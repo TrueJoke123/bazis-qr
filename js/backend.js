@@ -234,6 +234,11 @@ export async function listNotifications() {
   if (error) throw new Error(error.message);
   return data || [];
 }
+export async function deleteNotifications(ids) {
+  if (!ids || !ids.length) return;
+  const { error } = await sb.from('notifications').delete().in('id', ids);
+  if (error) throw new Error(error.message);
+}
 export async function markNotificationsRead(ids) {
   if (!ids || !ids.length) return;
   const { error } = await sb.from('notifications').update({ read: true }).in('id', ids);

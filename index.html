@@ -10,20 +10,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="css/app.css?v=202612071037">
+<link rel="stylesheet" href="css/app.css?v=202612071049">
 <script>try { var t = localStorage.getItem('bqr-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612071037",
-  "./js/assembly.js": "./js/assembly.js?v=202612071037",
-  "./js/backend.js": "./js/backend.js?v=202612071037",
-  "./js/drawing.js": "./js/drawing.js?v=202612071037",
-  "./js/i18n.js": "./js/i18n.js?v=202612071037",
-  "./js/labels.js": "./js/labels.js?v=202612071037",
-  "./js/model.js": "./js/model.js?v=202612071037",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612071037",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612071037",
-  "./js/viewer.js": "./js/viewer.js?v=202612071037",
+  "./js/app.js": "./js/app.js?v=202612071049",
+  "./js/assembly.js": "./js/assembly.js?v=202612071049",
+  "./js/backend.js": "./js/backend.js?v=202612071049",
+  "./js/drawing.js": "./js/drawing.js?v=202612071049",
+  "./js/i18n.js": "./js/i18n.js?v=202612071049",
+  "./js/labels.js": "./js/labels.js?v=202612071049",
+  "./js/model.js": "./js/model.js?v=202612071049",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612071049",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612071049",
+  "./js/viewer.js": "./js/viewer.js?v=202612071049",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
@@ -108,6 +108,7 @@
         <div class="dsec"><span>Размер цифр</span><b id="dScaleV">100%</b></div>
         <input id="dScale" type="range" min="50" max="250" step="10" value="100" title="Размер цифр и линий">
         <div class="dsec"><span>Цвет размеров</span></div>
+        <div class="ckind" id="dKind"><button data-k="color" class="on" title="Авторазмеры: общие габариты и по шкафам">Габариты</button><button data-k="innerColor" title="Размеры между полками и штангами (при «Скрыть фасады»)">Между полками</button><button data-k="fitColor" title="Размеры посадки на замер">Посадка</button><button data-k="rulerColor" title="Замеры линейкой">Линейка</button></div>
         <div class="pal" id="dPal"></div>
         <div class="dsec"><span>Линейка</span></div>
         <div class="rul">
@@ -149,6 +150,6 @@
 </div>
 
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612071037"></script>
+<script type="module" src="js/app.js?v=202612071049"></script>
 </body>
 </html>

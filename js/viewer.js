@@ -41,7 +41,7 @@ export class Viewer {
     this.hideFacades = false; this.innerGroup = null; this._facades = null;
     this.fit2 = false; this.fitGroup = null;
     // Настройки размеров (панель «Размеры»): общие / по шкафам, масштаб цифр, свой цвет.
-    this.dimOpts = { overall: true, blocks: true, scale: 1, color: null };
+    this.dimOpts = { overall: true, blocks: true, scale: 1, color: null, innerColor: null, fitColor: null, rulerColor: null };
     this.measuring = false; this.measureGroup = null; this._mA = null;
     this.autoRoom = true; this._occluded = new Set(); this._furnBox = null;
     this.updateTheme();
@@ -644,7 +644,7 @@ export class Viewer {
     const drawers = new Set();
     for (const mv of this.movers || []) if (mv.type === 'drawer') for (const it of mv.items) drawers.add(it.part);
     const facades = this.facadeSet();
-    const trimRe = /планк|царг|цокол|плинтус|карниз|фальш|крагис|зеркал/i;
+    const trimRe = /планк|царг|цокол|плинтус|карниз|фальш|крагис|зеркал|крыш|кровл|потол|^дно|столешн|подиум/i;
     const holes = this.model.holes || [];
     // Крепление полки = отверстие, которое ВХОДИТ в тело полки (середина или конец сверления внутри неё).
     // Отверстия под полкодержатели сверлятся в боковины рядом с полкой — это не крепление,
@@ -736,9 +736,20 @@ export class Viewer {
     let fNear = Infinity, ref = null;
     for (const b of boxes) { const n = depth(b, -1); if (n < fNear) { fNear = n; ref = b; } }
     if (!ref) return occ;
+    // Плоскостная проверка: стена/пол/потолок прячется, если камера СНАРУЖИ неё — по ту сторону
+    // её внутренней грани (смотрим сзади → прячем заднюю стену, снизу → пол, сверху → потолок).
+    const fb = this.furnitureBox(), fc = fb ? fb.getCenter(new THREE.Vector3()) : tgt;
+    const camA = [cam.x, cam.y, cam.z], fcA = [fc.x, fc.y, fc.z];
     for (const it of this.items) {
-      const p = it.part; if (!p || it.cat !== 'room' || !it.box) continue;
-      if (depth(it.box, 1) < fNear + 20) occ.add(p);           // вся поверхность ближе ближней грани блока
+      const p = it.part; if (!p || it.cat !== 'room' || !it.box || it.box.isEmpty()) continue;
+      if (depth(it.box, 1) < fNear + 20) { occ.add(p); continue; }   // вся поверхность ближе ближней грани блока
+      const mn = it.box.min.toArray(), mx = it.box.max.toArray();
+      const sz = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+      const ord = [0, 1, 2].sort((a, b) => sz[a] - sz[b]), ax = ord[0];
+      if (sz[ax] > sz[ord[1]] * 0.5) continue;                  // не плита — только проверка по глубине
+      const c = (mn[ax] + mx[ax]) / 2, s = c >= fcA[ax] ? 1 : -1;
+      const inner = s > 0 ? mn[ax] : mx[ax];
+      if ((camA[ax] - inner) * s > 1) occ.add(p);
     }
     return occ;
   }
@@ -767,7 +778,7 @@ export class Viewer {
     const span = Math.max(size.x, size.y, size.z, 100);
     const u = Math.max(span * 0.06, 60);
     const zc = bb.max.z;
-    this.dimColor = this.dark ? 0x7db4ff : 0x1e5fd6;     // синий — внутренние размеры
+    this.dimColor = this.dimOpts.innerColor ?? (this.dark ? 0x7db4ff : 0x1e5fd6);     // синий — внутренние размеры (или свой цвет)
     this.dimLabelH = Math.max(span * 0.04, 48);
     const V = (x, y, z) => new THREE.Vector3(x, y, z), Y = V(0, 1, 0);
     const own = it => it.part && !it.part.buy;
@@ -876,7 +887,7 @@ export class Viewer {
     const g = this.fitGroup = new THREE.Group(); this.scene.add(g); this._g = g;
     const span0 = Math.max(this.bbox.getSize(new THREE.Vector3()).length(), 100);
     const u = Math.max(span0 * 0.03, 50);
-    this.dimColor = this.dark ? 0x7fe0a6 : 0x1f9d55;      // зелёный — посадка/замер
+    this.dimColor = this.dimOpts.fitColor ?? (this.dark ? 0x7fe0a6 : 0x1f9d55);      // зелёный — посадка/замер (или свой цвет)
     this.dimLabelH = Math.max(span0 * 0.018, 44);
     const V = (x, y, z) => new THREE.Vector3(x, y, z), Box3 = THREE.Box3;
 
@@ -1490,7 +1501,7 @@ export class Viewer {
   clearMeasures() { this.measures = []; this._mA = null; this._clearTemp(); this._rebuildMeasures(); }
   cancelMeasure() { this._mA = null; this._clearTemp(); this.render(); }
   measureCount() { return (this.measures || []).length; }
-  _measureColor() { return this.dimOpts.color ?? (this.dark ? 0xffb066 : 0xe8590c); }
+  _measureColor() { return this.dimOpts.rulerColor ?? (this.dark ? 0xffb066 : 0xe8590c); }
   _measureH() { const s = this.bbox.getSize(new THREE.Vector3()); return Math.min(Math.max(Math.max(s.x, s.y, s.z) * 0.022, 30), 110); }
   _measureHit(e) {
     const cv = this.renderer.domElement, r = cv.getBoundingClientRect();

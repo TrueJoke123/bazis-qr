@@ -484,6 +484,9 @@ h2 small { font-weight: 500; }
 .nf:hover { border-color: #6d8bff; }
 .nf.new { border-color: #6d8bff; background: rgba(109, 139, 255, .08); }
 .nf .ni { font-size: 18px; line-height: 1.2; }
+.nf .nt { flex: 1; }
+.nfdel { flex: none; align-self: center; width: 32px; height: 32px; border-radius: 10px; border: 1px solid transparent; background: none; cursor: pointer; font-size: 15px; opacity: .55; }
+.nfdel:hover { opacity: 1; border-color: #e5484d; background: rgba(229, 72, 77, .1); }
 .nf .nt { display: grid; gap: 2px; min-width: 0; }
 .nf .nt small { color: var(--muted); overflow-wrap: anywhere; }
 .nf .nt i { color: var(--muted); font-size: 11px; font-style: normal; }
@@ -520,6 +523,10 @@ h2 small { font-weight: 500; }
 .dsec { display: flex; justify-content: space-between; align-items: center; margin: 8px 2px 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
 .dsec b { color: var(--accent); font-size: 13px; }
 #dScale { width: 100%; accent-color: var(--accent); }
+.ckind { display: flex; flex-wrap: wrap; gap: 4px; }
+.ckind button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 20px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer; }
+.ckind button::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--kc, #888); }
+.ckind button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .pal { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px; }
 .pal button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.18); transition: transform .2s var(--ease); }
 .pal button:hover { transform: scale(1.1); }
