@@ -515,6 +515,7 @@ export class Viewer {
     const css = getComputedStyle(document.documentElement);
     this.scene.background.set(css.getPropertyValue('--bg3d').trim() || '#eef1f4');
     this.dark = this.scene.background.getHSL({}).l < 0.5;
+    if (this.realistic) this.scene.background.set(this.dark ? 0x2a2e35 : 0xcfd3d9);
     if (this.dims) this.rebuildDims();
     if (this.hideFacades && this.items) { if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; } this.buildInnerDims(); }
     if (this.fit2 && this.items) { if (this.fitGroup) { this.scene.remove(this.fitGroup); disposeTree(this.fitGroup); this.fitGroup = null; } this.buildFitDims(); }
@@ -1385,20 +1386,24 @@ export class Viewer {
       comp.addPass(new RenderPass(this.scene, this.camera));
       const ao = new GTAOPass(this.scene, this.camera, sz.x * pr, sz.y * pr);
       const span = Math.max(this.bbox.getSize(new THREE.Vector3()).length(), 500);
-      ao.updateGtaoMaterial({ radius: Math.min(Math.max(span * 0.012, 40), 140), distanceExponent: 1.6, thickness: 25, scale: 1.1, samples: 16 });
+      ao.updateGtaoMaterial({ radius: Math.min(Math.max(span * 0.012, 40), 140), distanceExponent: 1.6, thickness: 25, scale: 1.6, samples: 16 });
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
-      ao.blendIntensity = 0.9;
+      ao.blendIntensity = 1;
       comp.addPass(ao);
       comp.addPass(new OutputPass());
       this._rx = { comp, ao };
     }
     this.realistic = on;
     r.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-    r.toneMappingExposure = on ? 1.05 : 1;
-    this.scene.environmentIntensity = on ? 0.95 : 0.5;
-    this.hemi.intensity = on ? 0.55 : 2.0;
-    this.sun.intensity = on ? 2.6 : 1.6;
-    this.fill.intensity = on ? 0.35 : 0.5;
+    r.toneMappingExposure = on ? 0.8 : 1;
+    this.scene.environmentIntensity = on ? 0.6 : 0.5;
+    this.hemi.intensity = on ? 0.3 : 2.0;
+    this.sun.intensity = on ? 2.4 : 1.6;
+    this.fill.intensity = on ? 0.25 : 0.5;
+    { const css = getComputedStyle(document.documentElement);
+      this.scene.background.set(css.getPropertyValue('--bg3d').trim() || '#eef1f4');
+      if (on) this.scene.background.set(this.dark ? 0x2a2e35 : 0xcfd3d9); }
+    this.sun.shadow.normalBias = on ? 4 : 0; this.sun.shadow.bias = on ? -0.0004 : -0.0008;
     if (!this._sunSave) this._sunSave = { castShadow: this.sun.castShadow, ground: this.ground ? this.ground.visible : false };
     if (on) {
       this.sun.castShadow = true; this.sun.shadow.radius = 5; this.sun.shadow.blurSamples = 16;
