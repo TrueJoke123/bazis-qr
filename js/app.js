@@ -587,8 +587,11 @@ function initTheme() {
     $('#stTheme').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); };
     $('#stUi').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) { LS.set('bqr-ui', b.dataset.v); applyStyle(); } };
     $('#stNeon').onclick = () => { const t = effectiveTheme(); LS.set('bqr-neon-' + t, neonOn(t) ? '0' : '1'); applyStyle(); };
-    $('#stPal').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) { setNeon(b.dataset.c, true); syncStylePop(); } };
-    $('#stPal input').oninput = e => { setNeon(e.target.value, true); syncStylePop(); };
+    // Свой выбор цвета — главный: запоминаем на устройстве и (если вошли) в аккаунте, чтобы на всех страницах был один стиль.
+    let saveT = 0;
+    const pickNeon = c => { setNeon(c, true); syncStylePop(); clearTimeout(saveT); if (me) saveT = setTimeout(() => api.setMyNeon(c).then(() => { me.brand_neon = c; }).catch(() => {}), 600); };
+    $('#stPal').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pickNeon(b.dataset.c); };
+    $('#stPal input').oninput = e => pickNeon(e.target.value);
   }
   applyStyle();
   initTips();
@@ -1434,6 +1437,8 @@ async function openShared(code, full) {
   }
   await openModel(code, { data: sh.data, share: code });
   applyBrand(sh);
+  // Клиент по ссылке видит цвет неона мастера, если сам свой не выбирал.
+  if (sh.neon && !LS.get('bqr-neon')) setNeon(sh.neon, false);
 }
 
 // ============================================================ заметки, уведомления, поддержка, бренд
@@ -1646,7 +1651,6 @@ function setNeon(c, persist) {
   if (viewer) viewer.updateTheme();
 }
 function applyBrand(b) {
-  if (b && b.neon) setNeon(b.neon, false);
   const el = document.querySelector('.brand'); if (!el || !b || (!b.brand && !b.logo)) return;
   const name = b.brand || '';
   const logo = b.logo ? `<img class="logo" src="${esc(b.logo)}" alt="">` : (el.querySelector('.logo') || {}).outerHTML || '';
@@ -1753,7 +1757,8 @@ initI18n();
 (async function init() {
   await refreshMe();
   refreshBell(); setInterval(() => { if (!document.hidden) refreshBell(); }, 60000);
-  if (me && me.brand_neon) setNeon(me.brand_neon, true);
+  // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
+  if (me && me.brand_neon && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
   if (me && !params.get('s') && !params.get('id')) applyBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   if (params.get('reset')) return resetPasswordPage();
