@@ -913,6 +913,12 @@ export class Viewer {
       arr.forEach((it, i) => { const k = find(i); if (!m.has(k)) m.set(k, new Box3()); m.get(k).union(it.box); });
       for (const B of m.values()) { const sz = B.getSize(new THREE.Vector3()); if (!B.isEmpty() && Math.max(sz.x, sz.y, sz.z) >= 120) blocks.push(B); }
     }
+    // Сборки внутри шкафа (ящики, корзины, «НСМ Blum…») — не отдельные блоки: их не меряем.
+    const vol = b => { const s = b.getSize(new THREE.Vector3()); return s.x * s.y * s.z; };
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const B = blocks[i];
+      if (blocks.some(C => C !== B && vol(C) > vol(B) && C.clone().expandByScalar(30).containsBox(B))) blocks.splice(i, 1);
+    }
     if (!blocks.length) return 0;
 
     const ov = (B, box, o) => Math.min(B.max[o], box.max[o]) - Math.max(B.min[o], box.min[o]);
@@ -945,6 +951,9 @@ export class Viewer {
         if (gap < 1 || gap > (bestO.room ? maxWall : maxBlock)) continue;
         if (!bestO.room) {                                       // зазор между блоками — один раз на пару
           const key = [bi, blocks.indexOf(bestO.b)].sort().join('-') + a;
+          if (done.has(key)) continue; done.add(key);
+        } else {                                                 // одинаковый отступ до той же стены — один раз
+          const key = 'r' + roomBoxes.indexOf(bestO.b) + a + d.s + Math.round(gap);
           if (done.has(key)) continue; done.add(key);
         }
         const p1 = cen.clone(), p2 = cen.clone();
