@@ -583,3 +583,17 @@ button.chip:hover { border-color: var(--accent); }
 .chip img { width: 56px; height: 42px; object-fit: cover; border-radius: 6px; background: var(--line); }
 .supdel { margin-left: auto; width: 32px; height: 32px; border-radius: 10px; border: 1px solid transparent; background: none; cursor: pointer; font-size: 15px; opacity: .6; }
 .supdel:hover { opacity: 1; border-color: #e5484d; background: rgba(229, 72, 77, .1); }
+
+/* Расстановка кнопок (js/layout.js) */
+.lay-moved { animation: none !important; }
+.lay-top .pop { bottom: auto; top: calc(100% + 12px); }
+body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #trBox, #canvas .matlegend, #canvas canvas.viewcube) {
+  outline: 2px dashed var(--accent, #6d8bff); outline-offset: 3px; cursor: grab; touch-action: none; user-select: none;
+}
+body.layedit .lay-drag { cursor: grabbing; outline-style: solid; box-shadow: 0 12px 30px rgba(0, 0, 0, .25); }
+body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #trBox) * { pointer-events: none; }
+.laybar { position: fixed; z-index: 60; left: 50%; top: 70px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 8px 10px 8px 16px; border-radius: 16px; white-space: nowrap; max-width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
+.laybar span { font-weight: 700; margin-right: 4px; }
+.laybar .btn[disabled] { opacity: .45; cursor: default; }
+.laytoast { position: fixed; z-index: 61; left: 50%; top: 70px; transform: translateX(-50%); padding: 10px 16px; border-radius: 12px; font-weight: 700; }
+#tabs.lay-moved { background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--shadow); backdrop-filter: saturate(1.6) blur(18px); -webkit-backdrop-filter: saturate(1.6) blur(18px); }

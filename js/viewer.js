@@ -882,7 +882,9 @@ export class Viewer {
     const facRe = /ф\.?\s*ящ|фасад/i;
     for (const mv of this.movers || []) {
       if (mv.type !== 'drawer') continue;
-      const its = mv.items.filter(it => it.box && !it.box.isEmpty() && !facades.has(it.part) && !facRe.test((it.part && it.part.name) || ''));
+      // без покупных (направляющие Blum ниже дна сбивали «пол» ящика) и без фасада
+      let its = mv.items.filter(it => it.box && !it.box.isEmpty() && !facades.has(it.part) && !facRe.test((it.part && it.part.name) || ''));
+      if (its.some(it => it.part && !it.part.buy)) its = its.filter(it => it.part && !it.part.buy);
       if (!its.length) continue;
       const box = new THREE.Box3(); for (const it of its) box.union(it.box);
       const c = box.getCenter(new THREE.Vector3());
@@ -901,8 +903,13 @@ export class Viewer {
         return [lo, hi];
       };
       const [u0, u1] = span(ua), [d0, d1] = span(da);
-      let fl = box.min.y;
-      for (const it of its) { const sz = it.box.getSize(new THREE.Vector3()); if (thin(sz, 'y') && it.box.max.y <= c.y) fl = Math.max(fl, it.box.max.y); }
+      // дно — самая большая по площади горизонтальная панель в нижней части ящика
+      let fl = box.min.y, flA = 0;
+      for (const it of its) {
+        const sz = it.box.getSize(new THREE.Vector3()), A = sz.x * sz.z;
+        if (!thin(sz, 'y') || it.box.min.y > box.min.y + bs.y * 0.6 || A < bs.x * bs.z * 0.3) continue;
+        if (A > flA * 1.05 || (A > flA * 0.95 && it.box.max.y < fl)) { fl = it.box.max.y; flA = A; }
+      }
       const top = box.max.y, iw = u1 - u0, id = d1 - d0, ih = top - fl;
       if (iw < 40 || id < 40 || ih < 20) continue;
       // размеры ящика — в своей группе, которая едет вместе с ящиком при открывании (см. render)
@@ -1251,12 +1258,15 @@ export class Viewer {
     const along = b.clone().sub(a).normalize();
     const col = this.dimColor, h0 = h;
     h = h * (this.dimOpts.scale || 1);     // засечки и отступ цифры — по масштабу; саму цифру масштабирует _flatLabel
-    const line = (pts, w) => {
-      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
-        new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: w }));
+    const line = (pts, w, dashed) => {
+      const mat = dashed
+        ? new THREE.LineDashedMaterial({ color: col, transparent: true, opacity: w, dashSize: Math.max(h * 0.28, 6), gapSize: Math.max(h * 0.16, 4) })
+        : new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: w });
+      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
+      if (dashed) l.computeLineDistances();
       l.renderOrder = 998; this._g.add(l);
     };
-    line([a, b], 0.95);
+    line([a, b], 0.95, true);                // размерная линия — пунктиром, засечки — сплошные
     const t = along.clone().add(side.clone().multiplyScalar(-1)).normalize().multiplyScalar(h * 0.32);
     for (const p of [a, b]) line([p.clone().sub(t), p.clone().add(t)], 1);
     // Цифра: ось текста — вдоль линии, «вверх» текста — n × along; разворачиваем, чтобы не читалась вверх ногами.

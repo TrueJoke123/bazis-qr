@@ -4,6 +4,7 @@ import { SIZES, labelHTML } from './labels.js';
 import { renderAssembly } from './assembly.js';
 import * as api from './backend.js';
 import { initI18n } from './i18n.js';
+import { applyLayout, startLayoutEdit } from './layout.js';
 
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -993,6 +994,7 @@ async function openModel(id, opts = {}) {
     viewer = new Viewer($('#canvas'), model, p => pick(p));
     window.profi3d = viewer; // для отладки в консоли
     matLegend(viewer);
+    requestAnimationFrame(applyLayout);   // свои места панелей (легенда и куб появляются вместе с 3D)
   } catch (e) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
     viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
@@ -1122,6 +1124,8 @@ async function openModel(id, opts = {}) {
   }
   const bRoom = $('#bRoom');
   if (bRoom) bRoom.onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setAutoRoom(e.currentTarget.classList.contains('on')); };
+  const bLayout = $('#bLayout');
+  if (bLayout) bLayout.onclick = () => { bLayout.closest('.grp')?.classList.remove('open'); startLayoutEdit(); };
   const bShot = $('#bShot');
   if (bShot) bShot.onclick = () => {
     if (!viewer || !viewer.shot4K) return;
