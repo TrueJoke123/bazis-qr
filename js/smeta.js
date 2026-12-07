@@ -17,12 +17,13 @@ const endpoint = () => ls.get('bqr-prices-url', '') || SUPABASE_URL + '/function
 // ---------------------------------------------------------------- нормализация названий
 const norm = s => (s || '').toLowerCase().replace(/ё/g, 'е').replace(/(\d)\s*[×xх*]\s*(?=\d)/g, '$1*')
   .replace(/[«»"'(),.;:!]/g, ' ').replace(/\s+/g, ' ').trim();
-const SHEET_RE = /(лдсп|лмдф|мдф|хдф|двп|дсп|фанер)/i;
-const sheetType = s => { const m = (s || '').match(SHEET_RE); if (!m) return ''; const t = m[1].toLowerCase(); return t === 'лмдф' ? 'мдф' : t === 'двп' ? 'хдф' : t; };
+const SHEET_RE = /(лдсп|лмдф|мдф|хдф|двп|дсп|фанер|ldsp|mdf|hdf|dsp)/i;
+const SHEET_LAT = { 'лмдф': 'мдф', 'двп': 'хдф', ldsp: 'лдсп', mdf: 'мдф', hdf: 'хдф', dsp: 'дсп' };      // «HDF 3 мм» = ХДФ
+const sheetType = s => { const m = (s || '').match(SHEET_RE); if (!m) return ''; const t = m[1].toLowerCase(); return SHEET_LAT[t] || t; };
 const DIMS_RE = /(\d{3,4})\s*[*×xх]\s*(\d{3,4})\s*[*×xх]\s*(\d{1,2}(?:[.,]\d)?)/i;
 // Декор: название без типа материала, размеров, толщины, «мм» (по словам —  в JS не работает с кириллицей).
 const NOISE = new Set(['лдсп', 'лмдф', 'мдф', 'хдф', 'дсп', 'двп', 'фанера', 'мм', 'кромка', 'пвх', 'abs', 'абс', 'pvc', 'шт', 'лист', 'плита', 'е1', 'e1', 'е0', 'мебельная',
-  'лам', 'односторонняя', 'одностор', 'двусторонняя', 'двустор']);
+  'лам', 'ldsp', 'mdf', 'hdf', 'dsp', 'односторонняя', 'одностор', 'двусторонняя', 'двустор']);
 // «белый» = «белая» = «белое»: у прилагательных отрезаем окончание
 const stem = w => w.length > 4 ? w.replace(/(ый|ий|ой|ая|яя|ое|ее|ые|ие)$/, '') : w;
 function decorOf(name) {
@@ -134,6 +135,53 @@ function similar(name, items, n = 8) {
   return items.map(it => ({ it, sc: decorOf(it.name).split(' ').filter(w => want.has(w)).length }))
     .filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc || a.it.price - b.it.price).slice(0, n).map(x => x.it);
 }
+// Категории фурнитуры: если точного товара на сайтах нет — берём самый похожий из той же категории
+// (на сайтах нет Blum Tandem / Tip-On / Minifix, ножки называются «Опора …» и т.п.).
+// qs — запросы категории, f — какие товары к ней относятся, pages — сколько страниц поиска собирать.
+const CATS = [
+  { re: /петл/, qs: ['петля'], f: /^петл/, pages: 99 },
+  { re: /штангодерж/, qs: ['штангодержатель'], f: /^штангодерж/ },
+  { re: /полкодерж/, qs: ['полкодержатель'], f: /^полкодерж/ },
+  { re: /штанг/, qs: ['штанга'], f: /^штанга/ },
+  { re: /ножк|опор/, qs: ['опора', 'ножка'], f: /^(опора|ножка)/ },
+  { re: /направляющ|tandem|тандем|movento|legrabox|метабокс|шариков/, qs: ['направляющая', 'направляющие'], f: /^направляющ/ },
+  { re: /tip-?on|толкател|push/, qs: ['толкатель'], f: /толкател/ },
+  { re: /эксцентрик|minifix|минификс|rafix/, qs: ['эксцентрик', 'стяжка'], f: /(эксцентрик|^стяжка)/ },
+  { re: /конфирмат/, qs: ['конфирмат', 'винт-конфирмат'], f: /^(винт-)?конфирмат/ },
+  { re: /шкант/, qs: ['шкант'], f: /^шкант/ },
+  { re: /евровинт/, qs: ['евровинт'], f: /^евровинт/ },
+  { re: /саморез/, qs: ['саморез'], f: /^саморез/ },
+  { re: /подпятник/, qs: ['подпятник'], f: /^подпятник/ },
+  { re: /ручк/, qs: ['ручка'], f: /^ручка/ },
+  { re: /профил/, qs: ['профиль'], f: /профил/ },
+];
+function catOf(row) {
+  const n = norm(row.name);
+  const c = CATS.find(c => c.re.test(n));
+  if (c) return { ...c, id: c.qs[0], pages: c.pages || 4 };
+  const w = n.split(' ').find(w => w.length >= 4 && /^[а-я]+$/.test(w));      // иначе — по первому слову названия
+  return w ? { id: w, qs: [w], f: new RegExp('^' + w.slice(0, 5)), pages: 3 } : null;
+}
+// Похожесть: общие слова (по первым 5 буквам) + близость чисел (размеры, длина, диаметр).
+const words = s => new Set(norm(s).replace(/[*\-/=]/g, ' ').split(' ').filter(w => w.length >= 3 && !/\d/.test(w)).map(w => w.slice(0, 5)));
+// «3м» = 3000 мм; «551H» (код модели) — не размер
+const nums = s => [...String(s || '').toLowerCase().matchAll(/(\d+(?:[.,]\d+)?)(\s*м(?![мa-zа-я]))?(?![a-z\d])/g)]
+  .map(m => parseFloat(m[1].replace(',', '.')) * (m[2] ? 1000 : 1)).filter(x => x >= 2);
+const head = s => (norm(s).match(/[a-zа-я]+/) || [''])[0].slice(0, 5);
+function likeness(row, it, cat) {
+  const a = words(row.name), b = words(it.name);
+  let sc = [...a].filter(w => b.has(w)).length;
+  const h = head(it.name);                                   // сам товар, а не «держатель толкателя»
+  if (h && (h === head(row.name) || (cat && h === head(cat.id)))) sc += 1;
+  const bn = nums(it.name);
+  for (const n of nums(row.name)) { const c = Math.max(0, ...bn.map(m => 1 - Math.abs(n - m) / Math.max(n, m))); if (c > 0.999) sc += 1.5; else if (c > 0.8) sc += c; }
+  return sc;
+}
+function bestSimilar(row, pool) {
+  const cands = pool.filter(it => !/уп\.?\s*\d+\s*шт/i.test(it.name))          // упаковки по 30 шт — не цена за штуку
+    .map(it => ({ it, sc: likeness(row, it, row.cat) })).sort((a, b) => b.sc - a.sc || a.it.price - b.it.price).map(x => x.it);
+  return cands.length ? { mode: 'similar', it: cands[0], per: cands[0].price, cands } : { mode: 'none', cands: [] };
+}
 function priceItem(row, items) {
   const art = norm(row.art), title = norm(row.name);
   const ok = items.filter(it => {
@@ -164,6 +212,11 @@ export function renderSmeta(root, model, { toast } = {}) {
     if (p.mode === 'exact') return `<a class="sm-src ok" href="${esc(p.it.url)}" target="_blank" rel="noopener" title="${esc(p.it.name)}">${SITE_NAME[p.it.site] || p.it.site}</a>`;
     if (p.mode === 'avg') return `<span class="sm-src avg" title="Точного названия на сайтах нет — средняя по ${p.n} позициям${p.near ? ', такой толщины на сайтах нет — взята ближайшая (' + fmt(p.near) + ' мм) с пересчётом на толщину' : ''}">средняя (${p.n})${p.near ? ' · ' + fmt(p.near) + ' мм' : ''}</span>`;
     const q = encodeURIComponent(r.art || r.name);
+    if (p.mode === 'similar') {
+      const groups = Object.keys(SITE_NAME).map(site => [site, p.cands.map((it, i) => [it, i]).filter(([it]) => it.site === site)]).filter(g => g[1].length);
+      return `<a class="sm-src avg" href="${esc(p.it.url)}" target="_blank" rel="noopener" title="Точного товара на сайтах нет — взят самый похожий: ${esc(p.it.name)}">похожий · ${SITE_NAME[p.it.site] || p.it.site}</a>
+        <select class="sm-pick" data-k="${esc(r.key)}" title="Выбрать другой товар этой категории"><option value="">другой… (${p.cands.length})</option>${groups.map(([site, l]) => `<optgroup label="${SITE_NAME[site]}">${l.map(([it, i]) => `<option value="${i}">${esc(it.name)} — ${Math.round(it.price).toLocaleString('ru-RU')} ₸</option>`).join('')}</optgroup>`).join('')}</select>`;
+    }
     if (p.cands && p.cands.length) {
       const opt = (it, i) => `<option value="${i}">${esc(it.name)} — ${Math.round(it.price).toLocaleString('ru-RU')} ₸</option>`;
       const groups = Object.keys(SITE_NAME).map(site => [site, p.cands.map((it, i) => [it, i]).filter(([it]) => it.site === site)]).filter(g => g[1].length);
@@ -186,7 +239,8 @@ export function renderSmeta(root, model, { toast } = {}) {
       return { qty: m, unit: 'м', per, sum: per ? m * per : 0, note: `${fmt(r.len)} м + 10%` };
     }
     const per = o != null ? +o : p && p.per;
-    return { qty: r.qty, unit: r.unit, per, sum: per ? r.qty * per : 0, note: r.art ? 'арт. ' + r.art : '' };
+    const pick = o0 && typeof o0 === 'object' ? o0.name : p && p.mode === 'similar' && o == null ? p.it.name : '';
+    return { qty: r.qty, unit: r.unit, per, sum: per ? r.qty * per : 0, note: [r.art ? 'арт. ' + r.art : '', pick ? '≈ ' + pick : ''].filter(Boolean).join(' · ') };
   };
 
   const draw = () => {
@@ -214,7 +268,7 @@ export function renderSmeta(root, model, { toast } = {}) {
     h += `<div class="sm-total"><div>Материалы и фурнитура: <b>${money(total)}</b></div>${work ? `<div>Работа: <b>${money(work)}</b></div>` : ''}
       <div class="sm-grand">Итого: <b>${money(total + work)}</b></div>
       ${missing ? `<div class="muted">Без цены: ${missing} поз. — впишите цену руками, она запомнится.</div>` : ''}
-      <div class="muted small">Цены — розничные с сайтов на момент запроса. «средняя» — точного названия на сайтах нет, взята средняя цена такого материала той же толщины.</div></div>`;
+      <div class="muted small">Цены — розничные с сайтов на момент запроса. «средняя» — точного названия на сайтах нет, взята средняя цена такого материала той же толщины. «похожий» — такого товара на сайтах нет, взят самый похожий из той же категории (≈ под названием), его можно сменить.</div></div>`;
     root.innerHTML = h;
     root.querySelector('#smUpd').onclick = () => fetchAll(true);
     root.querySelector('#smWaste').onchange = e => { opt.waste = Math.max(0, +e.target.value || 0); ls.set('bqr-smeta-opt:' + mid, opt); draw(); };
@@ -253,9 +307,9 @@ export function renderSmeta(root, model, { toast } = {}) {
         jobs.push({ r, qs: [...new Set(qs.map(x => x.trim()))] });
       } else if (r.kind === 'edge') jobs.push({ r, qs: ['кромка ' + decorOf(r.mat), 'кромка ПВХ'] });
       else {
-        // артикул, полное название и коротко (2 первых слова) — для списка «похожие»
-        const short = norm(r.name).split(' ').filter(w => w.length > 2 && !/\d/.test(w)).slice(0, 2).join(' ');
-        jobs.push({ r, qs: [...new Set([r.art && r.art.length >= 4 ? r.art : '', r.name, short].filter(Boolean))] });
+        // артикул, полное название и запросы категории (из них берём похожий, если точного нет)
+        r.cat = catOf(r);
+        jobs.push({ r, qs: [...new Set([r.art && r.art.length >= 4 ? r.art : '', r.name, ...(r.cat ? r.cat.qs : [])].filter(Boolean))] });
       }
     }
     const queries = [...new Set(jobs.flatMap(j => j.qs))];
@@ -276,23 +330,30 @@ export function renderSmeta(root, model, { toast } = {}) {
       for (const j of jobs) if (j.qs.every(x => got.has(x)) && !res.has(j.r.key)) {
         const lists = j.qs.map(x => got.get(x) || []), a = lists[0], flat = lists.flat();
         const uniq = [...new Map(flat.map(it => [it.url, it])).values()];          // один товар мог найтись в нескольких запросах
-        res.set(j.r.key, j.r.kind === 'sheet' ? priceSheet(j.r, a, uniq) : j.r.kind === 'edge' ? priceEdge(j.r, a, uniq) : priceItem(j.r, uniq));
+        let pr = j.r.kind === 'sheet' ? priceSheet(j.r, a, uniq) : j.r.kind === 'edge' ? priceEdge(j.r, a, uniq) : priceItem(j.r, uniq);
+        if (j.r.kind === 'item' && pr.mode === 'none' && j.r.cat) pr = bestSimilar(j.r, uniq.filter(it => j.r.cat.f.test(norm(it.name))));
+        res.set(j.r.key, pr);
         draw(); prog(`ищу цены ${i} из ${queries.length}…`);
       }
     }
-    // Петли, которых нет по точному названию: показываем ВСЕ петли с обоих сайтов (все страницы поиска).
-    const hinges = rows.filter(r => r.kind === 'item' && /петл/i.test(r.name) && (res.get(r.key) || {}).mode === 'none');
-    if (hinges.length) {
-      for (const r of hinges) res.set(r.key, { ...res.get(r.key), cands: [], loadingAll: true });
-      draw();
+    // Точного товара нет — собираем категорию со всех (до cat.pages) страниц поиска и выбираем похожий заново.
+    const loose = rows.filter(r => r.kind === 'item' && r.cat && (res.get(r.key) || {}).mode !== 'exact');
+    const cats = [...new Map(loose.map(r => [r.cat.id, r.cat])).values()];
+    for (const c of cats) {
       const list = [];
-      try {
-        const first = await ask('петля'); list.push(...first.items);
-        const pages = Math.max(1, ...Object.values(first.last || {}));
-        for (let pg = 2; pg <= pages && alive(); pg++) { prog(`собираю все петли: страница ${pg} из ${pages}…`); list.push(...(await ask('петля', pg)).items); }
-      } catch (x) { err = x.message || String(x); }
-      const all = [...new Map(list.filter(it => /^\s*петл/i.test(it.name)).map(it => [it.url, it])).values()].sort((a, b) => a.site.localeCompare(b.site) || a.price - b.price);
-      for (const r of hinges) res.set(r.key, { mode: 'none', cands: all, all: 'петли' });
+      for (const q of c.qs) {
+        if (!alive()) return;
+        try {
+          const first = await ask(q); list.push(...first.items);
+          const pages = Math.min(c.pages, Math.max(1, ...Object.values(first.last || {})));
+          for (let pg = 2; pg <= pages && alive(); pg++) { prog(`собираю «${c.id}»: страница ${pg} из ${pages}…`); list.push(...(await ask(q, pg)).items); }
+        } catch (x) { err = x.message || String(x); }
+      }
+      for (const r of loose.filter(r => r.cat.id === c.id)) {
+        const own = [r.art && r.art.length >= 4 ? r.art : '', r.name].filter(Boolean).flatMap(q => got.get(q) || []);
+        const pool = [...new Map([...list, ...own].filter(it => c.f.test(norm(it.name))).map(it => [it.url, it])).values()];
+        res.set(r.key, bestSimilar(r, pool)); draw();
+      }
     }
     busy = false; draw();
     prog(err ? 'часть цен не получена: ' + err : 'цены обновлены ' + new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
