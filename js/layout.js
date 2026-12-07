@@ -23,7 +23,7 @@ function place(el, p) {
   if (!el) return;
   if (!p) {
     el.classList.remove('lay-moved', 'lay-top');
-    for (const k of ['position', 'left', 'top', 'right', 'bottom', 'transform', 'margin', 'inset', 'zIndex']) el.style[k] = '';
+    for (const k of ['position', 'left', 'top', 'right', 'bottom', 'transform', 'margin', 'inset', 'zIndex', 'maxWidth']) el.style[k] = '';
     return;
   }
   const r = el.getBoundingClientRect(), W = innerWidth, H = innerHeight;
@@ -31,7 +31,15 @@ function place(el, p) {
   el.classList.add('lay-moved');
   // всплывающие меню у панели вверху экрана открываем вниз
   el.classList.toggle('lay-top', y + r.height / 2 < H * 0.45);
-  Object.assign(el.style, { position: 'fixed', inset: 'auto', left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto', transform: 'none', margin: '0', zIndex: '40' });
+  // Панель крепим к ближнему краю экрана: у правого края — за правую сторону, внизу — за нижнюю.
+  // Тогда раскрывающиеся кнопки («Виды», «Блоки», «⋮») растут внутрь экрана, а не уходят за край.
+  const right = x + r.width / 2 > W / 2, bottom = y + r.height / 2 > H / 2;
+  Object.assign(el.style, {
+    position: 'fixed', inset: 'auto',
+    left: right ? 'auto' : x + 'px', right: right ? Math.max(4, W - x - r.width) + 'px' : 'auto',
+    top: bottom ? 'auto' : y + 'px', bottom: bottom ? Math.max(4, H - y - r.height) + 'px' : 'auto',
+    maxWidth: 'calc(100vw - 8px)', transform: 'none', margin: '0', zIndex: '40',
+  });
 }
 
 // Применить сохранённое расположение (зовём после создания 3D: легенда и куб появляются вместе с ним).

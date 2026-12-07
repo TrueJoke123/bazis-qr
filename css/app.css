@@ -740,3 +740,4 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 :root[data-neon="on"] .seg2 button.on { background: transparent; color: var(--neon-ink); box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 10px var(--neon); }
 @media (max-width: 760px) { .stylepop { top: 56px; right: 10px; } }
 :root[data-neon="on"] #canvas canvas.viewcube { filter: drop-shadow(0 0 4px var(--neon)); }
+.tools.lay-moved .tlx { max-width: calc(100vw - 80px); overflow-x: auto; scrollbar-width: none; }
