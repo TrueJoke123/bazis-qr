@@ -869,6 +869,8 @@ export class Viewer {
       for (const it of its) { const sz = it.box.getSize(new THREE.Vector3()); if (thin(sz, 'y') && it.box.max.y <= c.y) fl = Math.max(fl, it.box.max.y); }
       const top = box.max.y, iw = u1 - u0, id = d1 - d0, ih = top - fl;
       if (iw < 40 || id < 40 || ih < 20) continue;
+      // размеры ящика — в своей группе, которая едет вместе с ящиком при открывании (см. render)
+      const dg = new THREE.Group(); dg.userData.mover = mv; g.add(dg); this._g = dg;
       const mk = (u, y, d) => { const v = V(0, y, 0); v[ua] = u; v[da] = d; return v; };
       const uDir = mk(1, 0, 0).sub(mk(0, 0, 0)), fDir = mk(0, 0, fr.sign).sub(mk(0, 0, 0));
       const dFront = fr.sign > 0 ? d1 : d0, dBack = fr.sign > 0 ? d0 : d1;
@@ -885,6 +887,7 @@ export class Viewer {
         const uH = u1 - Math.min(iw * 0.18, 70), dH = dBack + fr.sign * 1.5;
         this._flatDim(mk(uH, fl, dH), mk(uH, top, dH), fDir, rmm(ih), Math.min(h, ih * 0.4), uDir.clone().negate());
       }
+      this._g = g;
     }
 
     // Подпись съёмных полок: горизонтальная панель без крепления — надпись лежит на самой полке.
@@ -1398,6 +1401,10 @@ export class Viewer {
   render() {
     // крепёж стоит на месте — при разнесении деталей и при выборе блока прячем
     if (this.fastMesh) this.fastMesh.visible = this.showFurn !== false && !this.block && !(this.explode > 0.01);
+    if (this.innerGroup) for (const dg of this.innerGroup.children) {      // размеры ящиков едут вместе с ящиком
+      const mv = dg.userData && dg.userData.mover; if (!mv) continue;
+      dg.position.set(0, 0, 0); if (mv.k > 0 && mv.dir) dg.position.addScaledVector(mv.dir, mv.dist * mv.k);
+    }
     if (this.realistic && this._rx) this._rx.comp.render();
     else this.renderer.render(this.scene, this.camera);
   }
