@@ -825,12 +825,17 @@ export class Viewer {
       const P = this._facePlane(cb, fr), W = Math.abs(P.u1 - P.u0), du = Math.sign(P.u1 - P.u0);
       if (W < 60) continue;
       const h = Math.min(Math.max(W * 0.16, 48), 95);
-      const uc = P.u0 + du * Math.min(W * 0.22, h * 2.2);
+      // Цепочка — ВНУТРИ секции: посередине ширины и чуть вглубь от передних кромок полок,
+      // от верха нижней полки до низа верхней — сразу видно, между чем размер.
+      const uc = (P.u0 + P.u1) / 2;
+      const D = fr.axis === 'z' ? cb.max.z - cb.min.z : cb.max.x - cb.min.x;
+      const inset = Math.min(D * 0.3, 160) + 1.5;
+      const at = (u, y) => P.at(u, y).addScaledVector(P.n, -inset);
       list.sort((a, c) => a.b.min.y - c.b.min.y);
       for (let i = 0; i + 1 < list.length; i++) {
         const yA = list[i].b.max.y, yB = list[i + 1].b.min.y, gap = yB - yA;
         if (gap < 20) continue;
-        this._flatDim(P.at(uc, yA), P.at(uc, yB), P.n, rmm(gap), Math.min(h, gap * 0.4), P.at(uc + du, yA).sub(P.at(uc, yA)).normalize());
+        this._flatDim(at(uc, yA), at(uc, yB), P.n, rmm(gap), Math.min(h, gap * 0.4), at(uc + du, yA).sub(at(uc, yA)).normalize());
       }
       for (const l of list) if (l.rod) {
         const c = l.b.getCenter(new THREE.Vector3());
@@ -839,21 +844,47 @@ export class Viewer {
       }
     }
 
-    // Внутренние размеры ящиков (прибл.: габарит минус толщина стенок) — плоской надписью на лице ящика.
+    // Внутреннее пространство ящиков: ширина и глубина — по дну ящика (между боковинами, между
+    // передней и задней стенкой), высота — от дна до верха боковин, у задней стенки.
+    const facRe = /ф\.?\s*ящ|фасад/i;
     for (const mv of this.movers || []) {
       if (mv.type !== 'drawer') continue;
-      const box = new THREE.Box3();
-      for (const it of mv.items) if (it.box) box.union(it.box);
-      if (box.isEmpty()) continue;
-      const s = box.getSize(new THREE.Vector3());
-      const ts = mv.items.map(it => it.part && it.part.t).filter(x => x > 0 && x < 40);   // стенки тонкие; фурнитура Blum с большим «t» не в счёт
-      const t = ts.length ? Math.min(...ts) : 16;
+      const its = mv.items.filter(it => it.box && !it.box.isEmpty() && !facades.has(it.part) && !facRe.test((it.part && it.part.name) || ''));
+      if (!its.length) continue;
+      const box = new THREE.Box3(); for (const it of its) box.union(it.box);
+      const c = box.getCenter(new THREE.Vector3());
       const fr = this._blockFront(mv.items.filter(it => it.part && it.box), facades, box);
-      const P = this._facePlane(box, fr), W = Math.abs(P.u1 - P.u0);
-      const iw = Math.max(Math.round(W - 2 * t), 0), id = Math.max(Math.round((fr.axis === 'z' ? s.z : s.x) - 2 * t), 0), ih = Math.max(Math.round(s.y - t), 0);
-      const h = Math.min(Math.max(W * 0.07, 30), 55, s.y * 0.35);
-      this._flatLabel('Ящик ' + iw + '×' + id + '×' + ih, P.at((P.u0 + P.u1) / 2, box.min.y + s.y * 0.5),
-        P.at(P.u1, 0).sub(P.at(P.u0, 0)).normalize(), V(0, 1, 0), P.n, h);
+      const ua = fr.axis === 'z' ? 'x' : 'z', da = fr.axis;
+      const thin = (sz, ax) => { const o = ['x', 'y', 'z'].filter(k => k !== ax); return sz[ax] <= 40 && sz[ax] < 0.25 * Math.min(sz[o[0]], sz[o[1]]); };
+      const span = ax => {
+        let lo = box.min[ax], hi = box.max[ax];
+        for (const it of its) {
+          const sz = it.box.getSize(new THREE.Vector3()); if (!thin(sz, ax)) continue;
+          if (it.box.max[ax] <= c[ax]) lo = Math.max(lo, it.box.max[ax]); else if (it.box.min[ax] >= c[ax]) hi = Math.min(hi, it.box.min[ax]);
+        }
+        return [lo, hi];
+      };
+      const [u0, u1] = span(ua), [d0, d1] = span(da);
+      let fl = box.min.y;
+      for (const it of its) { const sz = it.box.getSize(new THREE.Vector3()); if (thin(sz, 'y') && it.box.max.y <= c.y) fl = Math.max(fl, it.box.max.y); }
+      const top = box.max.y, iw = u1 - u0, id = d1 - d0, ih = top - fl;
+      if (iw < 40 || id < 40 || ih < 20) continue;
+      const mk = (u, y, d) => { const v = V(0, y, 0); v[ua] = u; v[da] = d; return v; };
+      const uDir = mk(1, 0, 0).sub(mk(0, 0, 0)), fDir = mk(0, 0, fr.sign).sub(mk(0, 0, 0));
+      const dFront = fr.sign > 0 ? d1 : d0, dBack = fr.sign > 0 ? d0 : d1;
+      const h = Math.min(Math.max(iw * 0.08, 24), 48, id * 0.2);
+      const y1 = fl + 1.5;
+      // ширина — на дне у передней стенки, цифра — к центру ящика
+      const dW = dFront - fr.sign * Math.min(id * 0.22, 90);
+      this._flatDim(mk(u0, y1, dW), mk(u1, y1, dW), Y, rmm(iw), h, fDir.clone().negate());
+      // глубина — на дне, ближе к левой боковине
+      const uD = u0 + Math.min(iw * 0.22, 90);
+      this._flatDim(mk(uD, y1, dBack), mk(uD, y1, dFront), Y, rmm(id), h, uDir);
+      // высота — у задней стенки
+      if (ih >= 30) {
+        const uH = u1 - Math.min(iw * 0.18, 70), dH = dBack + fr.sign * 1.5;
+        this._flatDim(mk(uH, fl, dH), mk(uH, top, dH), fDir, rmm(ih), Math.min(h, ih * 0.4), uDir.clone().negate());
+      }
     }
 
     // Подпись съёмных полок: горизонтальная панель без крепления — надпись лежит на самой полке.
