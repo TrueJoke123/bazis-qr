@@ -535,11 +535,11 @@ function effectiveTheme() {
 // Оформление хранится в атрибутах <html>: data-theme (light|dark), data-neon (on|off — свой для каждой темы),
 // data-ui (icons — значки, text — надписи, both — оба). Начальные значения ставит скрипт в <head> index.html.
 const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } } };
-const neonOn = t => { const v = LS.get('bqr-neon-' + t); return v === null ? t === 'dark' : v === '1'; };
+const neonOn = t => LS.get('bqr-neon-' + t) === '1';   // по умолчанию неон выключен
 function applyStyle() {
   const d = document.documentElement;
   d.dataset.neon = neonOn(effectiveTheme()) ? 'on' : 'off';
-  const ui = LS.get('bqr-ui'); d.dataset.ui = ui === 'text' || ui === 'both' ? ui : 'icons';
+  const ui = LS.get('bqr-ui'); d.dataset.ui = ui === 'text' || ui === 'icons' ? ui : 'both';   // по умолчанию значки и надписи
   if (viewer) viewer.updateTheme();
   requestAnimationFrame(() => { moveTabInd(); moveSegInd(); });
   syncStylePop();
