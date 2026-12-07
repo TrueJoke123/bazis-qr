@@ -759,3 +759,24 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .photo-dlg .ph-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .photo-dlg .ph-st { color: var(--muted); font-size: 13px; }
 @media (max-width: 640px) { .photo-dlg .mbox { height: 100%; } .photo-dlg .ph-bar { width: 90px; } }
+
+/* ---------- «Смета» */
+.sm-opts { display: flex; gap: 18px; flex-wrap: wrap; margin: 6px 0 4px; font-size: 14px; }
+.sm-opts input { width: 110px; padding: 5px 8px; margin: 0 4px; }
+.tbl.sm td:nth-child(2), .tbl.sm td:nth-child(4) { white-space: nowrap; }
+.tbl.sm .sm-sum { text-align: right; font-weight: 600; white-space: nowrap; }
+.tbl.sm .sm-pr { width: 100px; padding: 4px 6px; text-align: right; }
+.tbl.sm tfoot td { background: var(--bg2); font-weight: 700; }
+.sm-src { font-size: 12px; white-space: nowrap; }
+.sm-src.ok { color: var(--ok); font-weight: 600; }
+.sm-src.avg { color: #b7791f; font-weight: 600; }
+.sm-src.none { color: var(--muted); }
+.sm-src.hand { color: var(--accent2); font-weight: 600; }
+.sm-src.wait { color: var(--muted); font-style: italic; }
+.sm-total { margin: 18px 0 30px; display: grid; gap: 6px; justify-items: end; text-align: right; }
+.sm-total .sm-grand { font-size: 22px; }
+.sm-total .small { font-size: 12px; max-width: 560px; }
+@media print { .sm-opts input, .tbl.sm .sm-pr { border: 0; background: none; } #smUpd { display: none; } }
+.tbl.sm .sm-pick { max-width: 280px; font-size: 12px; padding: 3px 6px; }
+.tbl.sm .sm-reset { border: 0; background: transparent; padding: 0 4px; color: var(--muted); font-size: 14px; }
+@media print { .tbl.sm .sm-pick, .tbl.sm .sm-reset { display: none; } }

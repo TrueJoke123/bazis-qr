@@ -2,6 +2,7 @@ import { prepare, edgesOf, fmt, esc } from './model.js';
 import { drawingSVG, holeTable, edgeTable } from './drawing.js';
 import { SIZES, labelHTML } from './labels.js';
 import { renderAssembly } from './assembly.js';
+import { renderSmeta } from './smeta.js';
 import * as api from './backend.js';
 import { initI18n } from './i18n.js';
 import { applyLayout, startLayoutEdit } from './layout.js';
@@ -111,7 +112,7 @@ function helpDialog() {
     </ul>
     <h3>Ещё</h3>
     <ul>
-      <li>Вкладки вверху: <b>Детали</b>, <b>Спецификация</b>, <b>Сборка</b>, <b>Чек-лист</b>, <b>Бирки</b> (с QR-кодами).</li>
+      <li>Вкладки вверху: <b>Детали</b>, <b>Спецификация</b>, <b>Смета</b> (цены с profikz.kz и mebelschik.kz), <b>Сборка</b>, <b>Чек-лист</b>, <b>Бирки</b> (с QR-кодами).</li>
       <li><b>Поделиться</b> — ссылка и QR для клиента.</li>
     </ul>
   </div>`);
@@ -664,6 +665,7 @@ function showTab(t) {
   if (t === '3d' && viewer) viewer.resize();
   if (t === 'parts') renderParts();
   if (t === 'spec') renderSpec();
+  if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
   if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'PROFI3D' });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
