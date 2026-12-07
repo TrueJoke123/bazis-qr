@@ -943,22 +943,33 @@ export class Viewer {
     const parts = this.items.filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && !skipRe.test(it.part.name || ''));
     const byBlock = new Map();
     for (const it of parts) { const k = it.part.block || '—'; if (!byBlock.has(k)) byBlock.set(k, []); byBlock.get(k).push(it); }
-    const blocks = [];
+    const blocks = [], carcass = new Set(), compItems = new Map();
+    // Корпус: свои бока/дно/крыша (не ящика). Такой блок — самостоятельный шкаф/тумба, даже если его
+    // целиком охватывает другой блок (обрамление из планок, внешних боков, «щита нижнего»).
+    const carcRe = /^\s*(бок|дно|крыша|стойк)/i;
     for (const [, arr] of byBlock) {
+      const isCarc = arr.some(it => carcRe.test(it.part.name || '') && !/ящик/i.test(it.part.name || ''));
       const par = arr.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
       const grown = arr.map(it => it.box.clone().expandByScalar(30));
       for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) if (grown[i].intersectsBox(grown[j])) par[find(i)] = find(j);
       const m = new Map();
-      arr.forEach((it, i) => { const k = find(i); if (!m.has(k)) m.set(k, new Box3()); m.get(k).union(it.box); });
-      for (const B of m.values()) { const sz = B.getSize(new THREE.Vector3()); if (!B.isEmpty() && Math.max(sz.x, sz.y, sz.z) >= 120) blocks.push(B); }
+      const mi = new Map();
+      arr.forEach((it, i) => { const k = find(i); if (!m.has(k)) { m.set(k, new Box3()); mi.set(k, []); } m.get(k).union(it.box); mi.get(k).push(it); });
+      for (const [k, B] of m) { const sz = B.getSize(new THREE.Vector3()); if (!B.isEmpty() && Math.max(sz.x, sz.y, sz.z) >= 120) { blocks.push(B); compItems.set(B, mi.get(k)); if (isCarc && m.size === 1) carcass.add(B); } }
     }
     // Сборки внутри шкафа (ящики, корзины, «НСМ Blum…») — не отдельные блоки: их не меряем.
     const vol = b => { const s = b.getSize(new THREE.Vector3()); return s.x * s.y * s.z; };
     for (let i = blocks.length - 1; i >= 0; i--) {
       const B = blocks[i];
+      if (carcass.has(B)) continue;
       if (blocks.some(C => C !== B && vol(C) > vol(B) && C.clone().expandByScalar(30).containsBox(B))) blocks.splice(i, 1);
     }
     if (!blocks.length) return 0;
+    // Пола в модели нет (нет деталей помещения под изделием) — пол на уровне низа изделия.
+    let floorY = Infinity; for (const B of blocks) floorY = Math.min(floorY, B.min.y);
+    const virtFloor = !roomBoxes.some(b => b.max.y <= floorY + 25);
+    const vFloor = virtFloor ? new Box3(V(-1e7, floorY - 1, -1e7), V(1e7, floorY, 1e7)) : null;
+    if (vFloor) roomBoxes.push(vFloor);
 
     const ov = (B, box, o) => Math.min(B.max[o], box.max[o]) - Math.max(B.min[o], box.min[o]);
     const tol = 25, maxWall = 3000, maxBlock = 800;
@@ -969,14 +980,21 @@ export class Viewer {
       { a: 'y', s: -1 }, { a: 'y', s: 1 },
       { a: 'z', s: -1 },
     ];
-    const obstacles = [...roomBoxes.map(b => ({ b, room: true })), ...blocks.map(b => ({ b, room: false }))];
+    // Препятствия — стены и габариты блоков. Блок-обрамление (ниша из внешних боков и крыши вокруг тумбы)
+    // охватывает другие блоки: его габарит не годится, препятствия — его детали (до ближайшей панели).
+    const obstacles = roomBoxes.map(b => ({ b, room: true }));
+    blocks.forEach((C, i) => {
+      const wrap = blocks.some(D => D !== C && C.clone().expandByScalar(30).containsBox(D));
+      if (!wrap) { obstacles.push({ b: C, room: false, bi: i }); return; }
+      for (const it of compItems.get(C) || []) obstacles.push({ b: it.box, room: false, bi: i });
+    });
     blocks.forEach((B, bi) => {
-      const sz = B.getSize(new THREE.Vector3()), cen = B.getCenter(new THREE.Vector3());
+      const sz = B.getSize(new THREE.Vector3()), cen = B.getCenter(new THREE.Vector3()), Bin = B.clone().expandByScalar(1);
       for (const d of dirs) {
         const a = d.a, oth = ['x', 'y', 'z'].filter(k => k !== a);
         let best = null, bestO = null;
         for (const O of obstacles) {
-          const box = O.b; if (box === B) continue;
+          const box = O.b; if (!O.room && (O.bi === bi || Bin.containsBox(box))) continue;
           if (a === 'y' && d.s < 0 && !O.room) continue;      // вниз — всегда до пола (высота подвеса от пола)
           let okOv = true;
           for (const o of oth) { const len = ov(B, box, o); if (len < Math.min(sz[o] * 0.2, 60) || len <= 0) { okOv = false; break; } }
@@ -989,8 +1007,9 @@ export class Viewer {
         if (best == null) continue;
         const gap = d.s < 0 ? B.min[a] - best : best - B.max[a];
         if (gap < 1 || gap > (bestO.room ? maxWall : maxBlock)) continue;
+        if (bestO.b === vFloor && gap < tol) continue;          // стоит на «полу» — ножки/зазор в пару мм не подписываем
         if (!bestO.room) {                                       // зазор между блоками — один раз на пару
-          const key = [bi, blocks.indexOf(bestO.b)].sort().join('-') + a;
+          const key = (bi < bestO.bi ? bi + '-' + bestO.bi + a + d.s : bestO.bi + '-' + bi + a + (-d.s));
           if (done.has(key)) continue; done.add(key);
         } else if (a !== 'y') {                                  // одинаковый отступ до той же стены — один раз (пол/потолок — у каждого блока)
           const key = 'r' + roomBoxes.indexOf(bestO.b) + a + d.s + Math.round(gap);
