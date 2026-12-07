@@ -8,7 +8,9 @@ import { ViewCube } from './viewcube.js';
 // Раскраска по материалам (режим «Рентген»).
 const MATCOLORS = { ldsp: 0x2f6bff, mdf: 0x8b5cf6, hdf: 0x1faa5a, room: 0x16181d, other: 0x9aa0a8 };
 function matCategory(p) {
-  const nm = (p.name || '') + ' ' + (p.path || '') + ' ' + (p.des || '');
+  // Первый сегмент пути — имя самого проекта (напр. «Гардероб.Комната №-4»): его не учитываем,
+  // иначе весь шкаф считался бы «помещением».
+  const nm = (p.name || '') + ' ' + (p.path || '').split(' / ').slice(1).join(' / ') + ' ' + (p.des || '');
   if (/помещ|комнат/i.test(nm) || /(^|[\s/·])стена([\s/·]|$)/i.test(nm)) return 'room';
   const s = p.mat || '';
   if (/^\s*(стена|помещ|потолок)/i.test(s) || /^\s*пол(\s|$)/i.test(s)) return 'room';    // материал «Стена прозрачная», «Пол» и т.п. — это помещение
