@@ -129,6 +129,7 @@ async function refreshMe() {
   if (me) try { api.joinPresence(me); } catch { /* realtime недоступен */ }
   updateAcc();
   { const br = $('#bRender'); if (br) br.hidden = !(me && me.role === 'admin') || !(viewer && viewer.setRender); }
+  smetaVisible();
   return me;
 }
 
@@ -652,8 +653,16 @@ const moveSegInd = () => moveInd($('#modeSeg'), $('#modeSeg .segind'), 3);
 addEventListener('resize', () => { moveTabInd(); moveSegInd(); });
 if (document.fonts) document.fonts.ready.then(() => { moveTabInd(); moveSegInd(); });
 
+// «Смета» — только для админов: кнопка вкладки скрыта, по ссылке ?tab=smeta остальных пускаем на 3D.
+function isAdmin() { return !!(me && me.role === 'admin'); }
+function smetaVisible() {
+  const b = document.querySelector('#tabs [data-tab=smeta]'); if (b) b.hidden = !isAdmin();
+  if (!isAdmin() && current === 'smeta') showTab('3d');
+  moveTabInd();
+}
 function showTab(t) {
   if (CLIENT) t = '3d';
+  if (t === 'smeta' && !isAdmin()) t = '3d';
   const changed = current !== t;
   current = t;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
