@@ -81,7 +81,7 @@ export class Viewer {
     this.fit('iso', null, false);
     new ResizeObserver(() => this.resize()).observe(el);
     // Навигационный куб (правый верхний угол).
-    try { this.viewcube = new ViewCube(this); el.appendChild(this.viewcube.el); this.viewcube.update(); }
+    try { this.viewcube = new ViewCube(this); el.appendChild(this.viewcube.el); this.viewcube.setStyle(this.styleColors()); this.viewcube.update(); }
     catch (e) { console.warn('viewcube', e); this.viewcube = null; }
     if (this.autoRoom) this.updateRoomOcclusion();
     const tick = now => {
@@ -1474,6 +1474,7 @@ export class Viewer {
     this.grid = new THREE.GridHelper(span * 3, div, 0x8a94a6, 0xb9c0cc);
     this.grid.position.set(c.x, y0, c.z); this.grid.visible = false;
     this.grid.material.transparent = true; this.grid.material.opacity = 0.4; this.scene.add(this.grid);
+    this._gridTheme();
     this._buildPodium(bb, y0);
   }
 
@@ -1499,13 +1500,30 @@ export class Viewer {
     this._podiumTheme();
   }
   _podiumTheme() {
+    this._gridTheme();
+    if (this.viewcube && this.viewcube.setStyle) this.viewcube.setStyle(this.styleColors());
     const P = this.podium; if (!P) return;
     P.g.visible = this.podiumOn;
-    P.mat.color.set(this.dark ? 0x0d0b09 : 0xa89b8b);
+    P.mat.color.set(this.dark ? 0x0a0a0a : 0xa89b8b);
     P.mat.roughness = this.dark ? 0.6 : 0.85;
     const n = this.neonColor();
     P.ringMat.color.set(n); P.glowMat.color.set(n);
-    P.ring.visible = P.glow.visible = this.dark;
+    P.ring.visible = P.glow.visible = this.neonOn();
+  }
+  // Неон включён в «Оформление»?
+  neonOn() { return document.documentElement.dataset.neon === 'on'; }
+  // Цвета «стиля пользователя» для куба, компаса и сетки: неон или обычные линии темы.
+  styleColors() {
+    const neon = this.neonOn();
+    return { neon, dark: this.dark, line: neon ? this.neonColor() : (this.dark ? '#d9d6d1' : '#3a342e'),
+             text: neon ? this.neonColor() : (this.dark ? '#f2f0ed' : '#2b2724') };
+  }
+  // Сетка пола — в стиле: неоновая или под цвет темы.
+  _gridTheme() {
+    const g = this.grid; if (!g) return;
+    const st = this.styleColors();
+    g.material.vertexColors = false; g.material.color.set(st.neon ? st.line : (this.dark ? 0x6b6762 : 0x9c8f80));
+    g.material.opacity = st.neon ? 0.75 : 0.45; g.material.toneMapped = false; g.material.needsUpdate = true;
   }
   setPodium(on) { this.podiumOn = on; this._podiumTheme(); this.render(); }
 

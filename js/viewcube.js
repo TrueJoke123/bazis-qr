@@ -14,12 +14,17 @@ const FACES = [
   { label: 'Зад', view: 'back' },     // -Z
 ];
 
+// Компас под кубом: +Z (перёд изделия) — юг, к зрителю; -Z — север.
+const COMPASS = [
+  { t: 'С', x: 0, z: -1 }, { t: 'Ю', x: 0, z: 1 }, { t: 'В', x: 1, z: 0 }, { t: 'З', x: -1, z: 0 },
+];
+
 export class ViewCube {
-  constructor(viewer, size = 92) {
+  constructor(viewer, size = 128) {
     this.viewer = viewer;
     const cv = document.createElement('canvas');
     cv.className = 'viewcube';
-    cv.title = 'Навигационный куб: щёлкните по грани, чтобы встать на этот вид';
+    cv.title = 'Навигационный куб: щёлкните по грани, чтобы встать на этот вид. Компас: С — зад изделия, Ю — перёд';
     this.el = cv;
 
     this.renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
@@ -27,18 +32,37 @@ export class ViewCube {
     this.renderer.setSize(size, size, false);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.OrthographicCamera(-1.35, 1.35, 1.35, -1.35, 0.1, 100);
+    this.camera = new THREE.OrthographicCamera(-1.6, 1.6, 1.6, -1.6, 0.1, 100);
+    this.style = { line: '#3a342e', text: '#2b2724', neon: false, dark: false };
 
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.95));
-    const d = new THREE.DirectionalLight(0xffffff, 0.55); d.position.set(2, 3, 4); this.scene.add(d);
-
-    const mats = FACES.map(f => new THREE.MeshBasicMaterial({ map: this._faceTex(f.label) }));
-    this.cube = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), mats);
+    // Куб: грани прозрачные (только для щелчка), видны рёбра и подписи.
+    const geo = new THREE.BoxGeometry(1.25, 1.25, 1.25);
+    this.faceMats = FACES.map(() => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.FrontSide }));
+    this.cube = new THREE.Mesh(geo, this.faceMats);
+    this.cube.position.y = 0.15;
     this.scene.add(this.cube);
-    this.cube.add(new THREE.LineSegments(
-      new THREE.EdgesGeometry(this.cube.geometry),
-      new THREE.LineBasicMaterial({ color: 0x9aa4b4 })
-    ));
+    this.edgeMat = new THREE.LineBasicMaterial({ color: 0x3a342e, transparent: true });
+    this.cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), this.edgeMat));
+
+    // Компас: кольцо с рисками и буквы сторон света.
+    this.compass = new THREE.Group(); this.compass.position.y = -0.62; this.scene.add(this.compass);
+    this.ringMat = new THREE.MeshBasicMaterial({ color: 0x3a342e, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.07, 96), this.ringMat);
+    ring.rotation.x = -Math.PI / 2; this.compass.add(ring);
+    const tk = [];
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2, r0 = i % 6 === 0 ? 0.86 : 0.93;
+      tk.push(Math.sin(a) * r0, 0, Math.cos(a) * r0, Math.sin(a) * 1.0, 0, Math.cos(a) * 1.0);
+    }
+    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(tk, 3));
+    this.tickMat = new THREE.LineBasicMaterial({ color: 0x3a342e, transparent: true, opacity: 0.8 });
+    this.compass.add(new THREE.LineSegments(tg, this.tickMat));
+    this.letters = COMPASS.map(d => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false }));
+      sp.position.set(d.x * 1.33, 0, d.z * 1.33); sp.scale.set(0.42, 0.42, 1); sp.userData.t = d.t;
+      this.compass.add(sp); return sp;
+    });
+    this.setStyle(this.style);
 
     this.ray = new THREE.Raycaster();
     this.v = new THREE.Vector2();
@@ -47,18 +71,47 @@ export class ViewCube {
     cv.addEventListener('pointerup', e => this._click(e));
   }
 
-  // Текстура грани: светлая плитка с рамкой и подписью.
+  // Стиль пользователя: цвет линий и подписей (неон — со свечением).
+  setStyle(st) {
+    if (!st) return;
+    this.style = st;
+    FACES.forEach((f, i) => {
+      const m = this.faceMats[i]; if (m.map) m.map.dispose();
+      m.map = this._faceTex(f.label); m.opacity = 1; m.needsUpdate = true;
+    });
+    this.edgeMat.color.set(st.line); this.edgeMat.opacity = st.neon ? 1 : 0.85;
+    this.ringMat.color.set(st.line); this.tickMat.color.set(st.line);
+    for (const sp of this.letters) {
+      if (sp.material.map) sp.material.map.dispose();
+      sp.material.map = this._letterTex(sp.userData.t); sp.material.needsUpdate = true;
+    }
+    this.el.classList.toggle('neon', !!st.neon);
+    this.update();
+  }
+
+  _font(px) { return `700 ${px}px 'GOST A','Arial Narrow',Arial,sans-serif`; }
+  // Текстура грани: прозрачная, только подпись (у неона — со свечением) и лёгкая заливка для «стекла».
   _faceTex(text) {
     const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
-    const g = c.getContext('2d');
-    g.fillStyle = '#eef1f6'; g.fillRect(0, 0, s, s);
-    g.strokeStyle = '#c4ccd8'; g.lineWidth = 6; g.strokeRect(3, 3, s - 6, s - 6);
-    g.fillStyle = '#1b2330';
-    g.font = "600 25px 'GOST A','Arial Narrow',Manrope,Arial,sans-serif";
-    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const g = c.getContext('2d'), st = this.style;
+    g.fillStyle = st.neon ? 'rgba(0,0,0,0.0)' : (st.dark ? 'rgba(255,255,255,0.04)' : 'rgba(43,39,36,0.04)');
+    g.fillRect(0, 0, s, s);
+    g.font = this._font(30); g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (st.neon) { g.shadowColor = st.text; g.shadowBlur = 12; }
+    g.fillStyle = st.neon ? '#ffffff' : st.text;
+    if (st.neon) { g.fillText(text, s / 2, s / 2); g.fillStyle = st.text; g.shadowBlur = 6; }
     g.fillText(text, s / 2, s / 2);
     const t = new THREE.CanvasTexture(c);
     t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  _letterTex(text) {
+    const s = 64, c = document.createElement('canvas'); c.width = c.height = s;
+    const g = c.getContext('2d'), st = this.style;
+    g.font = this._font(40); g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (st.neon) { g.shadowColor = st.text; g.shadowBlur = 10; }
+    g.fillStyle = st.text; g.fillText(text, s / 2, s / 2 + 2);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     return t;
   }
 
@@ -79,7 +132,8 @@ export class ViewCube {
 
   // Кадр: мини-камера смотрит на куб с того же направления, что и основная камера.
   update() {
-    const cam = this.viewer.camera, t = this.viewer.controls.target;
+    const cam = this.viewer.camera, t = this.viewer.controls && this.viewer.controls.target;
+    if (!cam || !t) return;
     const dir = cam.position.clone().sub(t);
     if (dir.lengthSq() < 1e-6) return;
     dir.normalize();

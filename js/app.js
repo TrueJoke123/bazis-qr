@@ -532,26 +532,101 @@ function effectiveTheme() {
   if (t === 'light' || t === 'dark') return t;
   return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
-function initTheme() {
-  const btn = $('#themeBtn');
+// Оформление хранится в атрибутах <html>: data-theme (light|dark), data-neon (on|off — свой для каждой темы),
+// data-ui (icons — значки, text — надписи, both — оба). Начальные значения ставит скрипт в <head> index.html.
+const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } } };
+const neonOn = t => { const v = LS.get('bqr-neon-' + t); return v === null ? t === 'dark' : v === '1'; };
+function applyStyle() {
+  const d = document.documentElement;
+  d.dataset.neon = neonOn(effectiveTheme()) ? 'on' : 'off';
+  const ui = LS.get('bqr-ui'); d.dataset.ui = ui === 'text' || ui === 'both' ? ui : 'icons';
+  if (viewer) viewer.updateTheme();
+  requestAnimationFrame(() => { moveTabInd(); moveSegInd(); });
+  syncStylePop();
+}
+function setTheme(next, save = true) {
+  document.documentElement.dataset.theme = next;
+  if (save) LS.set('bqr-theme', next);
+  themeLabel(); applyStyle();
+}
+function themeLabel() {
+  const btn = $('#themeBtn'); if (!btn) return;
   const sun = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
   const moon = '<svg viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z"/></svg>';
-  const label = () => { const d = effectiveTheme() === 'dark'; btn.innerHTML = d ? sun : moon; btn.title = d ? 'Светлая тема' : 'Тёмная тема'; };
-  label();
+  const d = effectiveTheme() === 'dark'; btn.innerHTML = d ? sun : moon; btn.title = d ? 'Светлая тема' : 'Тёмная тема';
+}
+function syncStylePop() {
+  const pop = $('#stylePop'); if (!pop) return;
+  const t = effectiveTheme(), d = document.documentElement;
+  pop.querySelectorAll('#stTheme button').forEach(b => b.classList.toggle('on', b.dataset.v === t));
+  pop.querySelectorAll('#stUi button').forEach(b => b.classList.toggle('on', b.dataset.v === d.dataset.ui));
+  $('#stNeon').classList.toggle('on', d.dataset.neon === 'on');
+  $('#stNeon span').textContent = t === 'dark' ? 'В тёмной теме' : 'В светлой теме';
+  const cur = getComputedStyle(d).getPropertyValue('--neon').trim().toLowerCase();
+  pop.querySelectorAll('#stPal button').forEach(b => b.classList.toggle('on', b.dataset.c === cur));
+  const cc = $('#stPal input'); if (cc && NEON_RE.test(cur)) cc.value = cur;
+}
+function initTheme() {
+  const btn = $('#themeBtn');
+  themeLabel();
   btn.onclick = () => {
-    const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem('bqr-theme', next); } catch { /* приватный режим */ }
-    label();
+    setTheme(effectiveTheme() === 'dark' ? 'light' : 'dark');
     btn.animate([{ transform: 'rotate(-90deg) scale(.6)' }, { transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    if (viewer) viewer.updateTheme();
   };
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
-    let saved = null; try { saved = localStorage.getItem('bqr-theme'); } catch { /* */ }
-    if (saved) return;                                   // тему выбрали вручную — системную не слушаем
-    document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
-    label(); if (viewer) viewer.updateTheme();
+    if (LS.get('bqr-theme')) return;                   // тему выбрали вручную — системную не слушаем
+    setTheme(e.matches ? 'dark' : 'light', false);
   });
+  // Панель «Оформление»: тема, неон вкл/выкл (отдельно для светлой и тёмной), цвет неона, значки/надписи.
+  const pop = $('#stylePop'), sb = $('#styleBtn');
+  if (pop && sb) {
+    $('#stPal').innerHTML = NEONS.map(c => `<button type="button" data-c="${c}" style="--c:${c}" title="Неон ${c}"></button>`).join('') +
+      '<input type="color" title="Свой цвет неона">';
+    sb.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; sb.classList.toggle('on', !pop.hidden); syncStylePop(); };
+    document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !sb.contains(e.target)) { pop.hidden = true; sb.classList.remove('on'); } });
+    $('#stTheme').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); };
+    $('#stUi').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) { LS.set('bqr-ui', b.dataset.v); applyStyle(); } };
+    $('#stNeon').onclick = () => { const t = effectiveTheme(); LS.set('bqr-neon-' + t, neonOn(t) ? '0' : '1'); applyStyle(); };
+    $('#stPal').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) { setNeon(b.dataset.c, true); syncStylePop(); } };
+    $('#stPal input').oninput = e => { setNeon(e.target.value, true); syncStylePop(); };
+  }
+  applyStyle();
+  initTips();
+}
+
+// Подсказки при наведении: текст из title, показываем сразу и красиво (вместо медленной системной).
+// На время показа title переносится в data-tip, потом возвращается (переводчик i18n работает с title).
+function initTips() {
+  const tip = $('#tip'); if (!tip || !matchMedia('(hover: hover)').matches) return;
+  let cur = null, timer = 0;
+  const hide = () => {
+    clearTimeout(timer); tip.hidden = true; tip.classList.remove('show');
+    if (cur && cur.dataset.tip != null) { cur.setAttribute('title', cur.dataset.tip); delete cur.dataset.tip; }
+    cur = null;
+  };
+  const show = el => {
+    const text = el.dataset.tip; if (!text) return;
+    tip.textContent = text; tip.hidden = false;
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = r.left + r.width / 2 - w / 2, y = r.bottom + 10;
+    if (y + h > innerHeight - 8) y = r.top - h - 10;
+    x = Math.max(8, Math.min(innerWidth - w - 8, x));
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    requestAnimationFrame(() => tip.classList.add('show'));
+  };
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType === 'touch') return;
+    const el = e.target.closest && e.target.closest('[title]:not(canvas):not(.lbl), [data-tip]');
+    if (el === cur) return;
+    hide();
+    if (!el || el.closest('#tip')) return;
+    cur = el;
+    if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title'); }
+    timer = setTimeout(() => show(el), 280);
+  });
+  document.addEventListener('pointerdown', hide, true);
+  addEventListener('scroll', hide, true);
+  addEventListener('blur', hide);
 }
 
 // ------------------------------------------------------------ вкладки
@@ -1032,7 +1107,7 @@ async function openModel(id, opts = {}) {
   $('#explode').oninput = e => viewer.setExplode(e.target.value / 100 * 0.8);
   if (viewer.movers && viewer.movers.length) {
     $('#bOpen').hidden = false;
-    $('#bOpen').onclick = () => { const on = !viewer.opened; viewer.setOpen(on); $('#bOpen').classList.toggle('on', on); $('#bOpen').textContent = on ? 'Закрыть' : 'Открыть'; };
+    $('#bOpen').onclick = () => { const on = !viewer.opened; viewer.setOpen(on); $('#bOpen').classList.toggle('on', on); ($('#bOpen .tx') || $('#bOpen')).textContent = on ? 'Закрыть' : 'Открыть'; };
   }
   { const bn = $('#bNotes'); if (bn) { bn.hidden = !noteSrc(); bn.onclick = () => notesDialog(); } }
   $('#bObj').onclick = () => openTree($('#objPanel').hidden);

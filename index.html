@@ -8,23 +8,26 @@
 <meta name="theme-color" content="#efe9e1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236d8bff'/%3E%3Cstop offset='1' stop-color='%23b06dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M16 2 29 9v14l-13 7-13-7V9z' fill='url(%23g)'/%3E%3Cpath d='M16 16 29 9M16 16 3 9M16 16v14' stroke='%23fff' stroke-opacity='.55' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/gost_a.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/app.css?v=202612071443">
-<script>try { var t = localStorage.getItem('bqr-theme'), n = localStorage.getItem('bqr-neon'), d = document.documentElement;
+<link rel="stylesheet" href="css/app.css?v=202612071457">
+<script>try { var L = localStorage, t = L.getItem('bqr-theme'), n = L.getItem('bqr-neon'), d = document.documentElement;
   if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  d.dataset.theme = t; if (/^#[0-9a-f]{6}$/i.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
+  var no = L.getItem('bqr-neon-' + t), ui = L.getItem('bqr-ui');
+  d.dataset.theme = t; d.dataset.neon = (no === null ? t === 'dark' : no === '1') ? 'on' : 'off';
+  d.dataset.ui = ui === 'text' || ui === 'both' ? ui : 'icons';
+  if (/^#[0-9a-f]{6}$/i.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612071443",
-  "./js/assembly.js": "./js/assembly.js?v=202612071443",
-  "./js/backend.js": "./js/backend.js?v=202612071443",
-  "./js/drawing.js": "./js/drawing.js?v=202612071443",
-  "./js/i18n.js": "./js/i18n.js?v=202612071443",
-  "./js/labels.js": "./js/labels.js?v=202612071443",
-  "./js/layout.js": "./js/layout.js?v=202612071443",
-  "./js/model.js": "./js/model.js?v=202612071443",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612071443",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612071443",
-  "./js/viewer.js": "./js/viewer.js?v=202612071443",
+  "./js/app.js": "./js/app.js?v=202612071457",
+  "./js/assembly.js": "./js/assembly.js?v=202612071457",
+  "./js/backend.js": "./js/backend.js?v=202612071457",
+  "./js/drawing.js": "./js/drawing.js?v=202612071457",
+  "./js/i18n.js": "./js/i18n.js?v=202612071457",
+  "./js/labels.js": "./js/labels.js?v=202612071457",
+  "./js/layout.js": "./js/layout.js?v=202612071457",
+  "./js/model.js": "./js/model.js?v=202612071457",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612071457",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612071457",
+  "./js/viewer.js": "./js/viewer.js?v=202612071457",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
@@ -40,12 +43,12 @@
   <div class="title" id="title"></div>
   <nav class="tabs" id="tabs" hidden>
     <span class="tabind" id="tabInd"></span>
-    <button data-tab="3d" class="on">3D</button>
-    <button data-tab="parts">Детали</button>
-    <button data-tab="spec">Спецификация</button>
-    <button data-tab="assembly">Сборка</button>
-    <button data-tab="check">Чек-лист</button>
-    <button data-tab="labels">Бирки</button>
+    <button data-tab="3d" class="on" title="3D-модель"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></i><span class="tx">3D</span></button>
+    <button data-tab="parts" title="Детали: список, поиск, карточка детали"><i class="ic"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg></i><span class="tx">Детали</span></button>
+    <button data-tab="spec" title="Спецификация материалов, кромки и фурнитуры"><i class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg></i><span class="tx">Спецификация</span></button>
+    <button data-tab="assembly" title="Схема сборки по блокам"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 20 14 10"/><path d="m13 5 6 6-3 3-6-6z"/><path d="m15 3 6 6"/></svg></i><span class="tx">Сборка</span></button>
+    <button data-tab="check" title="Чек-лист: отметить собранные детали"><i class="ic"><svg viewBox="0 0 24 24"><path d="m4 7 2 2 3-3M4 14l2 2 3-3"/><path d="M12 8h8M12 15h8"/></svg></i><span class="tx">Чек-лист</span></button>
+    <button data-tab="labels" title="Бирки с QR-кодами для печати"><i class="ic"><svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.4"/></svg></i><span class="tx">Бирки</span></button>
   </nav>
   <div class="actions">
     <button id="shareBtn" class="btn grad" hidden><svg viewBox="0 0 24 24"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg><span>Поделиться</span></button>
@@ -54,6 +57,7 @@
     <button id="supBtn" class="btn ghost icon" title="Поддержка — написать нам"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></button>
     <button id="helpBtn" class="btn ghost icon" title="Справка — как пользоваться просмотрщиком"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.2 9.3a2.8 2.8 0 0 1 5.4 1c0 1.9-2.6 2.2-2.6 3.9"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none"/></svg></button>
     <button id="langBtn" class="btn ghost icon lang" title="Язык интерфейса">RU</button>
+    <button id="styleBtn" class="btn ghost icon" title="Оформление: тема, неон, кнопки или надписи"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.8 2-1.8 0-1.3-1.2-1.6-1.2-2.7 0-.9.8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></svg></button>
     <button id="themeBtn" class="btn ghost icon" title="Светлая / тёмная тема"><svg viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z"/></svg></button>
   </div>
 </header>
@@ -67,21 +71,21 @@
       <button id="bBlocks" class="ico" title="Блоки: показать один блок или все" aria-label="Блоки"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/><path d="m3 17.5 9 5 9-5" opacity=".55"/></svg><b id="bBlocksN"></b></button>
       <span class="tlx" hidden>
         <select id="blockSel" title="Блок"></select>
-        <button id="bAll" title="Показать все детали, сбросить вид">Все</button>
+        <button id="bAll" title="Показать все детали, сбросить вид"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></i><span class="tx">Все</span></button>
       </span>
     </div>
     <div class="tools tr glass views" id="trBox">
-      <span class="tlx" hidden><button data-view="front" title="Спереди">Спереди</button><button data-view="side" title="Сбоку">Сбоку</button><button data-view="top" title="Сверху">Сверху</button><button data-view="iso" title="3D">3D</button></span>
+      <span class="tlx" hidden><button data-view="front" title="Вид спереди"><i class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/><path d="M12 5v14"/></svg></i><span class="tx">Спереди</span></button><button data-view="side" title="Вид сбоку"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 7l6-3v16l-6-3z"/><path d="M10 4h10v16H10"/></svg></i><span class="tx">Сбоку</span></button><button data-view="top" title="Вид сверху"><i class="ic"><svg viewBox="0 0 24 24"><path d="M3 10l9-5 9 5-9 5z"/><path d="M3 10v4l9 5 9-5v-4" opacity=".4"/></svg></i><span class="tx">Сверху</span></button><button data-view="iso" title="3D-вид"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></i><span class="tx">3D</span></button></span>
       <button id="bViews" class="ico" title="Виды: спереди, сбоку, сверху, 3D" aria-label="Виды">⋮</button>
     </div>
     <div class="dock glass">
-      <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете">Цвет</button><button data-mode="xray" title="Рентген: детали прозрачные, контуры окрашены по материалам (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный), паз подсветки светится">Рентген</button></span>
-      <a class="dl" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скачать скрипт выгрузки моделей из Базиса на сайт"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Скрипт</span></a>
-      <button id="bMore" class="tg more" title="Ещё инструменты" aria-label="Ещё инструменты">⋮</button>
-      <button id="bOpen" class="tg" title="Открыть двери и выдвинуть ящики. Одну дверь или ящик — нажмите на неё колёсиком мыши или дважды щёлкните" hidden>Открыть</button>
-      <button id="bObj" class="tg" title="Скрыть или показать блоки и детали">Объекты</button>
+      <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.8 2-1.8 0-1.3-1.2-1.6-1.2-2.7 0-.9.8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></svg></i><span class="tx">Цвет</span></button><button data-mode="xray" title="Рентген: детали прозрачные, контуры окрашены по материалам (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный), паз подсветки светится"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M12 7 7.5 9.5v5L12 17l4.5-2.5v-5z" stroke-dasharray="2 2"/></svg></i><span class="tx">Рентген</span></button></span>
+      <a class="dl" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скачать скрипт выгрузки моделей из Базиса на сайт"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg></i><span class="tx">Скрипт</span></a>
+      <button id="bMore" class="tg more" title="Все инструменты: показать / спрятать" aria-label="Ещё инструменты">⋮</button>
+      <button id="bOpen" class="tg" title="Открыть двери и выдвинуть ящики. Одну дверь или ящик — нажмите на неё колёсиком мыши или дважды щёлкните" hidden><i class="ic"><svg viewBox="0 0 24 24"><path d="M5 3h10v18H5z"/><path d="M15 5l4 1.5v11L15 19"/><circle cx="12" cy="12" r=".9"/></svg></i><span class="tx">Открыть</span></button>
+      <button id="bObj" class="tg" title="Скрыть или показать блоки и детали"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></i><span class="tx">Объекты</span></button>
       <div class="grp">
-        <button class="gbtn" title="Что показывать: присадка, фурнитура, тени, сетка, подсветка, стены">Вид<b class="car">▾</b></button>
+        <button class="gbtn" title="Что показывать: присадка, фурнитура, тени, сетка, подсветка, стены"><i class="ic"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></i><span class="tx">Вид</span><b class="car">▾</b></button>
         <div class="pop glass">
           <button id="bHoles" class="tg" title="Показать отверстия">Присадка</button>
           <button id="bFurn" class="tg on" title="Показать фурнитуру">Фурнитура</button>
@@ -92,9 +96,9 @@
           <button id="bRoom" class="tg on" title="Прятать стены: автоматически скрывает стены, пол и потолок, когда они закрывают изделие от камеры">Прятать стены</button>
         </div>
       </div>
-      <button id="bDimPanel" class="tg gbtn" title="Размеры: общие и по шкафам, внутренние, посадка на замер, линейка, размер и цвет цифр">Размеры<i class="gdot"></i></button>
+      <button id="bDimPanel" class="tg gbtn" title="Размеры: общие и по шкафам, внутренние, посадка на замер, линейка, размер и цвет цифр"><i class="ic"><svg viewBox="0 0 24 24"><path d="M3 7v10M21 7v10M3 12h18"/><path d="m7 9-4 3 4 3M17 9l4 3-4 3"/></svg></i><span class="tx">Размеры</span><i class="gdot"></i></button>
       <div class="grp">
-        <button class="gbtn" title="Заметки, скриншот">Ещё<b class="car">▾</b></button>
+        <button class="gbtn" title="Ещё: заметки, скриншот, переставить кнопки"><i class="ic"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></i><span class="tx">Ещё</span><b class="car">▾</b></button>
         <div class="pop glass">
           <button id="bNotes" class="tg" title="Заметки к модели: оставить замечание к модели или к выбранной детали — владелец увидит его в уведомлениях" hidden>Заметки</button>
           <button id="bRender" class="tg" hidden title="Рендер (только для админов): реалистичный свет, мягкие тени и затенение в углах — как живая мебель">Рендер</button>
@@ -102,7 +106,7 @@
           <button id="bLayout" title="Переставить кнопки: перетащите панели куда удобно и сохраните расположение">Переставить кнопки</button>
         </div>
       </div>
-      <label class="expl" title="Разнести детали"><span>Разнести</span><input id="explode" type="range" min="0" max="100" value="0"></label>
+      <label class="expl" title="Разнести детали: потяните ползунок"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><path d="m9.5 5.5 2.5-2.5 2.5 2.5M9.5 18.5l2.5 2.5 2.5-2.5M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5"/><rect x="10" y="10" width="4" height="4"/></svg></i><span class="tx">Разнести</span><input id="explode" type="range" min="0" max="100" value="0"></label>
     </div>
     <div id="card" class="card glass" hidden></div>
     <div id="dimPanel" class="dimpanel glass" hidden>
@@ -157,7 +161,14 @@
   <div class="mbox" id="dlgBox"></div>
 </div>
 
+<div id="stylePop" class="stylepop glass" hidden>
+  <div class="spr"><b>Тема</b><span class="seg2" id="stTheme"><button data-v="light">Светлая</button><button data-v="dark">Тёмная</button></span></div>
+  <div class="spr"><b>Неон</b><button class="sw" id="stNeon" title="Неоновая подсветка кнопок, панелей и подиума"><span>Включить</span><i></i></button></div>
+  <div class="spr col" id="stNeonRow"><b>Цвет неона</b><div class="neonpal" id="stPal"></div></div>
+  <div class="spr col"><b>Кнопки</b><span class="seg2" id="stUi"><button data-v="icons" title="Только значки, подписи — в подсказке при наведении">Значки</button><button data-v="text" title="Только надписи">Надписи</button><button data-v="both" title="Значки и надписи">Оба</button></span></div>
+</div>
+<div id="tip" class="tip" hidden></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612071443"></script>
+<script type="module" src="js/app.js?v=202612071457"></script>
 </body>
 </html>

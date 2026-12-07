@@ -13,18 +13,29 @@
   --r: 18px; --ease: cubic-bezier(.2,.8,.2,1);
 }
 :root[data-theme="dark"] {
-  --bg: #0c0a09; --bg2: #14110e; --panel: #17130f; --ink: #f4ede5; --muted: #9b9086; --line: #2d2620;
-  --accent: var(--neon); --accent2: var(--neon); --accent-ink: #120e0b;
-  --grad: linear-gradient(135deg, var(--neon) 0%, color-mix(in srgb, var(--neon) 65%, #fff) 100%);
-  --bg3d: transparent; --bg3d-base: #1a1512;
-  --stage: radial-gradient(70% 55% at 50% 28%, color-mix(in srgb, var(--neon) 16%, transparent), transparent 70%),
-           linear-gradient(rgba(8,6,5,.25), rgba(8,6,5,.72)), var(--brick) 0 0 / 132px 66px, #1a1512;
-  --top: rgba(12,10,9,.55); --top-ink: #f4ede5; --top-line: rgba(255,255,255,.06);
-  --glass: rgba(18,14,11,.72); --glass-line: color-mix(in srgb, var(--neon) 45%, transparent);
-  --shadow: 0 0 18px color-mix(in srgb, var(--neon) 22%, transparent), 0 10px 30px rgba(0,0,0,.5);
+  --bg: #000; --bg2: #0b0b0b; --panel: #111; --ink: #f2f0ed; --muted: #8d8a86; --line: #262626;
+  --accent: #ecebe8; --accent2: #bdb9b3; --accent-ink: #0a0a0a;
+  --grad: linear-gradient(135deg, #f2f0ed 0%, #c9c5bf 100%);
+  --bg3d: transparent; --bg3d-base: #000000;
+  --stage: #000;
+  --top: rgba(0,0,0,.6); --top-ink: #f2f0ed; --top-line: rgba(255,255,255,.06);
+  --glass: rgba(16,16,16,.78); --glass-line: rgba(255,255,255,.09);
+  --shadow: 0 10px 30px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4);
+}
+/* Неон (включается в «Оформление» отдельно для светлой и тёмной темы). --neon-ink — читаемый цвет текста. */
+:root[data-neon="on"] {
+  --neon-ink: color-mix(in srgb, var(--neon) 72%, #000);
+  --accent: var(--neon-ink); --accent2: var(--neon);
+  --glass-line: color-mix(in srgb, var(--neon) 55%, transparent);
+  --shadow: 0 0 14px color-mix(in srgb, var(--neon) 30%, transparent), 0 10px 30px rgba(60,48,34,.10);
+  --glow: 0 0 6px color-mix(in srgb, var(--neon) 80%, transparent), 0 0 16px color-mix(in srgb, var(--neon) 45%, transparent);
+}
+:root[data-neon="on"][data-theme="dark"] {
+  --neon-ink: color-mix(in srgb, var(--neon) 40%, #fff);
+  --accent-ink: #000;
+  --shadow: 0 0 18px color-mix(in srgb, var(--neon) 24%, transparent), 0 10px 30px rgba(0,0,0,.6);
   --glow: 0 0 2px #fff8, 0 0 8px var(--neon), 0 0 18px var(--neon), 0 0 36px color-mix(in srgb, var(--neon) 60%, transparent);
 }
-:root { --brick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='132' height='66'%3E%3Crect width='132' height='66' fill='%23100c0a'/%3E%3Cg fill='%23301f17'%3E%3Crect x='2' y='2' width='62' height='29' rx='2'/%3E%3Crect x='68' y='2' width='62' height='29' rx='2' fill='%2329190f'/%3E%3Crect x='-31' y='35' width='62' height='29' rx='2' fill='%23271a13'/%3E%3Crect x='35' y='35' width='62' height='29' rx='2'/%3E%3Crect x='101' y='35' width='62' height='29' rx='2' fill='%23271a13'/%3E%3C/g%3E%3C/svg%3E"); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -95,7 +106,7 @@ h2 small { font-weight: 500; }
 .dots i:nth-child(4) { background: #c56cf0; animation-delay: .42s; }
 @keyframes dotpulse { 0%, 100% { transform: translateY(0); opacity: .5; } 50% { transform: translateY(-9px); opacity: 1; } }
 /* Навигационный куб (правый верхний угол, под кнопками видов) */
-#canvas canvas.viewcube { position: absolute; inset: auto 16px auto auto; top: 60px; z-index: 5; width: 92px; height: 92px; cursor: pointer; animation: fadeIn .6s ease .2s both; touch-action: manipulation; }
+#canvas canvas.viewcube { position: absolute; inset: auto 12px auto auto; top: 56px; z-index: 5; width: 128px; height: 128px; cursor: pointer; animation: fadeIn .6s ease .2s both; touch-action: manipulation; }
 /* Легенда материалов (ЛДСП/МДФ/ХДФ) */
 .matlegend { position: absolute; left: 14px; bottom: 14px; top: auto; z-index: 5; display: flex; gap: 10px; padding: 7px 12px; font-family: var(--gost); font-weight: 800; font-size: 14px; animation: fadeIn .6s ease .2s both; }
 .matlegend .ldsp { color: #2f6bff; }
@@ -644,41 +655,39 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .dots i:nth-child(1) { background: #2b2724; } .dots i:nth-child(2) { background: #8c7a66; }
 .dots i:nth-child(3) { background: #c9b9a5; } .dots i:nth-child(4) { background: #5d544b; }
 
-/* ---------- тёмная тема: неон */
-:root[data-theme="dark"] body { background: var(--stage); background-attachment: fixed; }
-:root[data-theme="dark"] .view3d::after { background: radial-gradient(120% 95% at 50% 40%, transparent 55%, rgba(0,0,0,.55)); }
-:root[data-theme="dark"] .brand, :root[data-theme="dark"] .hero h1 b, :root[data-theme="dark"] .homehead h1, :root[data-theme="dark"] .dochead h1 {
-  color: color-mix(in srgb, var(--neon) 35%, #fff); text-shadow: var(--glow); animation: neonOn 1.6s steps(1) both; }
-:root[data-theme="dark"] .brand .logo { filter: drop-shadow(0 0 6px var(--neon)); }
-:root[data-theme="dark"] .title { color: var(--ink); }
-:root[data-theme="dark"] .glass { border: 1px solid var(--glass-line); box-shadow: var(--shadow), inset 0 0 12px color-mix(in srgb, var(--neon) 10%, transparent); }
-:root[data-theme="dark"] .tabind, :root[data-theme="dark"] .segind {
+/* ---------- неон (data-neon="on"), в светлой и в тёмной теме */
+:root[data-neon="on"] .brand, :root[data-neon="on"] .hero h1 b, :root[data-neon="on"] .homehead h1, :root[data-neon="on"] .dochead h1 {
+  color: var(--neon-ink); text-shadow: var(--glow); animation: neonOn 1.6s steps(1) both; }
+:root[data-neon="on"] .brand .logo { filter: drop-shadow(0 0 6px var(--neon)); }
+:root[data-neon="on"] .title { color: var(--ink); }
+:root[data-neon="on"] .glass { border: 1px solid var(--glass-line); box-shadow: var(--shadow), inset 0 0 12px color-mix(in srgb, var(--neon) 10%, transparent); }
+:root[data-neon="on"] .tabind, :root[data-neon="on"] .segind {
   background: transparent; border: 1.5px solid var(--neon); box-shadow: 0 0 6px var(--neon), 0 0 16px color-mix(in srgb, var(--neon) 55%, transparent), inset 0 0 8px color-mix(in srgb, var(--neon) 45%, transparent); }
-:root[data-theme="dark"] .tabs button.on, :root[data-theme="dark"] .seg button.on { color: color-mix(in srgb, var(--neon) 30%, #fff); text-shadow: 0 0 6px var(--neon), 0 0 14px var(--neon); }
-:root[data-theme="dark"] .btn.icon { border-color: color-mix(in srgb, var(--neon) 40%, transparent); color: color-mix(in srgb, var(--neon) 30%, #fff); }
-:root[data-theme="dark"] .btn.icon:hover, :root[data-theme="dark"] .tools button:hover, :root[data-theme="dark"] .dock button:hover {
+:root[data-neon="on"] .tabs button.on, :root[data-neon="on"] .seg button.on { color: var(--neon-ink); text-shadow: 0 0 6px var(--neon), 0 0 14px var(--neon); }
+:root[data-neon="on"] .btn.icon { border-color: color-mix(in srgb, var(--neon) 40%, transparent); color: var(--neon-ink); }
+:root[data-neon="on"] .btn.icon:hover, :root[data-neon="on"] .tools button:hover, :root[data-neon="on"] .dock button:hover {
   border-color: var(--neon); box-shadow: 0 0 8px var(--neon), inset 0 0 6px color-mix(in srgb, var(--neon) 40%, transparent); background: transparent; }
-:root[data-theme="dark"] .btn.icon svg { filter: drop-shadow(0 0 3px var(--neon)); }
-:root[data-theme="dark"] .btn.grad, :root[data-theme="dark"] .pill:not(.ghost), :root[data-theme="dark"] .wtabs button.on {
-  background: transparent; color: color-mix(in srgb, var(--neon) 25%, #fff); border: 1.5px solid var(--neon);
+:root[data-neon="on"] .btn.icon svg { filter: drop-shadow(0 0 3px var(--neon)); }
+:root[data-neon="on"] .btn.grad, :root[data-neon="on"] .pill:not(.ghost), :root[data-neon="on"] .wtabs button.on {
+  background: transparent; color: var(--neon-ink); border: 1.5px solid var(--neon);
   box-shadow: 0 0 8px var(--neon), 0 0 22px color-mix(in srgb, var(--neon) 45%, transparent), inset 0 0 10px color-mix(in srgb, var(--neon) 40%, transparent);
   text-shadow: 0 0 6px var(--neon); }
-:root[data-theme="dark"] .btn.grad:hover { filter: none; background: color-mix(in srgb, var(--neon) 14%, transparent); }
-:root[data-theme="dark"] .dock .tg.on, :root[data-theme="dark"] .tools .ico.on, :root[data-theme="dark"] .dock .dl { color: color-mix(in srgb, var(--neon) 30%, #fff); text-shadow: 0 0 6px var(--neon); }
-:root[data-theme="dark"] .sw.on i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 10px var(--neon); }
-:root[data-theme="dark"] .sw.on i::after { background: var(--neon); box-shadow: 0 0 8px var(--neon); }
-:root[data-theme="dark"] .mcard, :root[data-theme="dark"] .feat, :root[data-theme="dark"] .prow, :root[data-theme="dark"] .ckrow, :root[data-theme="dark"] .folder {
-  background: rgba(20,16,13,.78); border-color: color-mix(in srgb, var(--neon) 22%, transparent); }
-:root[data-theme="dark"] .mcard:hover, :root[data-theme="dark"] .prow:hover, :root[data-theme="dark"] .ckrow:hover {
+:root[data-neon="on"] .btn.grad:hover { filter: none; background: color-mix(in srgb, var(--neon) 14%, transparent); }
+:root[data-neon="on"] .dock .tg.on, :root[data-neon="on"] .tools .ico.on, :root[data-neon="on"] .dock .dl { color: var(--neon-ink); text-shadow: 0 0 6px var(--neon); }
+:root[data-neon="on"] .sw.on i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 10px var(--neon); }
+:root[data-neon="on"] .sw.on i::after { background: var(--neon); box-shadow: 0 0 8px var(--neon); }
+:root[data-neon="on"] .mcard, :root[data-neon="on"] .feat, :root[data-neon="on"] .prow, :root[data-neon="on"] .ckrow, :root[data-neon="on"] .folder {
+  border-color: color-mix(in srgb, var(--neon) 30%, transparent); }
+:root[data-neon="on"] .mcard:hover, :root[data-neon="on"] .prow:hover, :root[data-neon="on"] .ckrow:hover {
   border-color: var(--neon); box-shadow: 0 0 10px color-mix(in srgb, var(--neon) 70%, transparent), 0 0 28px color-mix(in srgb, var(--neon) 30%, transparent); }
-:root[data-theme="dark"] .mcard::before { background: var(--neon); box-shadow: 0 0 10px var(--neon); }
-:root[data-theme="dark"] .mcard .mi, :root[data-theme="dark"] .feat .ic { background: transparent; color: color-mix(in srgb, var(--neon) 30%, #fff); box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 10px var(--neon); }
-:root[data-theme="dark"] .num { background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 8px var(--neon); text-shadow: 0 0 5px var(--neon); }
-:root[data-theme="dark"] .cube3d .f { background: transparent; border: 2px solid var(--neon); box-shadow: 0 0 12px var(--neon), inset 0 0 12px var(--neon); }
-:root[data-theme="dark"] .hero::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--neon) 26%, transparent), transparent); }
-:root[data-theme="dark"] input:focus { box-shadow: 0 0 0 1px var(--neon), 0 0 12px color-mix(in srgb, var(--neon) 50%, transparent); }
-:root[data-theme="dark"] .mbox { box-shadow: 0 0 0 1px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 40px color-mix(in srgb, var(--neon) 18%, transparent), 0 30px 80px rgba(0,0,0,.6); }
-:root[data-theme="dark"] .dots i { background: var(--neon) !important; box-shadow: 0 0 10px var(--neon); }
+:root[data-neon="on"] .mcard::before { background: var(--neon); box-shadow: 0 0 10px var(--neon); }
+:root[data-neon="on"] .mcard .mi, :root[data-neon="on"] .feat .ic { background: transparent; color: var(--neon-ink); box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 10px var(--neon); }
+:root[data-neon="on"] .num { background: transparent; color: var(--neon-ink); box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 8px var(--neon); text-shadow: 0 0 5px var(--neon); }
+:root[data-neon="on"] .cube3d .f { background: transparent; border: 2px solid var(--neon); box-shadow: 0 0 12px var(--neon), inset 0 0 12px var(--neon); }
+:root[data-neon="on"] .hero::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--neon) 26%, transparent), transparent); }
+:root[data-neon="on"] input:focus { box-shadow: 0 0 0 1px var(--neon), 0 0 12px color-mix(in srgb, var(--neon) 50%, transparent); }
+:root[data-neon="on"] .mbox { box-shadow: 0 0 0 1px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 40px color-mix(in srgb, var(--neon) 18%, transparent), 0 30px 80px rgba(0,0,0,.6); }
+:root[data-neon="on"] .dots i { background: var(--neon) !important; box-shadow: 0 0 10px var(--neon); }
 @keyframes neonOn { 0% { opacity: .15; } 8% { opacity: 1; } 12% { opacity: .3; } 18% { opacity: 1; } 22% { opacity: .5; } 30%, 100% { opacity: 1; } }
 
 /* выбор цвета неона (Профиль и бренд) */
@@ -687,5 +696,47 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .neonpal button::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; border: 2px solid var(--c); box-shadow: 0 0 6px var(--c), inset 0 0 4px var(--c); }
 .neonpal button.on { border-color: var(--c); box-shadow: 0 0 10px var(--c); }
 .neonpal input[type=color] { width: 34px; height: 34px; border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; }
-.neonprev { margin-top: 8px; padding: 14px; border-radius: 14px; text-align: center; font-size: 22px; letter-spacing: 3px; background: linear-gradient(rgba(8,6,5,.35), rgba(8,6,5,.6)), var(--brick) 0 0 / 132px 66px; color: color-mix(in srgb, var(--neon) 35%, #fff); text-shadow: var(--glow, 0 0 2px #fff8, 0 0 8px var(--neon), 0 0 18px var(--neon)); }
+.neonprev { margin-top: 8px; padding: 14px; border-radius: 14px; text-align: center; font-size: 22px; letter-spacing: 3px; background: #000; color: color-mix(in srgb, var(--neon) 40%, #fff); text-shadow: var(--glow, 0 0 2px #fff8, 0 0 8px var(--neon), 0 0 18px var(--neon)); }
 .neonprev { --glow: 0 0 2px #fff8, 0 0 8px var(--neon), 0 0 18px var(--neon), 0 0 36px var(--neon); }
+
+:root[data-theme="dark"] .tabind, :root[data-theme="dark"] .segind { box-shadow: 0 3px 12px rgba(0,0,0,.6); }
+:root[data-theme="dark"] .modal { background: rgba(0,0,0,.6); }
+:root[data-theme="dark"] .view3d::after { background: none; }
+
+/* ---------- значки / надписи (data-ui) */
+.ic { display: inline-flex; flex: none; }
+.ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tabs button, .seg button, .dock button, .tools button, .dock .dl, .expl { display: inline-flex; align-items: center; gap: 6px; }
+:root[data-ui="text"] .ic { display: none; }
+:root[data-ui="icons"] .tx { display: none; }
+:root[data-ui="icons"] .pop .tx { display: inline; }
+:root[data-ui="icons"] .actions .btn > span { display: none; }
+:root[data-ui="icons"] .tabs button { padding: 7px 11px; }
+:root[data-ui="icons"] .seg button, :root[data-ui="icons"] .dock button, :root[data-ui="icons"] .dock .dl { padding: 7px 10px; }
+:root[data-ui="icons"] .expl { padding: 0 6px; }
+.pop .ic svg { width: 16px; height: 16px; }
+
+/* ---------- подсказка */
+.tip { position: fixed; z-index: 90; max-width: 300px; padding: 7px 11px; border-radius: 10px; pointer-events: none;
+  background: #1f1b17; color: #f6f2ec; font-size: 13px; line-height: 1.35; box-shadow: 0 8px 24px rgba(0,0,0,.25);
+  opacity: 0; transform: translateY(-4px); transition: opacity .15s, transform .15s var(--ease); }
+.tip.show { opacity: 1; transform: none; }
+:root[data-theme="dark"] .tip { background: #f2f0ed; color: #111; }
+:root[data-neon="on"] .tip { background: #0b0b0b; color: #fff; border: 1px solid var(--neon); box-shadow: 0 0 10px var(--neon); }
+
+/* ---------- панель «Оформление» */
+.stylepop { position: fixed; z-index: 70; top: 64px; right: 14px; width: min(320px, calc(100% - 28px)); padding: 14px; display: flex; flex-direction: column; gap: 12px; animation: dropIn .25s var(--ease); }
+.stylepop .spr { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stylepop .spr.col { flex-direction: column; align-items: stretch; }
+.stylepop .spr > b { font-size: 13px; color: var(--muted); font-weight: 700; }
+.stylepop .sw { width: auto; padding: 4px 0; gap: 10px; }
+.stylepop .sw:hover, .stylepop .sw.on { background: none; color: var(--ink); box-shadow: none; border: 0; text-shadow: none; }
+.seg2 { display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.seg2 button { border: 0; background: transparent; border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); }
+.seg2 button.on { background: var(--accent); color: var(--accent-ink); }
+.spr.col .seg2 { display: flex; } .spr.col .seg2 button { flex: 1; }
+:root[data-neon="off"] #stNeonRow { opacity: .45; }
+#styleBtn.on { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+:root[data-neon="on"] .seg2 button.on { background: transparent; color: var(--neon-ink); box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 10px var(--neon); }
+@media (max-width: 760px) { .stylepop { top: 56px; right: 10px; } }
+:root[data-neon="on"] #canvas canvas.viewcube { filter: drop-shadow(0 0 4px var(--neon)); }
