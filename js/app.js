@@ -105,6 +105,7 @@ function helpDialog() {
       <li><b>Авторазмеры</b> — ширина и высота каждого шкафа прямо на его лицевой стороне. Выберите блок в списке слева — покажутся его размеры и просветы между полками.</li>
       <li><b>Скрыть фасады</b> — прячет двери/фасады и показывает синие внутренние размеры; съёмные полки подписаны «Съёмная полка».</li>
       <li><b>Посадка на замер</b> — зелёные отступы изделия от стен, пола и потолка.</li>
+      <li><b>Панель «Размеры»</b> (кнопка внизу) — общие габариты и размеры по шкафам отдельно, ползунок размера цифр, палитра цвета размеров и <b>линейка</b>: щёлкните две точки на модели — появится размер между ними (точка прилипает к углам деталей, Esc — отмена).</li>
       <li><b>Прятать стены</b> — автоматически убирает стены/пол/потолок, когда они закрывают обзор.</li>
     </ul>
     <h3>Ещё</h3>
@@ -955,7 +956,7 @@ async function openModel(id, opts = {}) {
     matLegend(viewer);
   } catch (e) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
-    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, ghost: false };
+    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
   $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.select(null); partCard(null); viewer.setExplode(0, true); $('#explode').value = 0; viewer.setBlock(''); };
@@ -996,6 +997,58 @@ async function openModel(id, opts = {}) {
     const n = viewer.setFit2(on);
     if (on && !n) toast('Не удалось определить стены/пол/потолок в этой модели для посадки на замер.', 4600);
   };
+  // ---- Панель «Размеры»: общие / по шкафам, размер цифр, цвет, линейка
+  {
+    const panel = $('#dimPanel'), bPanel = $('#bDimPanel');
+    const PAL = [null, 0xd81e2c, 0x1e5fd6, 0x1f9d55, 0xe8590c, 0x8b5cf6, 0xdb2777, 0x0891b2, 0x111827];
+    const saved = store.get('bqr-dimopts', {});
+    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, scale: +saved.scale || 1, color: saved.color ?? null };
+    if (viewer.setDimOpts) viewer.setDimOpts(opts);
+    const save = () => store.set('bqr-dimopts', viewer.dimOpts || opts);
+    const sync = () => {
+      const dimsOn = $('#bDims').classList.contains('on');
+      $('#dOverall').classList.toggle('on', opts.overall); $('#dBlocks').classList.toggle('on', opts.blocks);
+      $('#dOverall').classList.toggle('off-parent', !dimsOn); $('#dBlocks').classList.toggle('off-parent', !dimsOn);
+      const any = dimsOn || $('#bFacade').classList.contains('on') || $('#bFit').classList.contains('on') || (viewer.measureCount && viewer.measureCount() > 0);
+      bPanel.classList.toggle('has-on', !!any);
+      bPanel.classList.toggle('on', !panel.hidden);
+    };
+    const setRuler = on => {
+      if (!viewer.setMeasure) return;
+      viewer.setMeasure(on); $('#bRuler').classList.toggle('on', on);
+      $('#bRuler').querySelector('span').textContent = on ? 'Линейка вкл.' : 'Линейка';
+    };
+    const openPanel = on => {
+      panel.hidden = !on;
+      if (on && !$('#objPanel').hidden) openTree(false);
+      if (!on) setRuler(false);
+      sync();
+    };
+    bPanel.onclick = () => openPanel(panel.hidden);
+    $('#dimClose').onclick = () => openPanel(false);
+    $('#bObj').addEventListener('click', () => { if (!panel.hidden) openPanel(false); });
+    const turnDimsOn = () => { if (!$('#bDims').classList.contains('on')) $('#bDims').click(); };
+    $('#dOverall').onclick = () => { opts.overall = !opts.overall; viewer.setDimOpts({ overall: opts.overall }); if (opts.overall) turnDimsOn(); save(); sync(); };
+    $('#dBlocks').onclick = () => { opts.blocks = !opts.blocks; viewer.setDimOpts({ blocks: opts.blocks }); if (opts.blocks) turnDimsOn(); save(); sync(); };
+    for (const id of ['#bDims', '#bFacade', '#bFit']) $(id).addEventListener('click', () => setTimeout(sync, 0));
+    const sc = $('#dScale');
+    sc.value = Math.round(opts.scale * 100); $('#dScaleV').textContent = sc.value + '%';
+    sc.oninput = () => { $('#dScaleV').textContent = sc.value + '%'; };
+    sc.onchange = () => { opts.scale = sc.value / 100; viewer.setDimOpts({ scale: opts.scale }); save(); };
+    const hex = c => '#' + c.toString(16).padStart(6, '0');
+    $('#dPal').innerHTML = PAL.map(c => `<button data-c="${c ?? ''}" class="${c === null ? 'auto' : ''}${(c ?? null) === opts.color ? ' on' : ''}" title="${c === null ? 'Как обычно: красные, синие, зелёные' : hex(c)}" ${c === null ? '' : `style="background:${hex(c)}"`}></button>`).join('');
+    $('#dPal').onclick = e => {
+      const b = e.target.closest('button[data-c]'); if (!b) return;
+      opts.color = b.dataset.c === '' ? null : +b.dataset.c;
+      $('#dPal').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+      viewer.setDimOpts({ color: opts.color }); save();
+    };
+    $('#bRuler').onclick = () => setRuler(!viewer.measuring);
+    $('#bRulerClr').onclick = () => { if (viewer.clearMeasures) viewer.clearMeasures(); sync(); };
+    viewer.onMeasure = () => sync();
+    if (!window.__rulEsc) { window.__rulEsc = true; document.addEventListener('keydown', e => { if (e.key === 'Escape' && window.profi3d && window.profi3d.cancelMeasure) window.profi3d.cancelMeasure(); }); }
+    sync();
+  }
   const bRoom = $('#bRoom');
   if (bRoom) bRoom.onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setAutoRoom(e.currentTarget.classList.contains('on')); };
   const bShot = $('#bShot');

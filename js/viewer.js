@@ -40,6 +40,9 @@ export class Viewer {
     this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false; this.dims = false; this.dimGroup = null;
     this.hideFacades = false; this.innerGroup = null; this._facades = null;
     this.fit2 = false; this.fitGroup = null;
+    // Настройки размеров (панель «Размеры»): общие / по шкафам, масштаб цифр, свой цвет.
+    this.dimOpts = { overall: true, blocks: true, scale: 1, color: null };
+    this.measuring = false; this.measureGroup = null; this._mA = null;
     this.autoRoom = true; this._occluded = new Set(); this._furnBox = null;
     this.updateTheme();
     this.camera = new THREE.PerspectiveCamera(40, 1, 5, 200000);
@@ -514,6 +517,7 @@ export class Viewer {
     if (this.dims) this.rebuildDims();
     if (this.hideFacades && this.items) { if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; } this.buildInnerDims(); }
     if (this.fit2 && this.items) { if (this.fitGroup) { this.scene.remove(this.fitGroup); disposeTree(this.fitGroup); this.fitGroup = null; } this.buildFitDims(); }
+    if (this.measures && this.measures.length) this._rebuildMeasures();
     if (this.items) this.applyVisibility(); else this.render && this.renderer && this.render();
   }
 
@@ -596,6 +600,15 @@ export class Viewer {
   rebuildDims() {
     if (this.dimGroup) { this.scene.remove(this.dimGroup); disposeTree(this.dimGroup); this.dimGroup = null; }
     if (this.dims) { this.buildDims(); if (this.dimGroup) this.dimGroup.visible = true; }
+    this.render();
+  }
+  // Новые настройки размеров — перестраиваем все включённые размеры (красные, синие, зелёные, замеры).
+  setDimOpts(o) {
+    Object.assign(this.dimOpts, o);
+    if (this.dims) this.rebuildDims();
+    if (this.hideFacades && this.items) { if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; } this.buildInnerDims(); }
+    if (this.fit2 && this.items) { if (this.fitGroup) { this.scene.remove(this.fitGroup); disposeTree(this.fitGroup); this.fitGroup = null; } this.buildFitDims(); }
+    this._rebuildMeasures();
     this.render();
   }
 
@@ -934,7 +947,7 @@ export class Viewer {
     if (!this.items || !this.items.length) return;
     const g = this.dimGroup = new THREE.Group(); this.scene.add(g); this._g = g;
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
-    this.dimColor = this.dark ? 0xff9f9f : 0xd81e2c;      // контрастный к теме «чертёжный» красный
+    this.dimColor = this.dimOpts.color ?? (this.dark ? 0xff9f9f : 0xd81e2c);      // свой цвет или «чертёжный» красный
     // Как у nikdimigr: размеры не висят перед изделием, а лежат НА лицевой плоскости каждого шкафа,
     // внутри его контура: ширина — под верхней кромкой, высота — у левой кромки. Подписи плоские,
     // лежат на той же плоскости; что закрыто другими деталями — не видно (depthTest).
@@ -952,16 +965,25 @@ export class Viewer {
         && !(this.hideFacades && fac.has(it.part))) { r.core.union(it.box); (r.coreItems = r.coreItems || []).push(it); }
     }
     this._dimSeen = [];
+    // Шкаф: есть фасады, «бок/стенка/стойка» в названии или хотя бы две вертикальные панели почти во всю высоту
+    // (открытые стеллажи без фасадов, боковины названы «Стойка Л/П»).
+    const isCabinet = r => {
+      if (r.items.some(it => fac.has(it.part) || /бок|стенк|стойк/i.test((it.part.group || '') + ' ' + (it.part.name || '')))) return true;
+      const H = r.box.max.y - r.box.min.y;
+      return r.items.filter(it => it.part.m && Math.abs(new THREE.Vector3(it.part.m[9], it.part.m[10], it.part.m[11]).normalize().y) < 0.3
+        && it.box.max.y - it.box.min.y >= H * 0.6).length >= 2;
+    };
     for (const [name, r] of blocks) {
       if (r.items.length < 3 && !this.block) continue;      // одиночные детали (стеновая панель «с») — без размеров
       // Шкаф — это корпус (боковины) или фасады; блок из одних планок/цоколей («PL») не меряем.
-      if (!this.block && !r.items.some(it => fac.has(it.part) || /бок|стенк/i.test((it.part.group || '') + ' ' + (it.part.name || '')))) continue;
+      if (!this.block && !this.dimOpts.blocks) continue;    // «По шкафам» выключено
+      if (!this.block && !isCabinet(r)) continue;
       const B = r.core.isEmpty() ? r.box : r.core, fr = this._blockFront(r.items, fac, B);
       this._faceDims(B, fr, !!this.block, r.coreItems || r.items);
       if (this.block) this._shelfGaps(r.items, fac, B, fr);
       void name;
     }
-    if (!this.block) this._overallDims(blocks);
+    if (!this.block && this.dimOpts.overall) this._overallDims(blocks);
     this.render();
   }
 
@@ -1009,6 +1031,21 @@ export class Viewer {
       ax += Math.abs(n.x) * area; az += Math.abs(n.z) * area;
       const fc = it.box.getCenter(new THREE.Vector3());
       sx += (fc.x - c.x) * area; sz += (fc.z - c.z) * area;
+    }
+    if (ax + az === 0) {
+      // Фасадов нет (открытый шкаф): лицо — напротив задней стенки (ХДФ/задняя), иначе — к центру модели.
+      let bx = 0, bz = 0, bw = 0;
+      for (const it of items) {
+        if (!/хдф|задн|двп/i.test((it.part.name || '') + ' ' + (it.part.mat || '')) || !it.part.m) continue;
+        const n = new THREE.Vector3(it.part.m[9], it.part.m[10], it.part.m[11]).normalize();
+        if (Math.abs(n.y) > 0.3) continue;
+        const fc = it.box.getCenter(new THREE.Vector3()), w = it.box.getSize(new THREE.Vector3());
+        const area = Math.max(w.x, w.z) * w.y; bx += (fc.x - c.x) * area; bz += (fc.z - c.z) * area; bw += area;
+      }
+      if (bw > 0) { if (Math.abs(bx) > Math.abs(bz)) return { axis: 'x', sign: bx > 0 ? -1 : 1 }; return { axis: 'z', sign: bz > 0 ? -1 : 1 }; }
+      const mc = this.bbox.getCenter(new THREE.Vector3()), dx = mc.x - c.x, dz = mc.z - c.z;
+      if (Math.abs(dx) > Math.abs(dz) * 1.2) return { axis: 'x', sign: dx < 0 ? -1 : 1 };
+      return { axis: 'z', sign: dz < 0 ? -1 : 1 };
     }
     if (ax > az * 1.5) return { axis: 'x', sign: sx < 0 ? -1 : 1 };
     return { axis: 'z', sign: sz < 0 ? -1 : 1 };
@@ -1085,7 +1122,8 @@ export class Viewer {
       this._dimSeen.push([a.clone(), b.clone()]);
     }
     const along = b.clone().sub(a).normalize();
-    const col = this.dimColor;
+    const col = this.dimColor, h0 = h;
+    h = h * (this.dimOpts.scale || 1);     // засечки и отступ цифры — по масштабу; саму цифру масштабирует _flatLabel
     const line = (pts, w) => {
       const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
         new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: w }));
@@ -1102,10 +1140,11 @@ export class Viewer {
     // Сторона цифры — та, куда «вверх» текста смотрит в сторону side, иначе с другой стороны линии.
     const off = ty.dot(side) >= 0 ? 1 : -1;
     mid.add(ty.clone().multiplyScalar(off * h * 0.62)).add(n.clone().multiplyScalar(0.5));
-    this._flatLabel(text, mid, tx, ty, n, Math.min(h, len * 0.45));
+    this._flatLabel(text, mid, tx, ty, n, Math.min(h0, len * 0.45));
   }
 
   _flatLabel(text, pos, tx, ty, n, h) {
+    h *= this.dimOpts.scale || 1;
     const fs = 64, pad = 10;
     const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
     const font = `700 ${fs}px 'GOST A','Arial Narrow',Manrope,Arial,sans-serif`;
@@ -1156,6 +1195,7 @@ export class Viewer {
   }
   // Подпись размера — спрайт с текстом (пилюля цвета размеров), всегда повёрнут к камере.
   _label(text, pos, h) {
+    h *= this.dimOpts.scale || 1;
     const lines = String(text).split('\n'), fs = 54, padX = 22, padY = 12, lh = fs * 1.15;
     const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
     const font = `700 ${fs}px 'GOST A','Arial Narrow',Manrope,Arial,sans-serif`;
@@ -1419,14 +1459,17 @@ export class Viewer {
     cv.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
     // Двойной щелчок по двери или ящику — открыть / закрыть.
     cv.addEventListener('dblclick', e => {
+      if (this.measuring) return;
       const r = cv.getBoundingClientRect();
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v, this.camera);
       const hit = ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false)[0];
       if (hit && hit.object.userData.item.mover) this.toggleMover(hit.object.userData.item.mover);
     });
+    cv.addEventListener('pointermove', e => { if (this.measuring) this._measureMove(e); });
     cv.addEventListener('pointerup', e => {
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+      if (this.measuring) { this._measureClick(e); return; }
       const r = cv.getBoundingClientRect();
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v, this.camera);
@@ -1434,6 +1477,84 @@ export class Viewer {
       const hit = ray.intersectObjects(meshes, false)[0];
       this.onPick(hit ? hit.object.userData.item.part : null);
     });
+  }
+
+  // ---------------------------------------------------------------- линейка (замер мышью)
+  // Щелчок — первая точка, второй щелчок — вторая: рисуется размер между ними (в мм).
+  // Точка прилипает к ближайшей вершине детали (угол, кромка) в радиусе ~14 px.
+  setMeasure(on) {
+    this.measuring = on; this._mA = null; this._clearTemp();
+    this.renderer.domElement.style.cursor = on ? 'crosshair' : '';
+    this.render();
+  }
+  clearMeasures() { this.measures = []; this._mA = null; this._clearTemp(); this._rebuildMeasures(); }
+  cancelMeasure() { this._mA = null; this._clearTemp(); this.render(); }
+  measureCount() { return (this.measures || []).length; }
+  _measureColor() { return this.dimOpts.color ?? (this.dark ? 0xffb066 : 0xe8590c); }
+  _measureH() { const s = this.bbox.getSize(new THREE.Vector3()); return Math.min(Math.max(Math.max(s.x, s.y, s.z) * 0.022, 30), 110); }
+  _measureHit(e) {
+    const cv = this.renderer.domElement, r = cv.getBoundingClientRect();
+    const v = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    const ray = new THREE.Raycaster(); ray.setFromCamera(v, this.camera);
+    const meshes = this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh);
+    const hit = ray.intersectObjects(meshes, false)[0];
+    if (!hit) return null;
+    // Привязка к вершине
+    const pos = hit.object.geometry.attributes.position, m = hit.object.matrixWorld;
+    const P = new THREE.Vector3(), Q = new THREE.Vector3();
+    let best = null, bd = 14 * 14;
+    for (let i = 0; i < pos.count; i++) {
+      P.fromBufferAttribute(pos, i).applyMatrix4(m);
+      Q.copy(P).project(this.camera);
+      const dx = (Q.x - v.x) * r.width / 2, dy = (Q.y - v.y) * r.height / 2, d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = P.clone(); }
+    }
+    return best || hit.point.clone();
+  }
+  _measureClick(e) {
+    const p = this._measureHit(e);
+    if (!p) return;
+    if (!this._mA) { this._mA = p; this._drawTemp(p, p); return; }
+    (this.measures = this.measures || []).push([this._mA, p]);
+    this._mA = null; this._clearTemp(); this._rebuildMeasures();
+    if (this.onMeasure) this.onMeasure(this.measures.length);
+  }
+  _measureMove(e) {
+    if (!this._mA || this._mvPending) return;
+    this._mvPending = true;
+    requestAnimationFrame(() => { this._mvPending = false; const p = this._measureHit(e); if (p && this._mA) this._drawTemp(this._mA, p); });
+  }
+  _clearTemp() { if (this._mTemp) { this.scene.remove(this._mTemp); disposeTree(this._mTemp); this._mTemp = null; } }
+  _drawTemp(a, b) {
+    this._clearTemp();
+    const g = this._mTemp = new THREE.Group(); this.scene.add(g);
+    this._drawMeasure(g, a, b, true);
+    this.render();
+  }
+  _rebuildMeasures() {
+    if (this.measureGroup) { this.scene.remove(this.measureGroup); disposeTree(this.measureGroup); this.measureGroup = null; }
+    if (this.measures && this.measures.length) {
+      const g = this.measureGroup = new THREE.Group(); this.scene.add(g);
+      for (const [a, b] of this.measures) this._drawMeasure(g, a, b, false);
+    }
+    this.render();
+  }
+  _drawMeasure(g, a, b, temp) {
+    const col = this._measureColor(), h = this._measureH() * (this.dimOpts.scale || 1);
+    const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]),
+      new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: temp ? 0.7 : 1 }));
+    ln.renderOrder = 1001; g.add(ln);
+    const r = h * 0.09;
+    for (const p of a.distanceTo(b) > 0.5 ? [a, b] : [a]) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true }));
+      dot.position.copy(p); dot.renderOrder = 1001; g.add(dot);
+    }
+    const d = a.distanceTo(b);
+    if (d < 0.5) return;
+    const keepG = this._g, keepC = this.dimColor, keepS = this.dimOpts.scale;
+    this._g = g; this.dimColor = col; this.dimOpts.scale = 1;
+    this._label(rmm(d), a.clone().add(b).multiplyScalar(0.5).add(new THREE.Vector3(0, h * 0.7, 0)), h);
+    this._g = keepG; this.dimColor = keepC; this.dimOpts.scale = keepS;
   }
 
   toggleHoles(on) { this.holeGroup.visible = on; this.render(); }

@@ -10,20 +10,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="css/app.css?v=202612071025">
+<link rel="stylesheet" href="css/app.css?v=202612071037">
 <script>try { var t = localStorage.getItem('bqr-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612071025",
-  "./js/assembly.js": "./js/assembly.js?v=202612071025",
-  "./js/backend.js": "./js/backend.js?v=202612071025",
-  "./js/drawing.js": "./js/drawing.js?v=202612071025",
-  "./js/i18n.js": "./js/i18n.js?v=202612071025",
-  "./js/labels.js": "./js/labels.js?v=202612071025",
-  "./js/model.js": "./js/model.js?v=202612071025",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612071025",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612071025",
-  "./js/viewer.js": "./js/viewer.js?v=202612071025",
+  "./js/app.js": "./js/app.js?v=202612071037",
+  "./js/assembly.js": "./js/assembly.js?v=202612071037",
+  "./js/backend.js": "./js/backend.js?v=202612071037",
+  "./js/drawing.js": "./js/drawing.js?v=202612071037",
+  "./js/i18n.js": "./js/i18n.js?v=202612071037",
+  "./js/labels.js": "./js/labels.js?v=202612071037",
+  "./js/model.js": "./js/model.js?v=202612071037",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612071037",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612071037",
+  "./js/viewer.js": "./js/viewer.js?v=202612071037",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
@@ -86,14 +86,7 @@
           <button id="bRoom" class="tg on" title="Прятать стены: автоматически скрывает стены, пол и потолок, когда они закрывают изделие от камеры">Прятать стены</button>
         </div>
       </div>
-      <div class="grp">
-        <button class="gbtn" title="Размеры: авторазмеры, внутренние размеры без фасадов, посадка на замер">Размеры<i class="gdot"></i><b class="car">▾</b></button>
-        <div class="pop glass">
-          <button id="bDims" class="tg" title="Авторазмеры: ширина и высота каждого шкафа на его лицевой стороне. Выберите блок слева — покажутся его размеры и просветы между полками">Авторазмеры</button>
-          <button id="bFacade" class="tg" title="Скрыть фасады: прячет двери и фасады, показывает синие размеры между полками и штангами, внутренние размеры ящиков; съёмные полки подписаны «Съёмная полка»">Скрыть фасады</button>
-          <button id="bFit" class="tg" title="Посадка на замер: зелёные размеры отступов изделия от стен, пола и потолка (по блокам)">Посадка на замер</button>
-        </div>
-      </div>
+      <button id="bDimPanel" class="tg gbtn" title="Размеры: общие и по шкафам, внутренние, посадка на замер, линейка, размер и цвет цифр">Размеры<i class="gdot"></i></button>
       <div class="grp">
         <button class="gbtn" title="Заметки, скриншот">Ещё<b class="car">▾</b></button>
         <div class="pop glass">
@@ -104,6 +97,26 @@
       <label class="expl" title="Разнести детали"><span>Разнести</span><input id="explode" type="range" min="0" max="100" value="0"></label>
     </div>
     <div id="card" class="card glass" hidden></div>
+    <div id="dimPanel" class="dimpanel glass" hidden>
+      <div class="oph"><b>Размеры</b><span class="sp"></span><button id="dimClose" class="btn ghost icon" title="Закрыть">✕</button></div>
+      <div class="dpb">
+        <button id="bDims" class="sw" title="Авторазмеры: ширина, высота и глубина шкафов и всего изделия"><span>Авторазмеры</span><i></i></button>
+        <button id="dOverall" class="sw sub on" title="Общие габариты всего изделия"><span>Общие габариты</span><i></i></button>
+        <button id="dBlocks" class="sw sub on" title="Габариты каждого шкафа на его лицевой стороне"><span>По шкафам</span><i></i></button>
+        <button id="bFacade" class="sw" title="Скрыть фасады: прячет двери и фасады, показывает синие размеры между полками и штангами, внутренние размеры ящиков; съёмные полки подписаны «Съёмная полка»"><span>Скрыть фасады</span><i></i></button>
+        <button id="bFit" class="sw" title="Посадка на замер: зелёные размеры отступов изделия от стен, пола и потолка"><span>Посадка на замер</span><i></i></button>
+        <div class="dsec"><span>Размер цифр</span><b id="dScaleV">100%</b></div>
+        <input id="dScale" type="range" min="50" max="250" step="10" value="100" title="Размер цифр и линий">
+        <div class="dsec"><span>Цвет размеров</span></div>
+        <div class="pal" id="dPal"></div>
+        <div class="dsec"><span>Линейка</span></div>
+        <div class="rul">
+          <button id="bRuler" class="pill" title="Замер мышью: щёлкните две точки на модели"><span>Линейка</span><i><svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg></i></button>
+          <button id="bRulerClr" class="pill ghost" title="Удалить все замеры"><span>Очистить</span><i><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></i></button>
+        </div>
+        <p class="hint" id="rulHint">Щёлкните две точки на модели — появится размер между ними. Точка прилипает к углам деталей. Esc — отменить.</p>
+      </div>
+    </div>
     <div id="objPanel" class="objpanel glass" hidden>
       <div class="oph"><b>Объекты</b><span class="sp"></span><button id="objShow" class="btn ghost">Показать всё</button><button id="objClose" class="btn ghost icon" title="Закрыть">✕</button></div>
       <div id="objTree" class="otree"></div>
@@ -136,6 +149,6 @@
 </div>
 
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612071025"></script>
+<script type="module" src="js/app.js?v=202612071037"></script>
 </body>
 </html>
