@@ -38,7 +38,7 @@ export function drawingSVG(p, { mirror = false } = {}) {
 
   const padL = f * 7, padB = f * 7, padT = f * 3, padR = f * 3;
   const out = [];
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" class="drw" viewBox="${-padL} ${-padT} ${W + padL + padR} ${H + padT + padB}" font-family="Arial, sans-serif">`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" class="drw" viewBox="${-padL} ${-padT} ${W + padL + padR} ${H + padT + padB}" font-family="'GOST A', 'Arial Narrow', Arial, sans-serif">`);
   out.push(`<rect x="${-padL}" y="${-padT}" width="${W + padL + padR}" height="${H + padT + padB}" fill="#fff"/>`);
 
   // Контур по элементам

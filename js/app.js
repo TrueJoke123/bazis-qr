@@ -125,6 +125,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { closeDialog(); $('#
 async function refreshMe() {
   try { me = await api.myProfile(); } catch { me = null; }
   updateAcc();
+  { const br = $('#bRender'); if (br) br.hidden = !(me && me.role === 'admin') || !(viewer && viewer.setRender); }
   return me;
 }
 
@@ -757,7 +758,24 @@ function renderSpec() {
   const fast = countBy(model.fasteners.filter(f => !f.buy), f => f.name);
   const furn = countBy(model.furn, f => f.name);
 
-  let h = `<div class="dochead"><h1>Спецификация</h1><button onclick="print()">Печать</button></div>
+  // данные для выгрузки в Excel
+  const num = v => Math.round((+v || 0) * 10) / 10;
+  const xParts = [['Материал', '№№', 'Обозначение', 'Наименование', 'Длина, мм', 'Ширина, мм', 'Толщина, мм', 'Кол-во', 'Кромка, сторон', 'Кромка, материал']];
+  for (const g of [...groups.values()].sort((a, b) => b.area - a.area)) for (const r of g.rows.values()) {
+    const ed = edgesOf(r.p);
+    xParts.push([g.mat, r.ns.join(', '), r.p.des || '', r.p.name || '', num(r.p.L), num(r.p.W), num(r.p.t), r.q, ed.length, [...new Set(ed.map(e => e.mat))].join(', ')]);
+  }
+  const xMats = [['Материал', 'Деталей, шт', 'Площадь, м²'], ...[...groups.values()].sort((a, b) => b.area - a.area).map(g => [g.mat, g.n, Math.round(g.area * 1000) / 1000])];
+  specXlsx = {
+    name: model.name || 'Спецификация',
+    sheets: [
+      ['Детали', xParts], ['Материалы', xMats],
+      ...(edgeSum.size ? [['Кромка', [['Материал', 'Длина, м'], ...[...edgeSum].map(([k, v]) => [k, Math.round(v * 100) / 100])]]] : []),
+      ...(furn.length ? [['Фурнитура', [['Наименование', 'Кол-во'], ...furn]]] : []),
+      ...(fast.length ? [['Крепёж', [['Наименование', 'Кол-во'], ...fast]]] : []),
+    ],
+  };
+  let h = `<div class="dochead"><h1>Спецификация</h1><button id="specXls" title="Скачать спецификацию в Excel (.xlsx)">⬇ Excel</button><button onclick="print()">Печать</button></div>
     <p class="muted">${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · ${model.own.length} деталей</p>`;
   for (const g of [...groups.values()].sort((a, b) => b.area - a.area)) {
     h += `<h2>${esc(g.mat)} <small>${g.n} шт · ${fmt(g.area)} м²</small></h2><table class="tbl"><thead><tr><th>№№</th><th>Обозначение</th><th>Наименование</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Кол.</th><th>Кромка</th></tr></thead><tbody>`;
@@ -772,6 +790,24 @@ function renderSpec() {
   if (furn.length) h += `<h2>Фурнитура</h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${furn.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
   if (fast.length) h += `<h2>Крепёж</h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${fast.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
   $('#tab-spec').innerHTML = h;
+  $('#specXls').onclick = exportSpecXlsx;
+}
+let specXlsx = null;
+async function exportSpecXlsx() {
+  if (!specXlsx) return;
+  const b = $('#specXls'); b.disabled = true; const t = b.textContent; b.textContent = 'Готовим…';
+  try {
+    const X = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
+    const wb = X.utils.book_new();
+    for (const [name, rows] of specXlsx.sheets) {
+      const ws = X.utils.aoa_to_sheet(rows);
+      ws['!cols'] = rows[0].map((_, c) => ({ wch: Math.min(60, Math.max(8, ...rows.map(r => String(r[c] ?? '').length + 2))) }));
+      ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: rows[0].length - 1 } }) };
+      X.utils.book_append_sheet(wb, ws, name);
+    }
+    X.writeFile(wb, specXlsx.name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80) + ' — спецификация.xlsx');
+  } catch (x) { toast('Не удалось сделать Excel: ' + esc(x.message)); }
+  b.disabled = false; b.textContent = t;
 }
 function polyArea2(p) { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += p[j][0] * p[i][1] - p[i][0] * p[j][1]; return s / 2; }
 function countBy(arr, f) {
@@ -949,6 +985,8 @@ async function openModel(id, opts = {}) {
 
   try {
     const { Viewer } = await import('./viewer.js');
+    // надписи в 3D рисуются на canvas — ждём шрифт ГОСТ (не дольше 1,5 с), иначе подписи будут запасным шрифтом
+    if (document.fonts) await Promise.race([Promise.all([document.fonts.load("700 40px 'GOST A'"), document.fonts.load("600 25px 'GOST A'")]).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
     if (viewer && viewer.dispose) { try { viewer.dispose(); } catch { /* ok */ } }
     $('#canvas').innerHTML = '';
     viewer = new Viewer($('#canvas'), model, p => pick(p));
@@ -957,6 +995,27 @@ async function openModel(id, opts = {}) {
   } catch (e) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
     viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
+  }
+  // Верхние панели 3D свёрнуты в иконки: «Блоки» слева и «⋮ Виды» справа.
+  const tlToggle = (box, on) => { const x = box.querySelector('.tlx'); x.hidden = on === undefined ? !x.hidden : !on; box.classList.toggle('open', !x.hidden); };
+  $('#bBlocks').onclick = e => { e.stopPropagation(); tlToggle($('#tlBox')); if (!$('#tlBox .tlx').hidden) $('#blockSel').focus(); };
+  $('#bViews').onclick = e => { e.stopPropagation(); tlToggle($('#trBox')); };
+  if (!window.__tlOut) { window.__tlOut = true; document.addEventListener('pointerdown', e => { for (const id of ['#tlBox', '#trBox']) { const b = $(id); if (b && !b.contains(e.target) && b.classList.contains('open')) tlToggle(b, false); } }); }
+  const blkMark = () => { const v = $('#blockSel').value; $('#bBlocksN').textContent = v ? ($('#blockSel').selectedOptions[0] || {}).textContent || '' : ''; $('#bBlocks').classList.toggle('on', !!v); };
+  $('#blockSel').addEventListener('change', blkMark);
+  $('#bAll').addEventListener('click', () => setTimeout(blkMark, 0));
+  // «Рендер» — только для админов
+  { const br = $('#bRender');
+    br.hidden = !(me && me.role === 'admin') || !viewer.setRender;
+    br.classList.remove('on');
+    br.onclick = async () => {
+      const on = !br.classList.contains('on');
+      if (on && viewer.xray) { const c = document.querySelector('#modeSeg [data-mode=color]'); if (c) c.click(); }
+      br.disabled = true; br.textContent = on ? 'Рендер…' : 'Рендер';
+      try { await viewer.setRender(on); br.classList.toggle('on', on); }
+      catch (x) { toast('Рендер не запустился: ' + esc(x.message)); }
+      br.disabled = false; br.textContent = 'Рендер';
+    };
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
   $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.select(null); partCard(null); viewer.setExplode(0, true); $('#explode').value = 0; viewer.setBlock(''); };

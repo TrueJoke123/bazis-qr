@@ -10,20 +10,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="css/app.css?v=202612071105">
+<link rel="stylesheet" href="css/app.css?v=202612071121">
 <script>try { var t = localStorage.getItem('bqr-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612071105",
-  "./js/assembly.js": "./js/assembly.js?v=202612071105",
-  "./js/backend.js": "./js/backend.js?v=202612071105",
-  "./js/drawing.js": "./js/drawing.js?v=202612071105",
-  "./js/i18n.js": "./js/i18n.js?v=202612071105",
-  "./js/labels.js": "./js/labels.js?v=202612071105",
-  "./js/model.js": "./js/model.js?v=202612071105",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612071105",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612071105",
-  "./js/viewer.js": "./js/viewer.js?v=202612071105",
+  "./js/app.js": "./js/app.js?v=202612071121",
+  "./js/assembly.js": "./js/assembly.js?v=202612071121",
+  "./js/backend.js": "./js/backend.js?v=202612071121",
+  "./js/drawing.js": "./js/drawing.js?v=202612071121",
+  "./js/i18n.js": "./js/i18n.js?v=202612071121",
+  "./js/labels.js": "./js/labels.js?v=202612071121",
+  "./js/model.js": "./js/model.js?v=202612071121",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612071121",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612071121",
+  "./js/viewer.js": "./js/viewer.js?v=202612071121",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
@@ -62,12 +62,16 @@
 
   <section id="tab-3d" class="page view3d" hidden>
     <div id="canvas"></div>
-    <div class="tools tl glass">
-      <select id="blockSel" title="Блок"></select>
-      <button id="bAll" title="Показать все детали, сбросить вид">Все</button>
+    <div class="tools tl glass" id="tlBox">
+      <button id="bBlocks" class="ico" title="Блоки: показать один блок или все" aria-label="Блоки"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/><path d="m3 17.5 9 5 9-5" opacity=".55"/></svg><b id="bBlocksN"></b></button>
+      <span class="tlx" hidden>
+        <select id="blockSel" title="Блок"></select>
+        <button id="bAll" title="Показать все детали, сбросить вид">Все</button>
+      </span>
     </div>
-    <div class="tools tr glass views">
-      <button data-view="front" title="Спереди">Спереди</button><button data-view="side" title="Сбоку">Сбоку</button><button data-view="top" title="Сверху">Сверху</button><button data-view="iso" title="3D">3D</button>
+    <div class="tools tr glass views" id="trBox">
+      <span class="tlx" hidden><button data-view="front" title="Спереди">Спереди</button><button data-view="side" title="Сбоку">Сбоку</button><button data-view="top" title="Сверху">Сверху</button><button data-view="iso" title="3D">3D</button></span>
+      <button id="bViews" class="ico" title="Виды: спереди, сбоку, сверху, 3D" aria-label="Виды">⋮</button>
     </div>
     <div class="dock glass">
       <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете">Цвет</button><button data-mode="xray" title="Рентген: детали прозрачные, контуры окрашены по материалам (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный), паз подсветки светится">Рентген</button></span>
@@ -91,6 +95,7 @@
         <button class="gbtn" title="Заметки, скриншот">Ещё<b class="car">▾</b></button>
         <div class="pop glass">
           <button id="bNotes" class="tg" title="Заметки к модели: оставить замечание к модели или к выбранной детали — владелец увидит его в уведомлениях" hidden>Заметки</button>
+          <button id="bRender" class="tg" hidden title="Рендер (только для админов): реалистичный свет, мягкие тени и затенение в углах — как живая мебель">Рендер</button>
           <button id="bShot" title="Скриншот текущего вида в высоком разрешении (4K, только модель — без интерфейса)">Скриншот</button>
         </div>
       </div>
@@ -150,6 +155,6 @@
 </div>
 
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612071105"></script>
+<script type="module" src="js/app.js?v=202612071121"></script>
 </body>
 </html>

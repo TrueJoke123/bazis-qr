@@ -60,11 +60,12 @@ export class Viewer {
     this.controls.enableDamping = true;
     this.controls.addEventListener('change', () => this.render());
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.0));
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.0); this.scene.add(this.hemi);
     const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(1, 1.6, 1.2);
     dl.castShadow = false; dl.shadow.mapSize.set(2048, 2048); dl.shadow.bias = -0.0008;
     this.scene.add(dl); this.scene.add(dl.target); this.sun = dl;
-    const dl2 = new THREE.DirectionalLight(0xffffff, 0.5); dl2.position.set(-1, 0.4, -1); this.scene.add(dl2);
+    const dl2 = new THREE.DirectionalLight(0xffffff, 0.5); dl2.position.set(-1, 0.4, -1); this.scene.add(dl2); this.fill = dl2;
+    this.realistic = false; this._rx = null;
 
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.holeGroup = new THREE.Group(); this.holeGroup.visible = false; this.scene.add(this.holeGroup);
@@ -938,6 +939,7 @@ export class Viewer {
         let best = null, bestO = null;
         for (const O of obstacles) {
           const box = O.b; if (box === B) continue;
+          if (a === 'y' && d.s < 0 && !O.room) continue;      // вниз — всегда до пола (высота подвеса от пола)
           let okOv = true;
           for (const o of oth) { const len = ov(B, box, o); if (len < Math.min(sz[o] * 0.2, 60) || len <= 0) { okOv = false; break; } }
           if (!okOv) continue;
@@ -1296,10 +1298,12 @@ export class Viewer {
     const savedAspect = cam.aspect, savedPR = r.getPixelRatio();
     r.setPixelRatio(1);
     r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+    if (this._rx) this._rxSize(W, H);
     this.render();
     let url;
     try { url = r.domElement.toDataURL('image/png'); } finally {
       r.setSize(old.x, old.y, false); r.setPixelRatio(savedPR);
+      if (this._rx) this._rxSize(old.x, old.y);
       cam.aspect = savedAspect; cam.updateProjectionMatrix();
       this.render();
     }
@@ -1354,13 +1358,67 @@ export class Viewer {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
+    if (this._rx) this._rxSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.render();
   }
+  _rxSize(w, h) { const pr = this.renderer.getPixelRatio(); this._rx.comp.setPixelRatio(pr); this._rx.comp.setSize(w, h); }
   render() {
     // крепёж стоит на месте — при разнесении деталей и при выборе блока прячем
     if (this.fastMesh) this.fastMesh.visible = this.showFurn !== false && !this.block && !(this.explode > 0.01);
-    this.renderer.render(this.scene, this.camera);
+    if (this.realistic && this._rx) this._rx.comp.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+
+  // ---------------------------------------------------------------- «Рендер» (для админов): как живая мебель
+  // Студийный свет (environment + мягкие тени), тон-маппинг ACES, затенение в углах и стыках (GTAO),
+  // без контурных линий; ЛДСП/МДФ — полуматовые с отражениями, металл — с бликами.
+  async setRender(on) {
+    const r = this.renderer;
+    if (on && !this._rx) {
+      const A = 'three/addons/postprocessing/';
+      const [{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }] = await Promise.all([
+        import(A + 'EffectComposer.js'), import(A + 'RenderPass.js'), import(A + 'GTAOPass.js'), import(A + 'OutputPass.js')]);
+      const sz = r.getSize(new THREE.Vector2()), pr = r.getPixelRatio();
+      const comp = new EffectComposer(r);
+      comp.setPixelRatio(pr); comp.setSize(sz.x, sz.y);
+      comp.addPass(new RenderPass(this.scene, this.camera));
+      const ao = new GTAOPass(this.scene, this.camera, sz.x * pr, sz.y * pr);
+      const span = Math.max(this.bbox.getSize(new THREE.Vector3()).length(), 500);
+      ao.updateGtaoMaterial({ radius: Math.min(Math.max(span * 0.012, 40), 140), distanceExponent: 1.6, thickness: 25, scale: 1.1, samples: 16 });
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+      ao.blendIntensity = 0.9;
+      comp.addPass(ao);
+      comp.addPass(new OutputPass());
+      this._rx = { comp, ao };
+    }
+    this.realistic = on;
+    r.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    r.toneMappingExposure = on ? 1.05 : 1;
+    this.scene.environmentIntensity = on ? 0.95 : 0.5;
+    this.hemi.intensity = on ? 0.55 : 2.0;
+    this.sun.intensity = on ? 2.6 : 1.6;
+    this.fill.intensity = on ? 0.35 : 0.5;
+    if (!this._sunSave) this._sunSave = { castShadow: this.sun.castShadow, ground: this.ground ? this.ground.visible : false };
+    if (on) {
+      this.sun.castShadow = true; this.sun.shadow.radius = 5; this.sun.shadow.blurSamples = 16;
+      if (this.sun.shadow.mapSize.x < 4096) { this.sun.shadow.mapSize.set(4096, 4096); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
+      if (this.ground) { this.ground.visible = true; this.ground.material.opacity = 0.32; }
+    } else {
+      this.sun.castShadow = this.shadows; if (this.ground) { this.ground.visible = this.shadows; this.ground.material.opacity = 0.26; }
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    for (const it of this.items) {
+      const mt = it.mesh.material;
+      if (!it._rm) it._rm = { rough: mt.roughness, env: mt.envMapIntensity, metal: mt.metalness };
+      if (on) {
+        const shiny = mt.metalness > 0.6 || mt.roughness < 0.3;          // зеркало, стекло, металл — как есть
+        if (it.part.buy) { mt.roughness = Math.min(it._rm.rough, 0.32); mt.envMapIntensity = 1.3; }
+        else if (!shiny) { mt.roughness = it.cat === 'mdf' ? 0.42 : 0.6; mt.envMapIntensity = 1.0; }
+        else mt.envMapIntensity = Math.max(it._rm.env, 1.2);
+      } else { mt.roughness = it._rm.rough; mt.envMapIntensity = it._rm.env; mt.metalness = it._rm.metal; }
+    }
+    this.applyVisibility();
   }
   snapshot() { this.render(); return this.renderer.domElement; }
 
@@ -1441,6 +1499,7 @@ export class Viewer {
       if (mt.map !== wantMap) { mt.map = wantMap; mt.needsUpdate = true; }
       mt.color.set(xr ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base);
       it.lines.material.opacity = lineOp;
+      it.lines.visible = !this.realistic || xr;               // в «Рендере» без контурных линий
       // Контуры красим по материалу (ЛДСП синий, МДФ фиолетовый, ХДФ зелёный) — и в рентгене, и в обычном виде.
       const matLine = (it.cat === 'ldsp' || it.cat === 'mdf' || it.cat === 'hdf') ? MATCOLORS[it.cat] : (this.dark ? 0xcfe6ff : 0x1b1f24);
       it.lines.material.color.set(xr ? (MATCOLORS[it.cat] ?? MATCOLORS.other) : matLine);
