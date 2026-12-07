@@ -952,7 +952,7 @@ export class Viewer {
         if (!bestO.room) {                                       // зазор между блоками — один раз на пару
           const key = [bi, blocks.indexOf(bestO.b)].sort().join('-') + a;
           if (done.has(key)) continue; done.add(key);
-        } else {                                                 // одинаковый отступ до той же стены — один раз
+        } else if (a !== 'y') {                                  // одинаковый отступ до той же стены — один раз (пол/потолок — у каждого блока)
           const key = 'r' + roomBoxes.indexOf(bestO.b) + a + d.s + Math.round(gap);
           if (done.has(key)) continue; done.add(key);
         }
