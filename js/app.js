@@ -124,6 +124,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { closeDialog(); $('#
 // Профиль хранится в бэкенде; здесь — тонкая обёртка над js/backend.js.
 async function refreshMe() {
   try { me = await api.myProfile(); } catch { me = null; }
+  if (me) try { api.joinPresence(me); } catch { /* realtime недоступен */ }
   updateAcc();
   { const br = $('#bRender'); if (br) br.hidden = !(me && me.role === 'admin') || !(viewer && viewer.setRender); }
   return me;
@@ -291,17 +292,17 @@ function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcT
 // Картинка для клиента: название, вид изделия, большой QR и ссылка.
 async function sharePng(url, info) {
   info = info || { name: model.name, order: model.order, shot: (viewer && viewer.snapshot ? viewer.snapshot() : null) };
-  try { await document.fonts.load('800 40px Manrope'); } catch { /* шрифт не загрузился */ }
+  try { await document.fonts.load("800 40px 'GOST A'"); } catch { /* шрифт не загрузился */ }
   const W2 = 1080, H2 = 1440, c = document.createElement('canvas'); c.width = W2; c.height = H2;
   const g = c.getContext('2d');
   const bg = g.createLinearGradient(0, 0, W2, H2); bg.addColorStop(0, '#4f6bff'); bg.addColorStop(1, '#9a5cff');
   g.fillStyle = bg; g.fillRect(0, 0, W2, H2);
   g.fillStyle = '#fff'; roundRect(g, 50, 50, W2 - 100, H2 - 100, 44); g.fill();
-  g.fillStyle = '#141a26'; g.font = '800 56px Manrope, Arial'; g.textBaseline = 'top';
+  g.fillStyle = '#141a26'; g.font = '800 56px "GOST A", Arial Narrow, Arial'; g.textBaseline = 'top';
   let t = info.name; while (t.length > 4 && g.measureText(t).width > W2 - 200) t = t.slice(0, -2);
   if (t !== info.name) t += '…';
   g.fillText(t, 100, 100);
-  g.fillStyle = '#677187'; g.font = '600 34px Manrope, Arial';
+  g.fillStyle = '#677187'; g.font = '600 34px "GOST A", Arial Narrow, Arial';
   g.fillText((info.order ? info.order + ' · ' : '') + 'Наведите камеру на QR-код', 100, 176);
   // Снимок 3D
   let y = 250;
@@ -322,10 +323,10 @@ async function sharePng(url, info) {
   g.fillStyle = '#111';
   for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) if (q.isDark(yy, xx)) g.fillRect(qx + xx * cell, y + yy * cell, cell, cell);
   y += qs + 30;
-  g.fillStyle = '#4f6bff'; g.font = '600 26px Manrope, Arial'; g.textAlign = 'center';
+  g.fillStyle = '#4f6bff'; g.font = '600 26px "GOST A", Arial Narrow, Arial'; g.textAlign = 'center';
   let u = url; while (u.length > 10 && g.measureText(u).width > W2 - 200) u = u.slice(0, -2);
   g.fillText(u === url ? u : u + '…', W2 / 2, y);
-  g.fillStyle = '#141a26'; g.font = '800 34px Manrope, Arial';
+  g.fillStyle = '#141a26'; g.font = '800 34px "GOST A", Arial Narrow, Arial';
   g.fillText('PROFI3D', W2 / 2, H2 - 110);
   return new Promise(ok => c.toBlob(ok, 'image/png'));
 }
@@ -1201,11 +1202,17 @@ async function adminPage() {
   const days = [...stats].sort((a, b) => String(b.day).localeCompare(String(a.day))).slice(0, 14);
 
   const badge = u => `${u.role === 'admin' ? '<span class="badge adm">админ</span>' : ''}${u.blocked ? '<span class="badge blk">заблокирован</span>' : ''}`;
+  // Свёрнутые карточки пользователей (по клику на шапку раскрываются модели) и сортировка — запоминаем.
+  const uopt = store.get('bqr-admusers', {});
+  let collapsedAll = !!uopt.collapsed, sortBy = uopt.sort || 'date';
+  const openSet = new Set(), closedSet = new Set();
+  let online = new Set();
+  const isOpen = id => collapsedAll ? openSet.has(id) : !closedSet.has(id);
   const userSection = u => {
     const mine = byOwner[u.id] || [];
-    const self = u.id === me.id;
-    return `<section class="folder ucard" data-uid="${u.id}">
-      <h2><b>${esc(u.login)}</b> ${badge(u)}
+    const self = u.id === me.id, on = online.has(u.id);
+    return `<section class="folder ucard${isOpen(u.id) ? '' : ' shut'}" data-uid="${u.id}">
+      <h2 class="uhead" data-toggle="${u.id}" title="Показать или скрыть модели"><span class="chev">▾</span><i class="odot${on ? ' on' : ''}" title="${on ? 'В сети' : 'Не в сети'}"></i><b>${esc(u.login)}</b> ${badge(u)}${on ? '<span class="badge onl">в сети</span>' : ''}
         <small>${mine.length} мод.${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
       <div class="uacts">${self ? '<span class="muted">это вы</span>' : `
         <button class="btn sm" data-act="block" data-id="${u.id}" data-v="${u.blocked ? 0 : 1}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>
@@ -1225,8 +1232,18 @@ async function adminPage() {
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
     <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})</button><button data-view="models">Все модели (${models.length})</button><button data-view="support">Поддержка</button></div>
     <div id="admUsers">
-      <input id="uSearch" type="search" placeholder="Поиск по логину или почте" style="margin:14px 0">
-      <div id="uList">${users.map(userSection).join('') || '<p class="muted">Пользователей пока нет.</p>'}</div>
+      <div class="utools">
+        <input id="uSearch" type="search" placeholder="Поиск по логину или почте">
+        <select id="uSort" title="Порядок">
+          <option value="date">Новые сверху</option>
+          <option value="name">По имени (А–Я)</option>
+          <option value="online">Сначала в сети</option>
+          <option value="models">По числу моделей</option>
+        </select>
+        <button class="btn sm" id="uFold" type="button"></button>
+        <span class="muted" id="uOnline"></span>
+      </div>
+      <div id="uList"></div>
     </div>
     <div id="admModels" hidden>
       <input id="mSearchAll" type="search" placeholder="Поиск по названию, заказу или логину" style="margin:14px 0">
@@ -1253,11 +1270,42 @@ async function adminPage() {
   });
   if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
   const list = $('#uList');
-  $('#uSearch').oninput = e => {
-    const q = e.target.value.trim().toLowerCase();
-    list.innerHTML = users.filter(u => !q || (u.login + ' ' + (u.email || '')).toLowerCase().includes(q)).map(userSection).join('') || '<p class="muted">Никого не найдено.</p>';
+  const saveOpt = () => store.set('bqr-admusers', { collapsed: collapsedAll, sort: sortBy });
+  const drawUsers = () => {
+    const q = $('#uSearch').value.trim().toLowerCase();
+    const cmpName = (a, b) => String(a.login || '').localeCompare(String(b.login || ''), 'ru', { sensitivity: 'base', numeric: true });
+    const cmp = {
+      date: (a, b) => String(b.created_at).localeCompare(String(a.created_at)),
+      name: cmpName,
+      online: (a, b) => (online.has(b.id) - online.has(a.id)) || cmpName(a, b),
+      models: (a, b) => ((byOwner[b.id] || []).length - (byOwner[a.id] || []).length) || cmpName(a, b),
+    }[sortBy] || cmpName;
+    const rows = users.filter(u => !q || (u.login + ' ' + (u.email || '')).toLowerCase().includes(q)).sort(cmp);
+    list.innerHTML = rows.map(userSection).join('') || `<p class="muted">${users.length ? 'Никого не найдено.' : 'Пользователей пока нет.'}</p>`;
+    $('#uFold').textContent = collapsedAll ? 'Развернуть всех' : 'Свернуть всех';
+    const n = users.filter(u => online.has(u.id)).length;
+    $('#uOnline').innerHTML = `<i class="odot${n ? ' on' : ''}"></i> в сети: ${n}`;
   };
+  $('#uSort').value = sortBy;
+  $('#uSort').onchange = e => { sortBy = e.target.value; saveOpt(); drawUsers(); };
+  $('#uFold').onclick = () => { collapsedAll = !collapsedAll; openSet.clear(); closedSet.clear(); saveOpt(); drawUsers(); };
+  $('#uSearch').oninput = drawUsers;
+  drawUsers();
+  // Кто в сети — обновляется сам, пока открыта страница.
+  if (window.__presOff) window.__presOff();
+  window.__presOff = api.watchPresence(ids => {
+    const nx = new Set(ids);
+    if (nx.size === online.size && [...nx].every(x => online.has(x))) return;
+    online = nx; if (document.body.contains(list)) drawUsers();
+  });
   list.onclick = async e => {
+    const head = e.target.closest('[data-toggle]');
+    if (head && !e.target.closest('button, a')) {
+      const id = head.dataset.toggle, open = !isOpen(id);
+      if (collapsedAll) { if (open) openSet.add(id); else openSet.delete(id); } else { if (open) closedSet.delete(id); else closedSet.add(id); }
+      head.closest('.ucard').classList.toggle('shut', !open);
+      return;
+    }
     if (await modelCardAction(e, adminPage)) return;
     const btn = e.target.closest('button[data-act]'); if (!btn) return;
     const id = btn.dataset.id, act = btn.dataset.act, u = users.find(x => x.id === id);

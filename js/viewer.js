@@ -334,13 +334,25 @@ export class Viewer {
         const segs = segsOf(fr), idx = segs.findIndex(s => /ящик|ящ\./i.test(s));
         const pre = (idx < 0 ? segs : segs.slice(0, idx)).join(' / ');
         if (!pre || pre.split(' / ').length < 2) continue;
-        const mem = items.filter(it => !inAsm.has(it) && ((it.part.path || '') === pre || (it.part.path || '').startsWith(pre + ' / ')));
+        let mem = items.filter(it => !inAsm.has(it) && ((it.part.path || '') === pre || (it.part.path || '').startsWith(pre + ' / ')));
         if (mem.length < 2 || mem.length > 40) continue;
-        const bb = new THREE.Box3(); mem.forEach(it => bb.union(it.box));
         const fh = fr.box.max.y - fr.box.min.y;
-        if (bb.max.y - bb.min.y > fh * 2.5 + 150) continue;   // это шкаф целиком, а не ящик
+        { const bb = new THREE.Box3(); mem.forEach(it => bb.union(it.box)); if (bb.max.y - bb.min.y > fh * 2.5 + 150) continue; }   // это шкаф целиком, а не ящик
+        // Несколько ящиков в одной сборке с одинаковым путём (три ящика консоли рядом): делим по фасадам —
+        // ящику принадлежат детали, чей центр ближе всего к его фасаду (в плоскости фасада).
+        const fronts = mem.filter(it => !it.part.buy && /ящик|ящ\./i.test(it.part.name || '') && /^ф[\s.-]|фасад/i.test(it.part.name || ''));
+        if (fronts.length > 1) {
+          const pl = fr.box.max.x - fr.box.min.x >= fr.box.max.z - fr.box.min.z ? 'x' : 'z';
+          const dist = (f, it) => {
+            const c = (it.box.min[pl] + it.box.max[pl]) / 2, cy = (it.box.min.y + it.box.max.y) / 2;
+            return Math.max(0, f.box.min[pl] - c, c - f.box.max[pl]) + Math.max(0, f.box.min.y - cy, cy - f.box.max.y);
+          };
+          const near = it => { let b = null, bd = Infinity; for (const f of fronts) { const d = dist(f, it); if (d < bd) { bd = d; b = f; } } return b; };
+          mem = mem.filter(it => fronts.includes(it) ? it === fr : near(it) === fr);
+        }
+        if (mem.length < 2) continue;
         mem.forEach(it => inAsm.add(it));
-        groups.set('a' + pre, mem);
+        groups.set('a' + pre + '#' + groups.size, mem);
       }
     }
     for (const it of items) {
@@ -832,10 +844,31 @@ export class Viewer {
       const inset = Math.min(D * 0.3, 160) + 1.5;
       const at = (u, y) => P.at(u, y).addScaledVector(P.n, -inset);
       list.sort((a, c) => a.b.min.y - c.b.min.y);
-      for (let i = 0; i + 1 < list.length; i++) {
-        const yA = list[i].b.max.y, yB = list[i + 1].b.min.y, gap = yB - yA;
+      // В колонку попадают и полки разных отсеков (стойка делит шкаф, сверху общая полка). Поэтому просвет
+      // ищем между полками, которые перекрываются по ширине, и рисуем посередине их общей части,
+      // не перекрытой полками между ними, — размер оказывается внутри своего отсека.
+      const uR = l => fr.axis === 'z' ? [l.b.min.x, l.b.max.x] : [l.b.min.z, l.b.max.z];
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const yA = list[i].b.max.y, yB = list[j].b.min.y, gap = yB - yA;
         if (gap < 20) continue;
-        this._flatDim(at(uc, yA), at(uc, yB), P.n, rmm(gap), Math.min(h, gap * 0.4), at(uc + du, yA).sub(at(uc, yA)).normalize());
+        const [a0, a1] = uR(list[i]), [b0, b1] = uR(list[j]);
+        let pieces = [[Math.max(a0, b0), Math.min(a1, b1)]];
+        if (pieces[0][1] - pieces[0][0] < 40) continue;
+        for (let k = 0; k < list.length && pieces.length; k++) {
+          if (k === i || k === j) continue;
+          const lk = list[k]; if (lk.b.min.y < yA - 1 || lk.b.max.y > yB + 1) continue;
+          const [k0, k1] = uR(lk), next = [];
+          for (const [p0, p1] of pieces) {
+            if (k1 <= p0 || k0 >= p1) { next.push([p0, p1]); continue; }
+            if (k0 > p0) next.push([p0, k0]);
+            if (k1 < p1) next.push([k1, p1]);
+          }
+          pieces = next;
+        }
+        let best = null; for (const p of pieces) if (!best || p[1] - p[0] > best[1] - best[0]) best = p;
+        if (!best || best[1] - best[0] < 40) continue;
+        const um = (best[0] + best[1]) / 2, hh = Math.min(h, gap * 0.4, (best[1] - best[0]) * 0.45);
+        this._flatDim(at(um, yA), at(um, yB), P.n, rmm(gap), hh, at(um + du, yA).sub(at(um, yA)).normalize());
       }
       for (const l of list) if (l.rod) {
         const c = l.b.getCenter(new THREE.Vector3());

@@ -23,7 +23,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--ink); font: 15px/1.45 Manrope, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; transition: background .3s, color .3s; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.4 var(--gost); display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; transition: background .3s, color .3s; }
 button, select, input { font: inherit; color: inherit; }
 button, select { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; cursor: pointer; font-weight: 600; font-size: 14px; transition: background .2s, border-color .2s, color .2s, transform .15s var(--ease), box-shadow .2s; }
 button:hover { border-color: var(--accent); }
@@ -337,7 +337,7 @@ h2 small { font-weight: 500; }
 /* ---------- бирки */
 .labels.sheet { display: grid; grid-template-columns: repeat(3, 70mm); justify-content: center; }
 .labels.roll { display: flex; flex-wrap: wrap; gap: 8px; }
-.lbl { background: #fff; color: #000; display: flex; overflow: hidden; padding: 1.8mm; gap: 1.5mm; font-family: Arial, sans-serif; border: 1px dashed #bbb; break-inside: avoid; page-break-inside: avoid; }
+.lbl { background: #fff; color: #000; display: flex; overflow: hidden; padding: 1.8mm; gap: 1.5mm; font-family: var(--gost); border: 1px dashed #bbb; break-inside: avoid; page-break-inside: avoid; }
 .lt { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 2.6mm; line-height: 1.15; }
 .ln { font-size: 6mm; font-weight: 800; line-height: 1; }
 .lname { font-weight: 700; font-size: 2.9mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -445,6 +445,21 @@ h2 small { font-weight: 500; }
 .badge.adm { background: #e7ecff; color: #3a55d9; }
 .badge.blk { background: #ffe6e6; color: #d04444; }
 .ucard .uacts { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; align-items: center; }
+.badge.onl { background: #dcf7e6; color: #1f8a4c; }
+:root[data-theme="dark"] .badge.onl { background: #1d3d2b; color: #7fe0a6; }
+.utools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
+.utools input[type=search] { flex: 1 1 240px; margin: 0; }
+.utools select { width: auto; margin: 0; }
+#uList { display: grid; gap: 12px; }
+.ucard .uhead { cursor: pointer; user-select: none; align-items: center; }
+.ucard .uhead:hover b { color: var(--accent, #6d8bff); }
+.ucard .chev { display: inline-block; transition: transform .2s; color: var(--muted, #677187); font-size: .8em; }
+.ucard.shut .chev { transform: rotate(-90deg); }
+.ucard.shut { padding-top: 12px; padding-bottom: 12px; }
+.ucard.shut .uhead { margin: 0; }
+.ucard.shut > :not(.uhead) { display: none; }
+.odot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #9aa3b5; opacity: .5; flex: none; }
+.odot.on { background: #22c55e; opacity: 1; box-shadow: 0 0 0 3px rgba(34, 197, 94, .2); }
 .btn.sm { padding: 6px 12px; font-size: .88em; }
 .vdays { margin: 4px 0 8px; }
 .vdays summary { cursor: pointer; color: var(--accent, #6d8bff); font-weight: 600; }
@@ -477,7 +492,7 @@ h2 small { font-weight: 500; }
 
 /* ---------- уведомления, заметки, поддержка, бренд */
 .btn.bell { position: relative; }
-.bdg { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #ff4d5e; color: #fff; font: 700 10px/16px system-ui, sans-serif; font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--bg, #fff); }
+.bdg { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #ff4d5e; color: #fff; font: 700 11px/16px var(--gost); font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--bg, #fff); }
 .bdg[hidden] { display: none; }
 .notes { max-height: 42vh; overflow: auto; display: grid; gap: 8px; margin: 4px 0 14px; padding-right: 2px; }
 .note { border: 1px solid var(--line, #e3e6ef); border-radius: 12px; padding: 9px 11px; background: var(--panel, transparent); }

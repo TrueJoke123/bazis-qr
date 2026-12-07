@@ -185,6 +185,34 @@ export async function listUsers() {
   return data || [];
 }
 
+// ---------------------------------------------------------------- кто в сети (Realtime Presence)
+// Каждый вошедший отмечается в канале «online» (без записи в базу); админ видит список id.
+let presCh = null, presTracked = null;
+const presSubs = new Set();
+const presIds = () => {
+  if (!presCh) return [];
+  const s = new Set();
+  for (const metas of Object.values(presCh.presenceState())) for (const m of metas || []) if (m && m.id) s.add(m.id);
+  return [...s];
+};
+function presChannel(key) {
+  if (presCh) return presCh;
+  presCh = sb.channel('profi3d-online', { config: { presence: { key: key || 'anon-' + Math.random().toString(36).slice(2) } } });
+  presCh.on('presence', { event: 'sync' }, () => { const ids = presIds(); presSubs.forEach(cb => { try { cb(ids); } catch { /* */ } }); });
+  presCh.subscribe(st => { if (st === 'SUBSCRIBED' && presTracked) presCh.track(presTracked); });
+  return presCh;
+}
+export function joinPresence(user) {
+  if (!user || !user.id) return;
+  presTracked = { id: user.id, login: user.login || '', at: new Date().toISOString() };
+  const ch = presChannel(user.id);
+  try { ch.track(presTracked); } catch { /* ещё не подключён — отметимся при SUBSCRIBED */ }
+}
+export function watchPresence(cb) {
+  presSubs.add(cb); presChannel(); cb(presIds());
+  return () => presSubs.delete(cb);
+}
+
 export async function setBlocked(userId, blocked) {
   const { error } = await sb.from('profiles').update({ blocked }).eq('id', userId);
   if (error) throw new Error(error.message);
