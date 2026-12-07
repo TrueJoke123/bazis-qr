@@ -1,6 +1,7 @@
 // Supabase Edge Function «prices»: поиск товаров и цен на profikz.kz и mebelschik.kz.
 // Браузер не может читать эти сайты сам (запрет CORS), поэтому PROFI3D спрашивает цены здесь.
 // Вызов: GET /functions/v1/prices?q=ЛДСП+16  →  { items: [{ site, name, price, unit, url }] }
+//        &page=N — страница поиска (в ответе last: { сайт: число страниц }); &sites=profikz,mebelschik — какие сайты
 // Только чтение публичного поиска двух магазинов; никаких ключей и данных пользователей.
 // Разворачивается с выключенной проверкой JWT (verify_jwt = false) — см. backend/НАСТРОЙКА.md.
 
@@ -49,22 +50,28 @@ export function parseMebelschik(html) {
   return out;
 }
 
-async function searchSite(site, q) {
-  const url = SITES[site] + '/catalog/?q=' + encodeURIComponent(q);
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 12000);
+async function fetchPage(site, q, page) {
+  const url = SITES[site] + '/catalog/?q=' + encodeURIComponent(q) + (page > 1 ? '&PAGEN_2=' + page : '');
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 20000);
   try {
     const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'ru' }, signal: ctl.signal });
-    if (!r.ok) return { site, error: 'HTTP ' + r.status, items: [] };
+    if (!r.ok) return { error: 'HTTP ' + r.status, items: [], last: 1 };
     const html = await r.text();
-    return { site, items: site === 'profikz' ? parseProfikz(html) : parseMebelschik(html) };
+    const last = Math.max(1, ...[...html.matchAll(/PAGEN_2=(\d+)/g)].map((m) => +m[1]));
+    return { items: site === 'profikz' ? parseProfikz(html) : parseMebelschik(html), last };
   } catch (e) {
-    return { site, error: String(e && e.message || e), items: [] };
+    return { error: String(e && e.message || e), items: [], last: 1 };
   } finally { clearTimeout(t); }
 }
 
-export async function search(q, sites = Object.keys(SITES)) {
-  const res = await Promise.all(sites.filter((s) => SITES[s]).map((s) => searchSite(s, q)));
-  return { q, items: res.flatMap((r) => r.items), errors: res.filter((r) => r.error).map((r) => r.site + ': ' + r.error) };
+// Одна страница поиска на каждом сайте (сайты опрашиваются параллельно). Больше страниц — отдельными
+// вызовами с &page=N: так запрос не упирается в лимит времени функции, а паузы держит браузер.
+export async function search(q, sites = Object.keys(SITES), page = 1) {
+  const list = sites.filter((s) => SITES[s]);
+  const res = await Promise.all(list.map((s) => fetchPage(s, q, page)));
+  return { q, page, items: res.flatMap((r) => r.items),
+    last: Object.fromEntries(list.map((s, i) => [s, res[i].last])),
+    errors: res.map((r, i) => r.error ? list[i] + ': ' + r.error : '').filter(Boolean) };
 }
 
 export async function handler(req) {
@@ -80,7 +87,8 @@ export async function handler(req) {
   const q = (u.searchParams.get('q') || '').trim().slice(0, 120);
   if (!q) return new Response(JSON.stringify({ error: 'нужен q' }), { status: 400, headers: { ...cors, 'Content-Type': 'application/json' } });
   const sites = (u.searchParams.get('sites') || '').split(',').filter(Boolean);
-  const data = await search(q, sites.length ? sites : undefined);
+  const page = Math.min(50, Math.max(1, parseInt(u.searchParams.get('page') || '1', 10) || 1));
+  const data = await search(q, sites.length ? sites : undefined, page);
   return new Response(JSON.stringify(data), {
     headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
   });

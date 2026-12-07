@@ -21,10 +21,21 @@ const SHEET_RE = /(лдсп|лмдф|мдф|хдф|двп|дсп|фанер)/i;
 const sheetType = s => { const m = (s || '').match(SHEET_RE); if (!m) return ''; const t = m[1].toLowerCase(); return t === 'лмдф' ? 'мдф' : t === 'двп' ? 'хдф' : t; };
 const DIMS_RE = /(\d{3,4})\s*[*×xх]\s*(\d{3,4})\s*[*×xх]\s*(\d{1,2}(?:[.,]\d)?)/i;
 // Декор: название без типа материала, размеров, толщины, «мм» (по словам —  в JS не работает с кириллицей).
-const NOISE = new Set(['лдсп', 'лмдф', 'мдф', 'хдф', 'дсп', 'двп', 'фанера', 'мм', 'кромка', 'пвх', 'abs', 'абс', 'pvc', 'шт', 'лист', 'плита', 'е1', 'e1', 'е0', 'мебельная']);
+const NOISE = new Set(['лдсп', 'лмдф', 'мдф', 'хдф', 'дсп', 'двп', 'фанера', 'мм', 'кромка', 'пвх', 'abs', 'абс', 'pvc', 'шт', 'лист', 'плита', 'е1', 'e1', 'е0', 'мебельная',
+  'лам', 'односторонняя', 'одностор', 'двусторонняя', 'двустор']);
+// «белый» = «белая» = «белое»: у прилагательных отрезаем окончание
+const stem = w => w.length > 4 ? w.replace(/(ый|ий|ой|ая|яя|ое|ее|ые|ие)$/, '') : w;
 function decorOf(name) {
-  return norm(name).split(' ').filter(w => w && !NOISE.has(w) && !/^ламинир/.test(w) && !/^[\d*/]+(мм)?$/.test(w) && !(/\d/.test(w) && /[-/]/.test(w))).join(' ');
+  return norm(name).split(' ').filter(w => w && !NOISE.has(w) && !/^(ламинир|лакир)/.test(w) && !/^[\d*/]+(мм)?$/.test(w) && !(/\d/.test(w) && /[-/]/.test(w)))
+    .map(stem).join(' ');
 }
+// Стены, пол, помещение — не мебель, в смету не идут (как в 3D: «Помещение», «Комната», «Стена»).
+function isRoom(p) {
+  const nm = (p.name || '') + ' ' + (p.path || '').split(' / ').slice(1).join(' / ') + ' ' + (p.des || '');
+  return /помещ|комнат/i.test(nm) || /(^|[\s/·])(стена|стены|пол|потолок)([\s/·]|$)/i.test(nm);
+}
+// «4,5x13», «7х50» — одни цифры (x между цифрами не буква): такие строки не считаем
+const hasLetters = s => /[a-zа-яё]/i.test((s || '').replace(/(\d)\s*[xх×*]\s*(?=\d)/gi, '$1 '));
 function thickOf(name, fallback) {
   const m = (name || '').match(/(\d{1,2}(?:[.,]\d)?)\s*мм/i) || (name || '').match(/\b(\d{1,2}(?:[.,]\d)?)\b/);
   const t = m ? parseFloat(m[1].replace(',', '.')) : 0;
@@ -34,16 +45,16 @@ const sheetInfo = it => { const m = it.name.match(DIMS_RE); return m && +m[1] >=
 const isHalf = n => /1\s*\/\s*2|половин|под заказ|обрез/i.test(n);
 
 // ---------------------------------------------------------------- запросы цен (с кэшем на сутки)
-async function query(q) {
-  const key = 'bqr-smeta-q:' + norm(q);
+async function query(q, page = 1) {
+  const key = 'bqr-smeta-q:' + norm(q) + (page > 1 ? '#' + page : '');
   const c = ls.get(key, null);
-  if (c && Date.now() - c.t < DAY) return { items: c.items, cached: true };
-  const r = await fetch(endpoint() + '?q=' + encodeURIComponent(q), { headers: { apikey: SUPABASE_KEY } });
+  if (c && Date.now() - c.t < DAY) return { items: c.items, last: c.last || {}, cached: true };
+  const r = await fetch(endpoint() + '?q=' + encodeURIComponent(q) + (page > 1 ? '&page=' + page : ''), { headers: { apikey: SUPABASE_KEY } });
   if (!r.ok) throw new Error(r.status === 404 ? 'сервер цен ещё не включён (функция prices в Supabase)' : 'сервер цен: HTTP ' + r.status);
   const d = await r.json();
   const items = (d.items || []).filter(i => i.price > 0);
-  ls.set(key, { t: Date.now(), items });
-  return { items, cached: false };
+  ls.set(key, { t: Date.now(), items, last: d.last || {} });
+  return { items, last: d.last || {}, cached: false };
 }
 
 // ---------------------------------------------------------------- строки сметы из модели
@@ -53,7 +64,8 @@ function splitName(n) { const [title, art] = String(n || '').split(/\r\n?|\n/); 
 export function smetaRows(model) {
   const rows = [];
   const mats = new Map();
-  for (const p of model.own) {
+  const own = model.own.filter(p => !isRoom(p));
+  for (const p of own) {
     const g = mats.get(p.mat) || { mat: p.mat, area: 0, n: 0, ts: new Map() };
     g.area += (p.outer && p.outer.length ? polyArea(p.outer) : p.L * p.W) / 1e6; g.n++;
     g.ts.set(p.t, (g.ts.get(p.t) || 0) + 1);
@@ -63,10 +75,10 @@ export function smetaRows(model) {
     const type = sheetType(g.mat);
     const tMain = [...g.ts].sort((a, b) => b[1] - a[1])[0][0];
     if (type) rows.push({ kind: 'sheet', key: 'sheet:' + g.mat, name: g.mat, type, t: thickOf(g.mat, tMain), area: g.area, n: g.n });
-    else { const s = splitName(g.mat); rows.push({ kind: 'item', group: 'Прочие материалы', key: 'item:' + g.mat, name: s.title || g.mat, art: s.art, qty: g.n, unit: 'шт' }); }
+    else { const s = splitName(g.mat); if (!hasLetters(s.title)) continue; rows.push({ kind: 'item', group: 'Прочие материалы', key: 'item:' + g.mat, name: s.title || g.mat, art: s.art, qty: g.n, unit: 'шт' }); }
   }
   const edges = new Map();
-  for (const p of model.own) for (const e of edgesOf(p)) {
+  for (const p of own) for (const e of edgesOf(p)) {
     const k = (e.mat || 'Кромка') + '|' + (e.t || '');
     const r = edges.get(k) || { mat: e.mat || 'Кромка', t: e.t || 0, len: 0 };
     r.len += e.len / 1000; edges.set(k, r);
@@ -74,7 +86,7 @@ export function smetaRows(model) {
   for (const r of edges.values()) rows.push({ kind: 'edge', key: 'edge:' + r.mat + '|' + r.t, name: r.mat + (r.t && !/мм/i.test(r.mat) ? ' ' + fmt(r.t) + ' мм' : ''), mat: r.mat, t: r.t, len: r.len });
   const cnt = (arr, group) => {
     const m = new Map(); for (const f of arr) m.set(f.name, (m.get(f.name) || 0) + 1);
-    for (const [nm, q] of m) { const s = splitName(nm); rows.push({ kind: 'item', group, key: 'item:' + nm, name: s.title || nm, art: s.art, qty: q, unit: 'шт' }); }
+    for (const [nm, q] of m) { const s = splitName(nm); if (!hasLetters(s.title)) continue; rows.push({ kind: 'item', group, key: 'item:' + nm, name: s.title || nm, art: s.art, qty: q, unit: 'шт' }); }
   };
   cnt(model.furn || [], 'Фурнитура');
   cnt((model.fasteners || []).filter(f => !f.buy), 'Крепёж');
@@ -93,13 +105,18 @@ function priceSheet(row, exactItems, avgItems) {
     const it = exact[0], si = sheetInfo(it), sa = si.w * si.h / 1e6;
     return { mode: 'exact', it, perSheet: it.price, sheetArea: sa, perM2: it.price / sa };
   }
-  const pool = avgItems.filter(it => sheetType(it.name) === row.type && !isHalf(it.name)).map(it => ({ it, si: sheetInfo(it) }))
-    .filter(x => x.si && (!row.t || Math.abs(x.si.t - row.t) <= 0.3));
+  const all = avgItems.filter(it => sheetType(it.name) === row.type && !isHalf(it.name)).map(it => ({ it, si: sheetInfo(it) })).filter(x => x.si);
+  let pool = all.filter(x => !row.t || Math.abs(x.si.t - row.t) <= 0.3), near = 0;
+  if (!pool.length && all.length && row.t) {            // такой толщины нет — берём ближайшую
+    near = all.reduce((b, x) => Math.abs(x.si.t - row.t) < Math.abs(b - row.t) ? x.si.t : b, all[0].si.t);
+    pool = all.filter(x => Math.abs(x.si.t - near) <= 0.3);
+  }
   if (!pool.length) return { mode: 'none', cands: similar(row.name, avgItems.filter(it => sheetType(it.name) === row.type)) };
   const per = pool.map(x => x.it.price / (x.si.w * x.si.h / 1e6));
-  const avg = per.reduce((a, b) => a + b, 0) / per.length;
+  let avg = per.reduce((a, b) => a + b, 0) / per.length;
+  if (near && row.t) avg *= row.t / near;                  // другая толщина — цена пропорционально толщине
   const sa = pool.reduce((a, x) => a + x.si.w * x.si.h / 1e6, 0) / pool.length;
-  return { mode: 'avg', n: pool.length, perM2: avg, sheetArea: sa, perSheet: avg * sa };
+  return { mode: 'avg', n: pool.length, near, perM2: avg, sheetArea: sa, perSheet: avg * sa };
 }
 function priceEdge(row, exactItems, avgItems) {
   const dec = decorOf;
@@ -143,9 +160,14 @@ export function renderSmeta(root, model, { toast } = {}) {
     if (o != null) return `<span class="sm-src hand">вручную</span> <button class="sm-reset" data-k="${esc(r.key)}" title="Сбросить ручную цену">×</button>`;
     if (!p) return busy ? '<span class="sm-src wait">ищу…</span>' : '<span class="sm-src none">—</span>';
     if (p.mode === 'exact') return `<a class="sm-src ok" href="${esc(p.it.url)}" target="_blank" rel="noopener" title="${esc(p.it.name)}">${SITE_NAME[p.it.site] || p.it.site}</a>`;
-    if (p.mode === 'avg') return `<span class="sm-src avg" title="Точного названия на сайтах нет — средняя по ${p.n} позициям">средняя (${p.n})</span>`;
+    if (p.mode === 'avg') return `<span class="sm-src avg" title="Точного названия на сайтах нет — средняя по ${p.n} позициям${p.near ? ', такой толщины на сайтах нет — взята ближайшая (' + fmt(p.near) + ' мм) с пересчётом на толщину' : ''}">средняя (${p.n})${p.near ? ' · ' + fmt(p.near) + ' мм' : ''}</span>`;
     const q = encodeURIComponent(r.art || r.name);
-    if (p.cands && p.cands.length) return `<select class="sm-pick" data-k="${esc(r.key)}" title="Точного названия на сайтах нет — выберите подходящий товар"><option value="">не найдено — выбрать похожий…</option>${p.cands.map((it, i) => `<option value="${i}">${esc(it.name)} — ${Math.round(it.price).toLocaleString('ru-RU')} ₸ (${SITE_NAME[it.site] || it.site})</option>`).join('')}</select>`;
+    if (p.cands && p.cands.length) {
+      const opt = (it, i) => `<option value="${i}">${esc(it.name)} — ${Math.round(it.price).toLocaleString('ru-RU')} ₸</option>`;
+      const groups = Object.keys(SITE_NAME).map(site => [site, p.cands.map((it, i) => [it, i]).filter(([it]) => it.site === site)]).filter(g => g[1].length);
+      return `<select class="sm-pick" data-k="${esc(r.key)}" title="Точного названия на сайтах нет — выберите подходящий товар"><option value="">${p.all ? `не найдено — все ${p.all} (${p.cands.length})…` : 'не найдено — выбрать похожий…'}</option>${groups.map(([site, l]) => `<optgroup label="${SITE_NAME[site]}">${l.map(([it, i]) => opt(it, i)).join('')}</optgroup>`).join('')}</select>`;
+    }
+    if (p.loadingAll) return '<span class="sm-src wait">собираю все петли с сайтов…</span>';
     return `<span class="sm-src none">не найдено · <a href="https://profikz.kz/catalog/?q=${q}" target="_blank" rel="noopener">profikz</a> · <a href="https://mebelschik.kz/catalog/?q=${q}" target="_blank" rel="noopener">mebelschik</a></span>`;
   };
   // количество, единица и цена за единицу строки
@@ -220,8 +242,12 @@ export function renderSmeta(root, model, { toast } = {}) {
     const jobs = [];
     for (const r of rows) {
       if (r.kind === 'sheet') {
-        const T = r.type.toUpperCase(), t = r.t || '';
-        jobs.push({ r, qs: [T + ' ' + decorOf(r.name), T + ' ' + t, T + ' 2800*2070*' + t, T + ' 2750*1830*' + t] });
+        const T = r.type.toUpperCase(), t = r.t || '', d = decorOf(r.name);
+        const qs = r.type === 'мдф' ? ['МДФ ' + (d || 'лам'), 'МДФ лам', 'МДФ ламинированная 2800*2070*' + t]     // на сайтах: «МДФ ламинированная …»
+          : r.type === 'хдф' ? ['ХДФ ' + (d || 'белая'), 'ХДФ белая', 'ХДФ лакированная']                        // «ХДФ лакированная белая …»
+          : r.type === 'лдсп' ? ['ЛДСП ' + d, 'ЛДСП ' + t, 'ЛДСП 2800*2070*' + t, 'ЛДСП 2750*1830*' + t]
+          : [T + ' ' + d, T + ' ' + t];
+        jobs.push({ r, qs: [...new Set(qs.map(x => x.trim()))] });
       } else if (r.kind === 'edge') jobs.push({ r, qs: ['кромка ' + decorOf(r.mat), 'кромка ПВХ'] });
       else {
         // артикул, полное название и коротко (2 первых слова) — для списка «похожие»
@@ -229,23 +255,40 @@ export function renderSmeta(root, model, { toast } = {}) {
         jobs.push({ r, qs: [...new Set([r.art && r.art.length >= 4 ? r.art : '', r.name, short].filter(Boolean))] });
       }
     }
-    const all = [...new Set(jobs.flatMap(j => j.qs))];
+    const queries = [...new Set(jobs.flatMap(j => j.qs))];
     const got = new Map();
     let i = 0, lastNet = 0, err = '';
-    for (const q of all) {
-      i++; prog(`ищу цены ${i} из ${all.length}…`);
-      try {
-        const wait = 3000 - (performance.now() - lastNet);     // сайты просят не чаще раза в 3 с
-        if (lastNet && wait > 0 && !ls.get('bqr-smeta-q:' + norm(q), null)) await new Promise(r => setTimeout(r, wait));
-        const t0 = performance.now(), d = await query(q); if (!d.cached) lastNet = t0;   // пауза считается от начала запроса
-        got.set(q, d.items);
-      } catch (x) { err = x.message || String(x); got.set(q, []); }
+    // сайты просят не чаще раза в 3 с; пауза считается от начала запроса, из памяти — без паузы
+    const ask = async (q, page = 1) => {
+      const key = 'bqr-smeta-q:' + norm(q) + (page > 1 ? '#' + page : '');
+      const wait = 3000 - (performance.now() - lastNet);
+      if (lastNet && wait > 0 && !ls.get(key, null)) await new Promise(r => setTimeout(r, wait));
+      const t0 = performance.now(), d = await query(q, page); if (!d.cached) lastNet = t0;
+      return d;
+    };
+    for (const q of queries) {
+      i++; prog(`ищу цены ${i} из ${queries.length}…`);
+      try { got.set(q, (await ask(q)).items); } catch (x) { err = x.message || String(x); got.set(q, []); }
       for (const j of jobs) if (j.qs.every(x => got.has(x)) && !res.has(j.r.key)) {
-        const lists = j.qs.map(x => got.get(x) || []), a = lists[0], all = lists.flat();
-        const uniq = [...new Map(all.map(it => [it.url, it])).values()];          // один товар мог найтись в нескольких запросах
+        const lists = j.qs.map(x => got.get(x) || []), a = lists[0], flat = lists.flat();
+        const uniq = [...new Map(flat.map(it => [it.url, it])).values()];          // один товар мог найтись в нескольких запросах
         res.set(j.r.key, j.r.kind === 'sheet' ? priceSheet(j.r, a, uniq) : j.r.kind === 'edge' ? priceEdge(j.r, a, uniq) : priceItem(j.r, uniq));
-        draw(); prog(`ищу цены ${i} из ${all.length}…`);
+        draw(); prog(`ищу цены ${i} из ${queries.length}…`);
       }
+    }
+    // Петли, которых нет по точному названию: показываем ВСЕ петли с обоих сайтов (все страницы поиска).
+    const hinges = rows.filter(r => r.kind === 'item' && /петл/i.test(r.name) && (res.get(r.key) || {}).mode === 'none');
+    if (hinges.length) {
+      for (const r of hinges) res.set(r.key, { ...res.get(r.key), cands: [], loadingAll: true });
+      draw();
+      const list = [];
+      try {
+        const first = await ask('петля'); list.push(...first.items);
+        const pages = Math.max(1, ...Object.values(first.last || {}));
+        for (let pg = 2; pg <= pages; pg++) { prog(`собираю все петли: страница ${pg} из ${pages}…`); list.push(...(await ask('петля', pg)).items); }
+      } catch (x) { err = x.message || String(x); }
+      const all = [...new Map(list.filter(it => /^\s*петл/i.test(it.name)).map(it => [it.url, it])).values()].sort((a, b) => a.site.localeCompare(b.site) || a.price - b.price);
+      for (const r of hinges) res.set(r.key, { mode: 'none', cands: all, all: 'петли' });
     }
     busy = false; draw();
     prog(err ? 'часть цен не получена: ' + err : 'цены обновлены ' + new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
