@@ -228,6 +228,11 @@ export async function setMyBrand(display, brand, logo) {
   const { error } = await sb.rpc('set_my_brand', { p_display: display || '', p_brand: brand || '', p_logo: logo || '' });
   if (error) throw new Error(error.message);
 }
+// Цвет неона для тёмной темы (настройки бренда). Нужен backend/schema4.sql; без него — ошибка.
+export async function setMyNeon(color) {
+  const { error } = await sb.rpc('set_my_neon', { p_color: color || '' });
+  if (error) throw new Error(error.message);
+}
 export async function brandOfModel(id) {
   const { data, error } = await sb.rpc('brand_of_model', { p_model: id });
   if (error) return null;

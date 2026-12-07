@@ -546,7 +546,12 @@ function initTheme() {
     btn.animate([{ transform: 'rotate(-90deg) scale(.6)' }, { transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
     if (viewer) viewer.updateTheme();
   };
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { label(); if (viewer) viewer.updateTheme(); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+    let saved = null; try { saved = localStorage.getItem('bqr-theme'); } catch { /* */ }
+    if (saved) return;                                   // тему выбрали вручную — системную не слушаем
+    document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
+    label(); if (viewer) viewer.updateTheme();
+  });
 }
 
 // ------------------------------------------------------------ вкладки
@@ -1043,6 +1048,7 @@ async function openModel(id, opts = {}) {
   setMode(savedMode === 'xray' || savedMode === 'mats' ? 'xray' : 'color');
   $('#bShadow').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setShadows(e.currentTarget.classList.contains('on')); };
   $('#bGrid').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setGrid(e.currentTarget.classList.contains('on')); };
+  { const bp = $('#bPodium'); if (bp) bp.onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setPodium(e.currentTarget.classList.contains('on')); }; }
   $('#bLed').onclick = e => {
     const on = !e.currentTarget.classList.contains('on');
     e.currentTarget.classList.toggle('on', on);
@@ -1555,7 +1561,17 @@ async function supportAdminList(root) {
 }
 
 // --- #7 Свой бренд: название и логотип вместо «PROFI3D» (клиент видит их по ссылке).
+// Цвет неона для тёмной темы: из бренда владельца модели (клиент видит его по ссылке) или свой.
+const NEON_RE = /^#[0-9a-f]{6}$/i;
+const NEONS = ['#ff9a1f', '#ffd21f', '#ff3b3b', '#ff3dcf', '#b04dff', '#3d6bff', '#27c4ff', '#2bff88'];
+function setNeon(c, persist) {
+  if (!NEON_RE.test(c || '')) return;
+  document.documentElement.style.setProperty('--neon', c);
+  if (persist) { try { localStorage.setItem('bqr-neon', c); } catch { /* приватный режим */ } }
+  if (viewer) viewer.updateTheme();
+}
 function applyBrand(b) {
+  if (b && b.neon) setNeon(b.neon, false);
   const el = document.querySelector('.brand'); if (!el || !b || (!b.brand && !b.logo)) return;
   const name = b.brand || '';
   const logo = b.logo ? `<img class="logo" src="${esc(b.logo)}" alt="">` : (el.querySelector('.logo') || {}).outerHTML || '';
@@ -1586,6 +1602,8 @@ function shrinkLogo(file) {
 }
 function brandDialog() {
   let logo = me.brand_logo || '';
+  const neon0 = getComputedStyle(document.documentElement).getPropertyValue('--neon').trim() || NEONS[0];
+  let neon = me.brand_neon || neon0;
   dialog(`<h2>Профиль и бренд</h2>
     <p class="muted">Название и логотип показываются в шапке вместо «PROFI3D» — у вас и у клиентов по вашим ссылкам.</p>
     <form class="form" id="brForm">
@@ -1594,6 +1612,10 @@ function brandDialog() {
       <div class="logorow"><span class="lprev" id="lPrev">${logo ? `<img src="${esc(logo)}" alt="">` : '<i>нет логотипа</i>'}</span>
         <label class="btn sm">Загрузить логотип<input type="file" accept="image/*" id="lFile" hidden></label>
         <button type="button" class="btn sm ghost" id="lDel">Убрать</button></div>
+      <label>Цвет неона (тёмная тема)</label>
+      <div class="neonpal" id="nPal">${NEONS.map(c => `<button type="button" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
+        <input type="color" id="nCustom" title="Свой цвет" value="${esc(neon)}"></div>
+      <div class="neonprev" id="nPrev">${esc(me.brand_name || 'PROFI3D')}</div>
       <div class="err"></div>
       <button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button>
     </form>`, box => {
@@ -1603,10 +1625,26 @@ function brandDialog() {
       try { logo = await shrinkLogo(file); prev.innerHTML = `<img src="${logo}" alt="">`; } catch (x) { err.textContent = x.message; }
     };
     box.querySelector('#lDel').onclick = () => { logo = ''; prev.innerHTML = '<i>нет логотипа</i>'; };
+    const pal = box.querySelector('#nPal'), nPrev = box.querySelector('#nPrev'), nCustom = box.querySelector('#nCustom');
+    const pick = c => {
+      neon = c; nPrev.style.setProperty('--neon', c); nCustom.value = c;
+      pal.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.c.toLowerCase() === c.toLowerCase()));
+    };
+    pal.onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pick(b.dataset.c); };
+    nCustom.oninput = () => pick(nCustom.value);
+    f.brand.oninput = () => { nPrev.textContent = f.brand.value.trim() || 'PROFI3D'; };
+    pick(neon);
     f.onsubmit = async e => {
       e.preventDefault();
       const btn = f.querySelector('button[type=submit]'); btn.disabled = true; err.textContent = '';
-      try { await api.setMyBrand(f.display.value, f.brand.value, logo); closeDialog(); toast('✓ Сохранено'); setTimeout(() => location.reload(), 600); }
+      try {
+        await api.setMyBrand(f.display.value, f.brand.value, logo);
+        setNeon(neon, true);
+        let saved = true; try { await api.setMyNeon(neon); } catch { saved = false; }
+        closeDialog();
+        toast(saved ? '✓ Сохранено' : '✓ Сохранено. Цвет неона пока только на этом устройстве — клиенты увидят его после обновления базы (schema4.sql)', saved ? 2600 : 4500);
+        setTimeout(() => location.reload(), saved ? 600 : 3500);
+      }
       catch (x) { err.textContent = dbErr(x); btn.disabled = false; }
     };
   });
@@ -1640,6 +1678,7 @@ initI18n();
 (async function init() {
   await refreshMe();
   refreshBell(); setInterval(() => { if (!document.hidden) refreshBell(); }, 60000);
+  if (me && me.brand_neon) setNeon(me.brand_neon, true);
   if (me && !params.get('s') && !params.get('id')) applyBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   if (params.get('reset')) return resetPasswordPage();

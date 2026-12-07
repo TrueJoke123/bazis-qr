@@ -1,24 +1,30 @@
 /* PROFI3D */
+/* Светлая тема «Студия»: тёплая бежевая стена шоурума, графитовые акценты, много воздуха.
+   Тёмная тема «Неон»: кирпичная стена, неоновые контуры; цвет неона (--neon) — в «Профиль и бренд». */
 :root {
-  --bg: #f3f5fa; --bg2: #e9edf6; --panel: #ffffff; --ink: #141a26; --muted: #677187; --line: #dfe4ee;
-  --accent: #4f6bff; --accent2: #9a5cff; --accent-ink: #fff; --ok: #1fa365; --bad: #e5484d;
-  --grad: linear-gradient(135deg, #4f6bff 0%, #9a5cff 100%);
-  --bg3d: #e8ecf3; --top: rgba(255,255,255,.78); --top-ink: #141a26; --top-line: rgba(20,26,38,.08);
-  --glass: rgba(255,255,255,.72); --glass-line: rgba(255,255,255,.9); --shadow: 0 10px 30px rgba(24,34,64,.12), 0 2px 6px rgba(24,34,64,.06);
-  --r: 14px; --ease: cubic-bezier(.2,.8,.2,1);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0b0f18; --bg2: #111725; --panel: #151c2b; --ink: #e9edf6; --muted: #8b95ab; --line: #243047;
-    --bg3d: #121826; --top: rgba(11,15,24,.72); --top-ink: #e9edf6; --top-line: rgba(255,255,255,.07);
-    --glass: rgba(21,28,43,.72); --glass-line: rgba(255,255,255,.08); --shadow: 0 10px 30px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.3);
-  }
+  --neon: #ff9a1f;
+  --bg: #efe9e1; --bg2: #e8e1d7; --panel: #fbf9f6; --ink: #1f1b17; --muted: #81786d; --line: #e0d8cc;
+  --accent: #2b2724; --accent2: #8c7a66; --accent-ink: #fff; --ok: #3f8f5f; --bad: #c8463f;
+  --grad: linear-gradient(135deg, #2b2724 0%, #4a423a 100%);
+  --bg3d: transparent; --bg3d-base: #ece6de;
+  --stage: radial-gradient(120% 85% at 50% 30%, #f8f5f0 0%, #eee8df 48%, #e2dace 100%);
+  --top: transparent; --top-ink: #1f1b17; --top-line: rgba(31,27,23,.07);
+  --glass: rgba(252,250,247,.72); --glass-line: rgba(255,255,255,.95); --shadow: 0 14px 40px rgba(60,48,34,.10), 0 2px 6px rgba(60,48,34,.05);
+  --r: 18px; --ease: cubic-bezier(.2,.8,.2,1);
 }
 :root[data-theme="dark"] {
-  --bg: #0b0f18; --bg2: #111725; --panel: #151c2b; --ink: #e9edf6; --muted: #8b95ab; --line: #243047;
-  --bg3d: #121826; --top: rgba(11,15,24,.72); --top-ink: #e9edf6; --top-line: rgba(255,255,255,.07);
-  --glass: rgba(21,28,43,.72); --glass-line: rgba(255,255,255,.08); --shadow: 0 10px 30px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.3);
+  --bg: #0c0a09; --bg2: #14110e; --panel: #17130f; --ink: #f4ede5; --muted: #9b9086; --line: #2d2620;
+  --accent: var(--neon); --accent2: var(--neon); --accent-ink: #120e0b;
+  --grad: linear-gradient(135deg, var(--neon) 0%, color-mix(in srgb, var(--neon) 65%, #fff) 100%);
+  --bg3d: transparent; --bg3d-base: #1a1512;
+  --stage: radial-gradient(70% 55% at 50% 28%, color-mix(in srgb, var(--neon) 16%, transparent), transparent 70%),
+           linear-gradient(rgba(8,6,5,.25), rgba(8,6,5,.72)), var(--brick) 0 0 / 132px 66px, #1a1512;
+  --top: rgba(12,10,9,.55); --top-ink: #f4ede5; --top-line: rgba(255,255,255,.06);
+  --glass: rgba(18,14,11,.72); --glass-line: color-mix(in srgb, var(--neon) 45%, transparent);
+  --shadow: 0 0 18px color-mix(in srgb, var(--neon) 22%, transparent), 0 10px 30px rgba(0,0,0,.5);
+  --glow: 0 0 2px #fff8, 0 0 8px var(--neon), 0 0 18px var(--neon), 0 0 36px color-mix(in srgb, var(--neon) 60%, transparent);
 }
+:root { --brick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='132' height='66'%3E%3Crect width='132' height='66' fill='%23100c0a'/%3E%3Cg fill='%23301f17'%3E%3Crect x='2' y='2' width='62' height='29' rx='2'/%3E%3Crect x='68' y='2' width='62' height='29' rx='2' fill='%2329190f'/%3E%3Crect x='-31' y='35' width='62' height='29' rx='2' fill='%23271a13'/%3E%3Crect x='35' y='35' width='62' height='29' rx='2'/%3E%3Crect x='101' y='35' width='62' height='29' rx='2' fill='%23271a13'/%3E%3C/g%3E%3C/svg%3E"); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -597,3 +603,89 @@ body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #trBox) * { pointer-events: none;
 .laybar .btn[disabled] { opacity: .45; cursor: default; }
 .laytoast { position: fixed; z-index: 61; left: 50%; top: 70px; transform: translateX(-50%); padding: 10px 16px; border-radius: 12px; font-weight: 700; }
 #tabs.lay-moved { background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--shadow); backdrop-filter: saturate(1.6) blur(18px); -webkit-backdrop-filter: saturate(1.6) blur(18px); }
+
+/* ================================================================ стиль «Студия» / «Неон»
+   Сцена: фон рисует CSS (сцена Three.js прозрачная), под изделием — круглый подиум. */
+body { background: var(--stage, var(--bg)); background-attachment: fixed; }
+.view3d { background: var(--stage); }
+.view3d::after { background: radial-gradient(130% 100% at 50% 35%, transparent 62%, color-mix(in srgb, var(--ink) 7%, transparent)); }
+.top { border-bottom-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.has-model .top, .top:has(#tabs:not([hidden])) { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.brand { font-weight: 600; letter-spacing: 2.5px; font-size: 18px; text-transform: uppercase; }
+.brand b { background: none; color: inherit; -webkit-background-clip: initial; background-clip: initial; font-weight: 600; }
+.title { color: var(--ink); font-weight: 500; font-size: 18px; letter-spacing: .2px; }
+.tabs { background: transparent; gap: 4px; }
+.tabs button { border-radius: 999px; padding: 6px 15px; }
+.tabind { border-radius: 999px; background: var(--accent); box-shadow: 0 4px 14px rgba(43,39,36,.25); }
+.tabs button.on { color: var(--accent-ink); }
+.btn.ghost { border-color: transparent; }
+.btn.icon { width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); background: transparent; }
+.btn.icon:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); border-color: color-mix(in srgb, var(--ink) 45%, transparent); }
+.btn.icon svg { width: 18px; height: 18px; stroke-width: 1.6; }
+.btn.grad { border-radius: 999px; box-shadow: 0 6px 18px rgba(43,39,36,.22); }
+.glass { border-radius: 22px; }
+.dock { border-radius: 999px; padding: 6px 8px; }
+.tools { border-radius: 999px; }
+.pop { border-radius: 18px; }
+.seg { border-radius: 999px; }
+.seg button { border-radius: 999px; }
+.segind { border-radius: 999px; box-shadow: 0 3px 10px rgba(43,39,36,.25); }
+.seg button.on { color: var(--accent-ink); }
+.sw i::after { box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.mcard, .feat, .prow, .ckrow, .folder, .tbl, .stat, .note, .nf { border-radius: 20px; }
+.mcard .mi, .feat .ic { border-radius: 50%; }
+.feat .ic { background: var(--accent); }
+.hero::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--accent2) 22%, transparent), transparent); opacity: .7; }
+.hero h1 { font-weight: 500; letter-spacing: -.5px; }
+.hero h1 b { background: none; color: var(--accent2); -webkit-background-clip: initial; background-clip: initial; }
+.num { border-radius: 50%; min-width: 30px; }
+.cube3d .f { background: linear-gradient(135deg, #efe7dc, #c9b9a5); border-color: rgba(255,255,255,.7); }
+.modal { background: rgba(40,32,24,.35); }
+.dots i:nth-child(1) { background: #2b2724; } .dots i:nth-child(2) { background: #8c7a66; }
+.dots i:nth-child(3) { background: #c9b9a5; } .dots i:nth-child(4) { background: #5d544b; }
+
+/* ---------- тёмная тема: неон */
+:root[data-theme="dark"] body { background: var(--stage); background-attachment: fixed; }
+:root[data-theme="dark"] .view3d::after { background: radial-gradient(120% 95% at 50% 40%, transparent 55%, rgba(0,0,0,.55)); }
+:root[data-theme="dark"] .brand, :root[data-theme="dark"] .hero h1 b, :root[data-theme="dark"] .homehead h1, :root[data-theme="dark"] .dochead h1 {
+  color: color-mix(in srgb, var(--neon) 35%, #fff); text-shadow: var(--glow); animation: neonOn 1.6s steps(1) both; }
+:root[data-theme="dark"] .brand .logo { filter: drop-shadow(0 0 6px var(--neon)); }
+:root[data-theme="dark"] .title { color: var(--ink); }
+:root[data-theme="dark"] .glass { border: 1px solid var(--glass-line); box-shadow: var(--shadow), inset 0 0 12px color-mix(in srgb, var(--neon) 10%, transparent); }
+:root[data-theme="dark"] .tabind, :root[data-theme="dark"] .segind {
+  background: transparent; border: 1.5px solid var(--neon); box-shadow: 0 0 6px var(--neon), 0 0 16px color-mix(in srgb, var(--neon) 55%, transparent), inset 0 0 8px color-mix(in srgb, var(--neon) 45%, transparent); }
+:root[data-theme="dark"] .tabs button.on, :root[data-theme="dark"] .seg button.on { color: color-mix(in srgb, var(--neon) 30%, #fff); text-shadow: 0 0 6px var(--neon), 0 0 14px var(--neon); }
+:root[data-theme="dark"] .btn.icon { border-color: color-mix(in srgb, var(--neon) 40%, transparent); color: color-mix(in srgb, var(--neon) 30%, #fff); }
+:root[data-theme="dark"] .btn.icon:hover, :root[data-theme="dark"] .tools button:hover, :root[data-theme="dark"] .dock button:hover {
+  border-color: var(--neon); box-shadow: 0 0 8px var(--neon), inset 0 0 6px color-mix(in srgb, var(--neon) 40%, transparent); background: transparent; }
+:root[data-theme="dark"] .btn.icon svg { filter: drop-shadow(0 0 3px var(--neon)); }
+:root[data-theme="dark"] .btn.grad, :root[data-theme="dark"] .pill:not(.ghost), :root[data-theme="dark"] .wtabs button.on {
+  background: transparent; color: color-mix(in srgb, var(--neon) 25%, #fff); border: 1.5px solid var(--neon);
+  box-shadow: 0 0 8px var(--neon), 0 0 22px color-mix(in srgb, var(--neon) 45%, transparent), inset 0 0 10px color-mix(in srgb, var(--neon) 40%, transparent);
+  text-shadow: 0 0 6px var(--neon); }
+:root[data-theme="dark"] .btn.grad:hover { filter: none; background: color-mix(in srgb, var(--neon) 14%, transparent); }
+:root[data-theme="dark"] .dock .tg.on, :root[data-theme="dark"] .tools .ico.on, :root[data-theme="dark"] .dock .dl { color: color-mix(in srgb, var(--neon) 30%, #fff); text-shadow: 0 0 6px var(--neon); }
+:root[data-theme="dark"] .sw.on i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 10px var(--neon); }
+:root[data-theme="dark"] .sw.on i::after { background: var(--neon); box-shadow: 0 0 8px var(--neon); }
+:root[data-theme="dark"] .mcard, :root[data-theme="dark"] .feat, :root[data-theme="dark"] .prow, :root[data-theme="dark"] .ckrow, :root[data-theme="dark"] .folder {
+  background: rgba(20,16,13,.78); border-color: color-mix(in srgb, var(--neon) 22%, transparent); }
+:root[data-theme="dark"] .mcard:hover, :root[data-theme="dark"] .prow:hover, :root[data-theme="dark"] .ckrow:hover {
+  border-color: var(--neon); box-shadow: 0 0 10px color-mix(in srgb, var(--neon) 70%, transparent), 0 0 28px color-mix(in srgb, var(--neon) 30%, transparent); }
+:root[data-theme="dark"] .mcard::before { background: var(--neon); box-shadow: 0 0 10px var(--neon); }
+:root[data-theme="dark"] .mcard .mi, :root[data-theme="dark"] .feat .ic { background: transparent; color: color-mix(in srgb, var(--neon) 30%, #fff); box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 10px var(--neon); }
+:root[data-theme="dark"] .num { background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 8px var(--neon); text-shadow: 0 0 5px var(--neon); }
+:root[data-theme="dark"] .cube3d .f { background: transparent; border: 2px solid var(--neon); box-shadow: 0 0 12px var(--neon), inset 0 0 12px var(--neon); }
+:root[data-theme="dark"] .hero::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--neon) 26%, transparent), transparent); }
+:root[data-theme="dark"] input:focus { box-shadow: 0 0 0 1px var(--neon), 0 0 12px color-mix(in srgb, var(--neon) 50%, transparent); }
+:root[data-theme="dark"] .mbox { box-shadow: 0 0 0 1px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 40px color-mix(in srgb, var(--neon) 18%, transparent), 0 30px 80px rgba(0,0,0,.6); }
+:root[data-theme="dark"] .dots i { background: var(--neon) !important; box-shadow: 0 0 10px var(--neon); }
+@keyframes neonOn { 0% { opacity: .15; } 8% { opacity: 1; } 12% { opacity: .3; } 18% { opacity: 1; } 22% { opacity: .5; } 30%, 100% { opacity: 1; } }
+
+/* выбор цвета неона (Профиль и бренд) */
+.neonpal { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0 2px; }
+.neonpal button { width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 2px solid transparent; background: #15110e; position: relative; }
+.neonpal button::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; border: 2px solid var(--c); box-shadow: 0 0 6px var(--c), inset 0 0 4px var(--c); }
+.neonpal button.on { border-color: var(--c); box-shadow: 0 0 10px var(--c); }
+.neonpal input[type=color] { width: 34px; height: 34px; border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; }
+.neonprev { margin-top: 8px; padding: 14px; border-radius: 14px; text-align: center; font-size: 22px; letter-spacing: 3px; background: linear-gradient(rgba(8,6,5,.35), rgba(8,6,5,.6)), var(--brick) 0 0 / 132px 66px; color: color-mix(in srgb, var(--neon) 35%, #fff); text-shadow: var(--glow, 0 0 2px #fff8, 0 0 8px var(--neon), 0 0 18px var(--neon)); }
+.neonprev { --glow: 0 0 2px #fff8, 0 0 8px var(--neon), 0 0 18px var(--neon), 0 0 36px var(--neon); }

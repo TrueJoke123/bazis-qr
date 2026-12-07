@@ -36,7 +36,8 @@ export class Viewer {
   constructor(el, model, onPick) {
     this.el = el; this.model = model; this.onPick = onPick;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color();
+    this.bgColor = new THREE.Color(); this.scene.background = this.bgColor;
+    this.podiumOn = true; this.podium = null;
     this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false; this.dims = false; this.dimGroup = null;
     this.hideFacades = false; this.innerGroup = null; this._facades = null;
     this.fit2 = false; this.fitGroup = null;
@@ -46,7 +47,9 @@ export class Viewer {
     this.autoRoom = true; this._occluded = new Set(); this._furnBox = null;
     this.updateTheme();
     this.camera = new THREE.PerspectiveCamera(40, 1, 5, 200000);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    // alpha: в теме «студия»/«неон» фон рисует CSS (стена, свет), сцена прозрачная.
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -524,15 +527,30 @@ export class Viewer {
 
   // Цвета сцены из текущей темы сайта (светлая/тёмная).
   updateTheme() {
-    const css = getComputedStyle(document.documentElement);
-    this.scene.background.set(css.getPropertyValue('--bg3d').trim() || '#eef1f4');
-    this.dark = this.scene.background.getHSL({}).l < 0.5;
-    if (this.realistic) this.scene.background.set(this.dark ? 0x2a2e35 : 0xcfd3d9);
+    this._applyBg();
+    this._podiumTheme();
     if (this.dims) this.rebuildDims();
     if (this.hideFacades && this.items) { if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; } this.buildInnerDims(); }
     if (this.fit2 && this.items) { if (this.fitGroup) { this.scene.remove(this.fitGroup); disposeTree(this.fitGroup); this.fitGroup = null; } this.buildFitDims(); }
     if (this.measures && this.measures.length) this._rebuildMeasures();
     if (this.items) this.applyVisibility(); else this.render && this.renderer && this.render();
+  }
+
+  // Фон сцены. --bg3d: цвет или transparent (тогда фон — CSS страницы: стена студии / кирпич с неоном),
+  // --bg3d-base — цвет этого фона для снимков и для выбора светлых/тёмных цветов размеров.
+  _applyBg(solid = false) {
+    const css = getComputedStyle(document.documentElement);
+    const v = css.getPropertyValue('--bg3d').trim(), base = css.getPropertyValue('--bg3d-base').trim();
+    const transparent = !v || v === 'transparent';
+    this.bgColor.set((transparent ? base : v) || '#eef1f4');
+    this.dark = this.bgColor.getHSL({}).l < 0.5;
+    if (this.realistic) this.bgColor.set(this.dark ? 0x2a2e35 : 0xcfd3d9);
+    this.scene.background = (transparent && !this.realistic && !solid) ? null : this.bgColor;
+  }
+  // Цвет неона из темы (настройки бренда) — для кольца подиума.
+  neonColor() {
+    const v = getComputedStyle(document.documentElement).getPropertyValue('--neon').trim();
+    return v || '#ff9a1f';
   }
 
   // Режим просмотра: 'color' — обычный, 'xray' — рентген (всё полупрозрачное, видно внутренности и присадку).
@@ -1399,9 +1417,11 @@ export class Viewer {
     r.setPixelRatio(1);
     r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
     if (this._rx) this._rxSize(W, H);
+    this._applyBg(true);
     this.render();
     let url;
     try { url = r.domElement.toDataURL('image/png'); } finally {
+      this._applyBg();
       r.setSize(old.x, old.y, false); r.setPixelRatio(savedPR);
       if (this._rx) this._rxSize(old.x, old.y);
       cam.aspect = savedAspect; cam.updateProjectionMatrix();
@@ -1421,8 +1441,10 @@ export class Viewer {
     if (this.explode) { this.explode = 0; for (const it of this.items) this.placeItem(it); }
     const W = Math.round(size), H = Math.round(size * ratio);
     r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+    this._applyBg(true);
     let res;
     try { res = fn(); } finally {
+      this._applyBg();
       this.autoRoom = save.autoRoom;
       this.xray = save.xray; this.colorMode = save.colorMode;
       this.hidden = save.hidden; this.block = save.block; this.applyVisibility();
@@ -1452,7 +1474,40 @@ export class Viewer {
     this.grid = new THREE.GridHelper(span * 3, div, 0x8a94a6, 0xb9c0cc);
     this.grid.position.set(c.x, y0, c.z); this.grid.visible = false;
     this.grid.material.transparent = true; this.grid.material.opacity = 0.4; this.scene.add(this.grid);
+    this._buildPodium(bb, y0);
   }
+
+  // Круглый подиум под изделием (как в шоуруме). В тёмной теме по краю — неоновое кольцо.
+  // Если в модели есть помещение (стены/пол) — подиум не нужен.
+  _buildPodium(bb, y0) {
+    if (this.items.some(it => it.cat === 'room')) return;
+    const fb = this.furnitureBox() || bb, sz = fb.getSize(new THREE.Vector3()), c = fb.getCenter(new THREE.Vector3());
+    const R = Math.max(sz.x, sz.z) * 0.56 + 60, h = Math.min(Math.max(R * 0.06, 40), 110);
+    const g = new THREE.Group(); g.name = 'podium';
+    const mat = new THREE.MeshStandardMaterial({ color: 0xf2ede6, roughness: 0.85, metalness: 0 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 1.005, h, 128, 1), mat);
+    body.position.y = -h / 2; body.receiveShadow = true; g.add(body);
+    const ringMat = new THREE.MeshBasicMaterial({ color: this.neonColor(), toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(R + 1, Math.max(R * 0.006, 5), 12, 160), ringMat);
+    ring.rotation.x = Math.PI / 2; ring.position.y = -1; g.add(ring);
+    const glowMat = new THREE.MeshBasicMaterial({ color: this.neonColor(), transparent: true, opacity: 0.18, depthWrite: false, toneMapped: false });
+    const glow = new THREE.Mesh(new THREE.TorusGeometry(R + 2, Math.max(R * 0.02, 14), 12, 160), glowMat);
+    glow.rotation.x = Math.PI / 2; glow.position.y = -1; g.add(glow);
+    g.position.set(c.x, y0 - 0.5, c.z);
+    this.podium = { g, mat, ring, glow, ringMat, glowMat };
+    this.scene.add(g);
+    this._podiumTheme();
+  }
+  _podiumTheme() {
+    const P = this.podium; if (!P) return;
+    P.g.visible = this.podiumOn;
+    P.mat.color.set(this.dark ? 0x0d0b09 : 0xa89b8b);
+    P.mat.roughness = this.dark ? 0.6 : 0.85;
+    const n = this.neonColor();
+    P.ringMat.color.set(n); P.glowMat.color.set(n);
+    P.ring.visible = P.glow.visible = this.dark;
+  }
+  setPodium(on) { this.podiumOn = on; this._podiumTheme(); this.render(); }
 
   resize() {
     const w = this.el.clientWidth, h = this.el.clientHeight;
@@ -1503,9 +1558,7 @@ export class Viewer {
     this.hemi.intensity = on ? 0.3 : 2.0;
     this.sun.intensity = on ? 2.4 : 1.6;
     this.fill.intensity = on ? 0.25 : 0.5;
-    { const css = getComputedStyle(document.documentElement);
-      this.scene.background.set(css.getPropertyValue('--bg3d').trim() || '#eef1f4');
-      if (on) this.scene.background.set(this.dark ? 0x2a2e35 : 0xcfd3d9); }
+    this._applyBg();
     this.sun.shadow.normalBias = on ? 4 : 0; this.sun.shadow.bias = on ? -0.0004 : -0.0008;
     if (!this._sunSave) this._sunSave = { castShadow: this.sun.castShadow, ground: this.ground ? this.ground.visible : false };
     if (on) {
