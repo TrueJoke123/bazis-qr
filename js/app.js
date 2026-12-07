@@ -416,6 +416,7 @@ const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Mat
 </div>`;
 
 function landing() {
+  START_PAGE = true; applyStyle();
   $('#home').innerHTML = `<div class="hero">
     <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
@@ -536,9 +537,14 @@ function effectiveTheme() {
 // data-ui (icons — значки, text — надписи, both — оба). Начальные значения ставит скрипт в <head> index.html.
 const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } } };
 const neonOn = t => LS.get('bqr-neon-' + t) === '1';   // по умолчанию неон выключен
+// Стартовая страница (вход / регистрация, без аккаунта): светлая — как есть, без неона; тёмная — всегда оранжевый неон.
+let START_PAGE = false;
 function applyStyle() {
-  const d = document.documentElement;
-  d.dataset.neon = neonOn(effectiveTheme()) ? 'on' : 'off';
+  const d = document.documentElement, t = effectiveTheme();
+  if (START_PAGE) {
+    d.dataset.neon = t === 'dark' ? 'on' : 'off';
+    if (t === 'dark') d.style.setProperty('--neon', '#ff9a1f');
+  } else d.dataset.neon = neonOn(t) ? 'on' : 'off';
   const ui = LS.get('bqr-ui'); d.dataset.ui = ui === 'text' || ui === 'icons' ? ui : 'both';   // по умолчанию значки и надписи
   if (viewer) viewer.updateTheme();
   requestAnimationFrame(() => { moveTabInd(); moveSegInd(); });
