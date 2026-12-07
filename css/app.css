@@ -741,3 +741,21 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 @media (max-width: 760px) { .stylepop { top: 56px; right: 10px; } }
 :root[data-neon="on"] #canvas canvas.viewcube { filter: drop-shadow(0 0 4px var(--neon)); }
 .tools.lay-moved .tlx { max-width: calc(100vw - 80px); overflow-x: auto; scrollbar-width: none; }
+
+/* ---------- «Рендер»: окно с фото текущего вида */
+.photo-dlg .mbox { width: min(1280px, 100%); height: min(860px, 100%); }
+.photo-dlg .mhead b { font-size: 17px; margin-right: 6px; }
+.photo-dlg .ph-q { display: flex; gap: 4px; flex-wrap: wrap; }
+.photo-dlg .ph-q button { padding: 5px 11px; font-size: 13px; }
+.photo-dlg.busy .ph-q button:not(.on) { opacity: .4; pointer-events: none; }
+.photo-dlg .ph-x { border: 0; background: transparent; font-size: 16px; padding: 4px 8px; }
+.photo-dlg .ph-view { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--ink) 6%, var(--panel)); padding: 12px; }
+.photo-dlg .ph-img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.18); display: block; }
+.photo-dlg canvas.ph-img { aspect-ratio: auto; }
+.photo-dlg .ph-note { text-align: center; color: var(--muted); max-width: 520px; line-height: 1.5; }
+.photo-dlg .ph-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.photo-dlg .ph-foot .sp { flex: 1; }
+.photo-dlg .ph-bar { width: 160px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.photo-dlg .ph-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.photo-dlg .ph-st { color: var(--muted); font-size: 13px; }
+@media (max-width: 640px) { .photo-dlg .mbox { height: 100%; } .photo-dlg .ph-bar { width: 90px; } }

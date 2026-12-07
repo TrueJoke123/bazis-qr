@@ -1100,14 +1100,7 @@ async function openModel(id, opts = {}) {
   { const br = $('#bRender');
     br.hidden = !(me && me.role === 'admin') || !viewer.setRender;
     br.classList.remove('on');
-    br.onclick = async () => {
-      const on = !br.classList.contains('on');
-      if (on && viewer.xray) { const c = document.querySelector('#modeSeg [data-mode=color]'); if (c) c.click(); }
-      br.disabled = true; br.textContent = on ? 'Рендер…' : 'Рендер';
-      try { await viewer.setRender(on); br.classList.toggle('on', on); }
-      catch (x) { toast('Рендер не запустился: ' + esc(x.message)); }
-      br.disabled = false; br.textContent = 'Рендер';
-    };
+    br.onclick = () => openPhotoRender();
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
   $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.select(null); partCard(null); viewer.setExplode(0, true); $('#explode').value = 0; viewer.setBlock(''); };
@@ -1775,3 +1768,85 @@ initI18n();
   if (mid) return openModel(mid);
   return home();
 })();
+
+// ---------------------------------------------------------------- «Рендер»: фото текущего вида
+// Не перекрашивает живой 3D: считает отдельный кадр (трассировка лучей) и даёт сохранить картинку.
+const PHOTO_Q = {
+  draft: { name: 'Черновик', w: 1280, s: 40, hint: 'быстро, с лёгким шумом' },
+  good: { name: 'Хорошо', w: 1920, s: 100, hint: 'Full HD, чисто' },
+  best: { name: 'Максимум', w: 2560, s: 300, hint: 'долго, лучшее качество' },
+};
+function openPhotoRender() {
+  if (!viewer) return;
+  if (document.querySelector('.photo-dlg')) return;
+  let q = store.get('bqr-photo-q', 'good'); if (!PHOTO_Q[q]) q = 'good';
+  let sig = null, url = null;
+  const m = document.createElement('div');
+  m.className = 'modal photo-dlg';
+  m.innerHTML = `<div class="mbox">
+    <div class="mhead"><b>Рендер</b><span class="ph-q">${Object.entries(PHOTO_Q).map(([k, o]) => `<button data-q="${k}" title="${o.w} px — ${o.hint}">${o.name}</button>`).join('')}</span>
+      <span class="sp"></span><button class="ph-x" title="Закрыть">✕</button></div>
+    <div class="ph-view"><div class="ph-note">Кадр — как сейчас на экране. Поверните модель как нужно, затем нажмите «Начать».<br><small>Считается на видеокарте этого компьютера; живой 3D-вид не меняется.</small></div></div>
+    <div class="ph-foot"><div class="ph-bar"><i></i></div><span class="ph-st"></span><span class="sp"></span>
+      <button class="ph-go primary">Начать</button><button class="ph-stop" hidden>Готово сейчас</button>
+      <button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-again" hidden>Ещё раз</button></div>
+  </div>`;
+  document.body.appendChild(m);
+  const el = s => m.querySelector(s), view = el('.ph-view'), bar = el('.ph-bar i'), st = el('.ph-st');
+  const setQ = k => { q = k; store.set('bqr-photo-q', k); m.querySelectorAll('.ph-q button').forEach(b => b.classList.toggle('on', b.dataset.q === k)); };
+  setQ(q);
+  const show = (...sel) => { for (const b of m.querySelectorAll('.ph-foot button')) b.hidden = !sel.some(s => b.matches(s)); };
+  const close = () => { if (sig) sig.cancel = true; m.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  el('.ph-x').onclick = close;
+  m.addEventListener('pointerdown', e => { if (e.target === m && !sig) close(); });
+  m.querySelectorAll('.ph-q button').forEach(b => b.onclick = () => { if (!sig) setQ(b.dataset.q); });
+  const fname = ext => (((model && model.name) || 'model').replace(/[^\wа-яёА-ЯЁ .-]+/gi, '_')) + ' — рендер.' + ext;
+  const save = async ext => {
+    let href = url;
+    if (ext === 'jpg') {
+      const im = new Image(); im.src = url; await im.decode();
+      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+      c.getContext('2d').drawImage(im, 0, 0); href = c.toDataURL('image/jpeg', 0.93);
+    }
+    const a = document.createElement('a'); a.href = href; a.download = fname(ext); document.body.appendChild(a); a.click(); a.remove();
+    toast('✓ Рендер сохранён', 2400);
+  };
+  el('.ph-png').onclick = () => save('png');
+  el('.ph-jpg').onclick = () => save('jpg');
+  el('.ph-stop').onclick = () => { if (sig) { sig.stop = true; st.textContent = 'Убираю шум…'; } };
+  const start = async () => {
+    const o = PHOTO_Q[q]; sig = {}; url = null;
+    m.classList.add('busy'); show('.ph-stop'); bar.style.width = '0%';
+    st.textContent = 'Подготовка сцены…';
+    const t0 = performance.now(); let tS = 0, n0 = 0;
+    try {
+      const { photoRender } = await import('./photo.js');
+      const res = await photoRender(viewer, { maxW: o.w, samples: o.s, signal: sig,
+        onCanvas: cv => { view.innerHTML = ''; cv.className = 'ph-img'; view.appendChild(cv); },
+        onProgress: (k, n) => {
+          bar.style.width = (k * 100).toFixed(1) + '%';
+          if (!n) { st.textContent = 'Подготовка сцены…'; return; }
+          if (!tS) { tS = performance.now(); n0 = n; }
+          if (sig.stop) return;
+          if (n - n0 < 2) { st.textContent = `Проход ${n} из ${o.s}`; return; }
+          const left = (performance.now() - tS) / (n - n0) * (o.s - n) / 1000;
+          st.textContent = `Проход ${n} из ${o.s} · осталось ≈ ${left > 90 ? Math.ceil(left / 60) + ' мин' : Math.max(1, Math.ceil(left)) + ' с'}`;
+        } });
+      if (!res || sig.cancel) return;
+      url = res;
+      view.innerHTML = `<img class="ph-img" src="${url}" alt="Рендер">`;
+      bar.style.width = '100%';
+      st.textContent = `Готово за ${Math.round((performance.now() - t0) / 1000)} с`;
+      show('.ph-png', '.ph-jpg', '.ph-again');
+    } catch (x) {
+      if (sig.cancel) return;
+      st.textContent = ''; show('.ph-go');
+      view.innerHTML = `<div class="ph-note">Рендер не получился: ${esc(x.message || String(x))}<br><small>Попробуйте «Черновик» или другой браузер (нужен WebGL2).</small></div>`;
+    } finally { sig = null; m.classList.remove('busy'); }
+  };
+  el('.ph-go').onclick = start;
+  el('.ph-again').onclick = () => { view.innerHTML = '<div class="ph-note">Поверните модель как нужно (окно можно закрыть) и нажмите «Начать».</div>'; st.textContent = ''; bar.style.width = '0%'; show('.ph-go'); };
+  show('.ph-go');
+}
