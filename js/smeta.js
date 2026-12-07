@@ -150,6 +150,8 @@ export function renderSmeta(root, model, { toast } = {}) {
   const opt = ls.get('bqr-smeta-opt:' + mid, { waste: 15, work: 0 });
   const over = ls.get('bqr-smeta-over', {});              // ручные цены: по ключу строки (общие для всех моделей)
   const rows = smetaRows(model);
+  // Повторное открытие вкладки запускает новый расчёт — старый тихо останавливается.
+  const gen = root._smGen = (root._smGen || 0) + 1, alive = () => root._smGen === gen;
   const res = new Map();                                   // key → результат подбора
   let busy = false, progText = '';
 
@@ -188,6 +190,7 @@ export function renderSmeta(root, model, { toast } = {}) {
   };
 
   const draw = () => {
+    if (!alive()) return;
     const groups = [['Листовые материалы', rows.filter(r => r.kind === 'sheet')], ['Кромка', rows.filter(r => r.kind === 'edge')],
       ...['Прочие материалы', 'Фурнитура', 'Крепёж'].map(g => [g, rows.filter(r => r.kind === 'item' && r.group === g)])].filter(g => g[1].length);
     let total = 0, missing = 0;
@@ -267,6 +270,7 @@ export function renderSmeta(root, model, { toast } = {}) {
       return d;
     };
     for (const q of queries) {
+      if (!alive()) return;
       i++; prog(`ищу цены ${i} из ${queries.length}…`);
       try { got.set(q, (await ask(q)).items); } catch (x) { err = x.message || String(x); got.set(q, []); }
       for (const j of jobs) if (j.qs.every(x => got.has(x)) && !res.has(j.r.key)) {
@@ -285,7 +289,7 @@ export function renderSmeta(root, model, { toast } = {}) {
       try {
         const first = await ask('петля'); list.push(...first.items);
         const pages = Math.max(1, ...Object.values(first.last || {}));
-        for (let pg = 2; pg <= pages; pg++) { prog(`собираю все петли: страница ${pg} из ${pages}…`); list.push(...(await ask('петля', pg)).items); }
+        for (let pg = 2; pg <= pages && alive(); pg++) { prog(`собираю все петли: страница ${pg} из ${pages}…`); list.push(...(await ask('петля', pg)).items); }
       } catch (x) { err = x.message || String(x); }
       const all = [...new Map(list.filter(it => /^\s*петл/i.test(it.name)).map(it => [it.url, it])).values()].sort((a, b) => a.site.localeCompare(b.site) || a.price - b.price);
       for (const r of hinges) res.set(r.key, { mode: 'none', cands: all, all: 'петли' });
