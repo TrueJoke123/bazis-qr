@@ -2,27 +2,6 @@
 // Отдельная сцена и отдельный холст: живой 3D-вид не трогаем. Результат — картинка (dataURL).
 import * as THREE from 'three';
 
-// Бетон для пола: мягкие пятна + мелкое зерно (без внешних картинок).
-function concrete() {
-  const N = 512, cv = document.createElement('canvas'); cv.width = cv.height = N;
-  const x = cv.getContext('2d');
-  x.fillStyle = '#a19e99'; x.fillRect(0, 0, N, N);
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 420; i++) {                // пятна (рисуем и со сдвигом на N — бесшовно)
-    const px = rnd() * N, py = rnd() * N, r = 6 + rnd() * 34, l = rnd() < 0.5 ? 255 : 0;
-    for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) {
-      const g = x.createRadialGradient(px + dx, py + dy, 0, px + dx, py + dy, r);
-      g.addColorStop(0, `rgba(${l},${l},${l},${0.018 + rnd() * 0.018})`); g.addColorStop(1, `rgba(${l},${l},${l},0)`);
-      x.fillStyle = g; x.fillRect(px + dx - r, py + dy - r, r * 2, r * 2);
-    }
-  }
-  const d = x.getImageData(0, 0, N, N), a = d.data;
-  for (let i = 0; i < a.length; i += 4) { const n = (rnd() - 0.5) * 14; a[i] += n; a[i + 1] += n; a[i + 2] += n; }
-  x.putImageData(d, 0, 0);
-  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 // Сцена для трассировки: видимые детали (без контурных линий, размеров, подсказок), пол, стены-угол, свет.
@@ -66,38 +45,52 @@ function buildScene(v, GradientEquirectTexture) {
 
   const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const span = Math.max(size.x, size.y, size.z, 600), y0 = box.min.y;
-  const hasRoom = v.items.some(it => it.cat === 'room' && shown(it.mesh));
 
-  // Пол — светлый бетон (матовый), чуть ниже изделия.
-  const floorTex = concrete(); floorTex.repeat.set(span * 40 / 1600, span * 40 / 1600);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(span * 40, span * 40),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, map: floorTex, roughness: 0.85 }));
+  // Только изделие на белом: белый пол (даёт мягкую тень под изделием), белый фон.
+  // После расчёта пол «дотягивается» до чистого белого (см. whiten) — шва с фоном не видно.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(span * 60, span * 60),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: 0xffffff, emissiveIntensity: 0.35 }));   // свечение выравнивает пол до белого, тень остаётся
   floor.rotation.x = -Math.PI / 2; floor.position.set(c.x, y0 - 0.6, c.z); scene.add(floor);
 
-  // Угол комнаты позади изделия (со стороны, противоположной камере): даёт мягкий отражённый свет и глубину.
-  if (!hasRoom) {
-    const cam = v.camera.position, wallMat = new THREE.MeshStandardMaterial({ color: 0xe9e7e3, roughness: 0.95 });
-    const sx = cam.x > c.x ? -1 : 1, sz = cam.z > c.z ? -1 : 1, H = Math.max(size.y * 1.6, 2800), L = span * 12;
-    const off = span * 1.4;
-    const w1 = new THREE.Mesh(new THREE.PlaneGeometry(L, H), wallMat);
-    w1.position.set(c.x, y0 + H / 2, c.z + sz * (size.z / 2 + off)); w1.rotation.y = sz > 0 ? Math.PI : 0; scene.add(w1);
-    const w2 = new THREE.Mesh(new THREE.PlaneGeometry(L, H), wallMat);
-    w2.position.set(c.x + sx * (size.x / 2 + off), y0 + H / 2, c.z); w2.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2; scene.add(w2);
-  }
-
-  // Небо/студия: светлый верх, серый низ — мягкий рассеянный свет со всех сторон.
+  // Студия: светлый верх, серый низ — мягкий рассеянный свет со всех сторон; фон — белый.
   const env = new GradientEquirectTexture(256);
   env.topColor.set(0xffffff); env.bottomColor.set(0x77746f); env.exponent = 1.6; env.update();
-  scene.environment = env; scene.background = env; scene.environmentIntensity = 1.0; scene.backgroundIntensity = 1.0;
+  scene.environment = env; scene.environmentIntensity = 1.0;
+  scene.background = null;              // прозрачный — в картинке станет белым (whiten)
 
-  // «Окно»: большой мягкий источник сверху-спереди, со стороны камеры — мягкие тени, как на фото.
+  // Свет: «студия» со всех сторон + большой мягкий «софтбокс» высоко сверху-сбоку (со стороны камеры).
+  // Без затухания (decay 0) — пол освещён ровно и после whiten весь белый; тень от изделия мягкая.
   const dir = new THREE.Vector3().subVectors(v.camera.position, c).setY(0).normalize();
-  const side = new THREE.Vector3(-dir.z, 0, dir.x);
-  const win = new THREE.RectAreaLight(0xfff6ec, 9, span * 1.6, span * 1.6);
-  win.position.copy(c).addScaledVector(dir, span * 1.1).addScaledVector(side, span * 0.7).setY(y0 + Math.max(size.y, 2000) * 1.5);
-  win.lookAt(c.x, y0 + size.y * 0.3, c.z);
-  scene.add(win);
+  const side = new THREE.Vector3(-dir.z, 0, dir.x), D = span * 6;
+  const key = new THREE.PointLight(0xfff8f0, 1.4, 0, 0);
+  key.radius = span * 1.1;
+  key.position.copy(c).addScaledVector(dir, D * 0.32).addScaledVector(side, D * 0.3).setY(y0 + D * 0.85);
+  scene.add(key);
   return scene;
+}
+
+// Пол вдали от изделия должен стать чисто белым, как фон: меряем самые светлые полосы у нижнего края
+// (это пол) и поднимаем яркость всего кадра так, чтобы они стали 255. Тень под изделием остаётся.
+function whiten(src) {
+  const W = src.width, H = src.height, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(src, 0, 0);
+  const img = x.getImageData(0, 0, W, H), a = img.data;
+  const lum = (i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+  let best = 0;
+  for (const fy of [0.97, 0.9]) for (let k = 0; k < 12; k++) {         // 24 пятна у низа кадра, берём самое светлое
+    const cx = Math.round((k + 0.5) / 12 * W), cy = Math.round(fy * H), r = Math.max(4, Math.round(W / 200));
+    let s = 0, n = 0;
+    for (let yy = cy - r; yy <= cy + r; yy++) for (let xx = cx - r; xx <= cx + r; xx++) {
+      if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; s += lum((yy * W + xx) * 4); n++;
+    }
+    if (n) best = Math.max(best, s / n);
+  }
+  const f = best > 120 ? Math.min(255 / best, 1.6) : 1;
+  if (f > 1.005) {
+    for (let i = 0; i < a.length; i += 4) { a[i] = Math.min(255, a[i] * f); a[i + 1] = Math.min(255, a[i + 1] * f); a[i + 2] = Math.min(255, a[i + 2] * f); }
+    x.putImageData(img, 0, 0);
+  }
+  return c.toDataURL('image/png');
 }
 
 // opts: { maxW, samples, onCanvas(canvas), onProgress(k, samples), signal: { stop, cancel } }
@@ -109,9 +102,10 @@ export async function photoRender(v, opts = {}) {
   const maxW = opts.maxW || 2400;
   const W = Math.round(ar >= 1 ? maxW : maxW * ar), H = Math.round(ar >= 1 ? maxW / ar : maxW);
   const canvas = document.createElement('canvas');
-  const r = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  const r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, preserveDrawingBuffer: true });
+  r.setClearColor(0xffffff, 0);
   r.setPixelRatio(1); r.setSize(W, H, false);
-  r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = 0.85;
+  r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.05;   // белое остаётся белым
   r.outputColorSpace = THREE.SRGBColorSpace;
   const cam = v.camera.clone(); cam.aspect = W / H; cam.near = Math.max(cam.near, 2); cam.updateProjectionMatrix();
   const scene = buildScene(v, GradientEquirectTexture);
@@ -145,7 +139,7 @@ export async function photoRender(v, opts = {}) {
       map: pt.target.texture, sigma: sp < 60 ? 4 : sp < 200 ? 3 : 2, threshold: sp < 60 ? 0.12 : sp < 200 ? 0.07 : 0.04, kSigma: 1 }));
     r.setRenderTarget(null); r.autoClear = true; q.render(r);
     q.material.dispose(); q.dispose();
-    return canvas.toDataURL('image/png');
+    return whiten(canvas);
   } finally {
     try { pt.dispose(); } catch { /* ok */ }
     r.dispose(); r.forceContextLoss();
