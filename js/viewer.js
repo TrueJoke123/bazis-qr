@@ -897,50 +897,65 @@ export class Viewer {
     for (const f of this.model.furn || []) {
       if (f.gab && /стен|помещ|комнат|замер|санузел/i.test(f.name || '')) roomBoxes.push(new Box3(V(f.gab[0], f.gab[1], f.gab[2]), V(f.gab[3], f.gab[4], f.gab[5])));
     }
-    if (!roomBoxes.length) return 0;
 
-    // Массивы изделия — связные группы по близости (не по блокам: в выгрузке блоки часто по типу).
-    // Сплошной ряд кухни → одна группа (общая посадка); разнесённые зоны (как в санузле) → по зонам;
-    // низ и верх кухни обычно с зазором → низ меряется к полу/стенам, верх — к потолку/стенам.
-    const parts = this.items.filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty());
-    const par = parts.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
-    const grown = parts.map(it => it.box.clone().expandByScalar(30));
-    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) if (grown[i].intersectsBox(grown[j])) par[find(i)] = find(j);
-    const blocks = new Map();
-    parts.forEach((it, i) => { const k = find(i); if (!blocks.has(k)) blocks.set(k, new Box3()); blocks.get(k).union(it.box); });
+    // Блоки изделия: по блоку Базиса (ШК-1, ШК-2…), внутри блока — связные части (если блок «по типу»
+    // разнесён по комнате). Закладные, планки и т.п. не считаем: они не определяют посадку.
+    const skipRe = /закладн|заклад\.|планк|уплотн|наличник|добор/i;
+    const parts = this.items.filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && !skipRe.test(it.part.name || ''));
+    const byBlock = new Map();
+    for (const it of parts) { const k = it.part.block || '—'; if (!byBlock.has(k)) byBlock.set(k, []); byBlock.get(k).push(it); }
+    const blocks = [];
+    for (const [, arr] of byBlock) {
+      const par = arr.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
+      const grown = arr.map(it => it.box.clone().expandByScalar(30));
+      for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) if (grown[i].intersectsBox(grown[j])) par[find(i)] = find(j);
+      const m = new Map();
+      arr.forEach((it, i) => { const k = find(i); if (!m.has(k)) m.set(k, new Box3()); m.get(k).union(it.box); });
+      for (const B of m.values()) { const sz = B.getSize(new THREE.Vector3()); if (!B.isEmpty() && Math.max(sz.x, sz.y, sz.z) >= 120) blocks.push(B); }
+    }
+    if (!blocks.length) return 0;
 
     const ov = (B, box, o) => Math.min(B.max[o], box.max[o]) - Math.max(B.min[o], box.min[o]);
-    const tol = 25, maxGap = 3000;
+    const tol = 25, maxWall = 3000, maxBlock = 800;
     let count = 0;
+    const done = new Set();
     const dirs = [
       { a: 'x', s: -1 }, { a: 'x', s: 1 },
       { a: 'y', s: -1 }, { a: 'y', s: 1 },
       { a: 'z', s: -1 },
     ];
-    for (const [, B] of blocks) {
-      if (B.isEmpty()) continue;
-      const sz = B.getSize(new THREE.Vector3());
-      if (Math.max(sz.x, sz.y, sz.z) < 120) continue;
-      const cen = B.getCenter(new THREE.Vector3());
+    const obstacles = [...roomBoxes.map(b => ({ b, room: true })), ...blocks.map(b => ({ b, room: false }))];
+    blocks.forEach((B, bi) => {
+      const sz = B.getSize(new THREE.Vector3()), cen = B.getCenter(new THREE.Vector3());
       for (const d of dirs) {
         const a = d.a, oth = ['x', 'y', 'z'].filter(k => k !== a);
-        let best = null;
-        for (const box of roomBoxes) {
+        let best = null, bestO = null;
+        for (const O of obstacles) {
+          const box = O.b; if (box === B) continue;
           let okOv = true;
-          for (const o of oth) { const len = ov(B, box, o); if (len < sz[o] * 0.2 && len < 60) { okOv = false; break; } }
+          for (const o of oth) { const len = ov(B, box, o); if (len < Math.min(sz[o] * 0.2, 60) || len <= 0) { okOv = false; break; } }
           if (!okOv) continue;
-          for (const f of [box.min[a], box.max[a]]) {
-            if (d.s < 0) { if (f <= B.min[a] + tol) best = best == null ? f : Math.max(best, f); }
-            else { if (f >= B.max[a] - tol) best = best == null ? f : Math.min(best, f); }
-          }
+          // ближайшая грань препятствия по ту сторону грани блока
+          const f = d.s < 0 ? box.max[a] : box.min[a];
+          if (d.s < 0 ? f > B.min[a] + tol : f < B.max[a] - tol) continue;
+          if (best == null || (d.s < 0 ? f > best : f < best)) { best = f; bestO = O; }
         }
         if (best == null) continue;
         const gap = d.s < 0 ? B.min[a] - best : best - B.max[a];
-        if (gap < 1 || gap > maxGap) continue;
+        if (gap < 1 || gap > (bestO.room ? maxWall : maxBlock)) continue;
+        if (!bestO.room) {                                       // зазор между блоками — один раз на пару
+          const key = [bi, blocks.indexOf(bestO.b)].sort().join('-') + a;
+          if (done.has(key)) continue; done.add(key);
+        }
         const p1 = cen.clone(), p2 = cen.clone();
         if (d.s < 0) { p1[a] = B.min[a]; p2[a] = best; } else { p1[a] = B.max[a]; p2[a] = best; }
-        if (a !== 'z') { p1.z = p2.z = B.max.z; }
-        if (a === 'y') { p1.x = p2.x = B.max.x; }
+        // размер — на лицевой плоскости блока; глубину (до задней стены) — по верху блока
+        if (a === 'z') p1.y = p2.y = B.max.y;
+        else {
+          p1.z = p2.z = bestO.room ? B.max.z : Math.min(B.max.z, bestO.b.max.z);
+          if (a === 'y') p1.x = p2.x = cen.x + sz.x * 0.25;
+          else { const y0 = Math.max(B.min.y, bestO.b.min.y), y1 = Math.min(B.max.y, bestO.b.max.y); p1.y = p2.y = (y0 + y1) / 2; }
+        }
         const along = p2.clone().sub(p1); if (along.length() < 1) continue; along.normalize();
         const perp = a === 'y' ? V(1, 0, 0) : V(0, 1, 0);
         this._dash([p1, p2], u);
@@ -949,7 +964,7 @@ export class Viewer {
         this._label(rmm(gap), mid, this.dimLabelH);
         count++;
       }
-    }
+    });
     this.render();
     return count;
   }

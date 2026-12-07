@@ -546,3 +546,15 @@ h2 small { font-weight: 500; }
 @media (max-width: 760px) {
   .dimpanel { top: auto; bottom: 66px; right: 10px; left: 10px; width: auto; max-height: 46%; }
 }
+
+/* Поддержка: вложения и удаление */
+.spflist, .supfiles { display: flex; flex-wrap: wrap; gap: 6px; }
+.supfiles { margin: 8px 0; }
+.chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 10px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 6%, transparent); color: var(--ink); font: inherit; font-size: 13px; overflow-wrap: anywhere; }
+button.chip { cursor: pointer; }
+button.chip:hover { border-color: var(--accent); }
+.chip small { color: var(--muted); }
+.chip [data-rm] { border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 0 2px; }
+.chip img { width: 56px; height: 42px; object-fit: cover; border-radius: 6px; background: var(--line); }
+.supdel { margin-left: auto; width: 32px; height: 32px; border-radius: 10px; border: 1px solid transparent; background: none; cursor: pointer; font-size: 15px; opacity: .6; }
+.supdel:hover { opacity: 1; border-color: #e5484d; background: rgba(229, 72, 77, .1); }

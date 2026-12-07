@@ -1366,21 +1366,41 @@ function supportDialog() {
     <form class="form" id="spForm">
       <label>Имя<input name="who" value="${esc(me ? (me.display_name || me.login) : myName())}" maxlength="60"></label>
       <label><span>Как с вами связаться <span class="muted">(телефон, Telegram или почта — по желанию)</span></span><input name="contact" maxlength="120"></label>
-      <label>Сообщение<textarea name="body" rows="5" maxlength="4000" required></textarea></label>
+      <label>Сообщение<textarea name="body" rows="5" maxlength="4000"></textarea></label>
+      <label class="spfiles"><span>Файлы <span class="muted">(PDF, картинки, документы — до 5 шт., до 10 МБ каждый)</span></span>
+        <input type="file" name="files" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar,.7z,.b3d,.dxf,.dwg"></label>
+      <div class="spflist"></div>
       <div class="err"></div>
       <button class="btn grad big" type="submit"><span class="btxt">Отправить</span></button>
     </form>`, box => {
     const f = box.querySelector('#spForm');
     f.body.focus();
+    let picked = [];
+    const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
+    const drawFiles = () => {
+      f.querySelector('.spflist').innerHTML = picked.map((x, i) => `<span class="chip">📎 ${esc(x.name)} <small>${kb(x.size)}</small><button type="button" data-rm="${i}" title="Убрать">×</button></span>`).join('');
+    };
+    f.files.onchange = () => {
+      const err = f.querySelector('.err'); err.textContent = '';
+      for (const x of f.files.files) {
+        if (x.size > 10 * 1048576) { err.textContent = `«${x.name}» больше 10 МБ`; continue; }
+        if (picked.length >= 5) { err.textContent = 'Не больше 5 файлов'; break; }
+        picked.push(x);
+      }
+      f.files.value = ''; drawFiles();
+    };
+    f.querySelector('.spflist').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { picked.splice(+b.dataset.rm, 1); drawFiles(); } };
     f.onsubmit = async e => {
       e.preventDefault();
       const btn = f.querySelector('button[type=submit]'), err = f.querySelector('.err');
+      if (f.body.value.trim().length < 3 && !picked.length) { err.textContent = 'Напишите сообщение или прикрепите файл'; return; }
       btn.disabled = true; err.textContent = '';
       try {
         if (f.who.value.trim()) saveName(f.who.value.trim());
-        await api.sendSupport({ name: f.who.value, contact: f.contact.value, body: f.body.value, page: location.href });
+        if (picked.length) btn.querySelector('.btxt').textContent = 'Загружаем файлы…';
+        await api.sendSupport({ name: f.who.value, contact: f.contact.value, body: f.body.value, page: location.href, files: picked });
         closeDialog(); toast('✓ Сообщение отправлено. ' + (me ? 'Ответ придёт в уведомления (колокольчик).' : 'Мы свяжемся с вами.'), 5000);
-      } catch (x) { err.textContent = dbErr(x); btn.disabled = false; }
+      } catch (x) { err.textContent = dbErr(x); btn.disabled = false; btn.querySelector('.btxt').textContent = 'Отправить'; }
     };
   });
 }
@@ -1390,13 +1410,30 @@ async function supportAdminList(root) {
   try { rows = await api.listSupport(); } catch (x) { root.innerHTML = `<p class="muted">${esc(dbErr(x))}</p>`; return; }
   root.innerHTML = rows.length ? rows.map(r => `<section class="folder sup" data-id="${r.id}">
       <h2><b>${esc(r.name || 'Гость')}</b>${r.reply ? '<span class="badge adm">отвечено</span>' : '<span class="badge blk">новое</span>'}
-        <small>${fmtWhen(r.created_at)}${r.contact ? ' · ' + esc(r.contact) : ''}</small></h2>
+        <small>${fmtWhen(r.created_at)}${r.contact ? ' · ' + esc(r.contact) : ''}</small>
+        <button type="button" class="supdel" data-del="${r.id}" title="Удалить обращение">🗑</button></h2>
       <div class="nb">${br(r.body)}</div>
+      ${(r.files || []).length ? `<div class="supfiles">${r.files.map(x => `<button type="button" class="chip" data-path="${esc(x.path)}" data-name="${esc(x.name)}" data-img="${/^image\//.test(x.type || '') ? 1 : ''}">${/^image\//.test(x.type || '') ? '<img alt="">' : '📎'} ${esc(x.name)}</button>`).join('')}</div>` : ''}
       ${r.page ? `<p class="muted"><small>Страница: <a href="${esc(r.page)}" target="_blank" rel="noopener">${esc(r.page)}</a></small></p>` : ''}
       ${r.reply ? `<div class="reply"><b>Ответ:</b> ${br(r.reply)}</div>` : ''}
       ${r.author ? `<form class="rform"><textarea rows="2" maxlength="4000" placeholder="${r.reply ? 'Ответить ещё раз' : 'Ответ — придёт пользователю в уведомления'}"></textarea><button class="btn sm grad" type="submit">Ответить</button></form>`
         : '<p class="muted"><small>Гость без аккаунта — ответьте по контакту выше.</small></p>'}
     </section>`).join('') : '<p class="muted">Обращений пока нет.</p>';
+  // превью картинок-вложений (ссылки временные, хранилище закрытое)
+  root.querySelectorAll('.supfiles [data-img="1"]').forEach(b => api.supportFileUrl(b.dataset.path).then(u => { b.querySelector('img').src = u; }).catch(() => {}));
+  root.onclick = async e => {
+    const fb = e.target.closest('.supfiles [data-path]');
+    if (fb) {
+      const w = window.open('', '_blank');
+      try { const u = await api.supportFileUrl(fb.dataset.path); if (w) w.location = u; else location.href = u; }
+      catch (x) { if (w) w.close(); toast(esc(dbErr(x))); }
+      return;
+    }
+    const d = e.target.closest('[data-del]'); if (!d) return;
+    if (!confirm('Удалить это обращение вместе с файлами? Отменить нельзя.')) return;
+    try { await api.deleteSupport(+d.dataset.del); toast('✓ Обращение удалено'); supportAdminList(root); }
+    catch (x) { toast(esc(dbErr(x))); }
+  };
   root.onsubmit = async e => {
     e.preventDefault();
     const sec = e.target.closest('.sup'), ta = e.target.querySelector('textarea');

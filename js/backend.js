@@ -246,10 +246,36 @@ export async function markNotificationsRead(ids) {
 }
 
 // ---------------------------------------------------------------- поддержка (#6)
-export async function sendSupport({ name, contact, body, page }) {
-  const { data, error } = await sb.rpc('send_support', { p_name: name || '', p_contact: contact || '', p_body: body, p_page: page || '' });
+export async function sendSupport({ name, contact, body, page, files }) {
+  // Файлы сначала кладём в закрытое хранилище «support» (папка in/<uuid>/), затем отправляем обращение.
+  const list = [];
+  if (files && files.length) {
+    const dir = 'in/' + crypto.randomUUID() + '/';
+    let i = 0;
+    for (const f of files) {
+      const ext = ((f.name.match(/\.([a-z0-9]{1,8})$/i) || [])[1] || 'bin').toLowerCase();
+      const path = dir + (++i) + '.' + ext;
+      const { error } = await sb.storage.from('support').upload(path, f, { contentType: f.type || 'application/octet-stream', upsert: false });
+      if (error) throw new Error('Файл «' + f.name + '» не загрузился: ' + error.message);
+      list.push({ path, name: f.name.slice(0, 120), size: f.size, type: f.type || '' });
+    }
+  }
+  const args = { p_name: name || '', p_contact: contact || '', p_body: body, p_page: page || '' };
+  if (list.length) args.p_files = list;
+  const { data, error } = await sb.rpc('send_support', args);
   if (error) throw new Error(error.message);
   return data;
+}
+export async function deleteSupport(id) {
+  const { data, error } = await sb.rpc('delete_support', { p_id: id });
+  if (error) throw new Error(error.message);
+  const paths = (data || []).map(f => f.path).filter(Boolean);
+  if (paths.length) await sb.storage.from('support').remove(paths).catch(() => {});
+}
+export async function supportFileUrl(path, download) {
+  const { data, error } = await sb.storage.from('support').createSignedUrl(path, 600, download ? { download } : undefined);
+  if (error) throw new Error(error.message);
+  return data.signedUrl;
 }
 export async function listSupport() {
   const { data, error } = await sb.from('support').select('*').order('created_at', { ascending: false }).limit(200);
