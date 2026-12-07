@@ -856,10 +856,13 @@ export class Viewer {
       const fr = this._blockFront(mv.items.filter(it => it.part && it.box), facades, box);
       const ua = fr.axis === 'z' ? 'x' : 'z', da = fr.axis;
       const thin = (sz, ax) => { const o = ['x', 'y', 'z'].filter(k => k !== ax); return sz[ax] <= 40 && sz[ax] < 0.25 * Math.min(sz[o[0]], sz[o[1]]); };
+      const bs = box.getSize(new THREE.Vector3());
       const span = ax => {
         let lo = box.min[ax], hi = box.max[ax];
-        for (const it of its) {
+        const ox = ax === ua ? da : ua;                          // стенка идёт почти на всю длину и высоту ящика
+        for (const it of its) {                                  // (перегородки органайзера — не стенки)
           const sz = it.box.getSize(new THREE.Vector3()); if (!thin(sz, ax)) continue;
+          if (sz[ox] < bs[ox] * 0.6 || sz.y < bs.y * 0.6) continue;
           if (it.box.max[ax] <= c[ax]) lo = Math.max(lo, it.box.max[ax]); else if (it.box.min[ax] >= c[ax]) hi = Math.min(hi, it.box.min[ax]);
         }
         return [lo, hi];
