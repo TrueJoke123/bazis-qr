@@ -317,7 +317,28 @@ export class Viewer {
       return '';
     };
     const groups = new Map(), loose = [];
+    // Ящик-сборка Базиса (напр. «НСМ Blum - 1 ШК-5»): внутри неё фасад «Ф Ящика…», короб и
+    // покупные боковины. Выдвигаем ВСЮ сборку — родителя фасада ящика, если она размером с ящик.
+    const inAsm = new Set();
+    {
+      const segsOf = it => (it.part.path || '').split(' / ');
+      for (const fr of items) {
+        const nm = fr.part.name || '';
+        if (fr.part.buy || !/ящик|ящ\./i.test(nm) || !/^ф[\s.-]|фасад/i.test(nm)) continue;
+        const segs = segsOf(fr), idx = segs.findIndex(s => /ящик|ящ\./i.test(s));
+        const pre = (idx < 0 ? segs : segs.slice(0, idx)).join(' / ');
+        if (!pre || pre.split(' / ').length < 2) continue;
+        const mem = items.filter(it => !inAsm.has(it) && ((it.part.path || '') === pre || (it.part.path || '').startsWith(pre + ' / ')));
+        if (mem.length < 2 || mem.length > 40) continue;
+        const bb = new THREE.Box3(); mem.forEach(it => bb.union(it.box));
+        const fh = fr.box.max.y - fr.box.min.y;
+        if (bb.max.y - bb.min.y > fh * 2.5 + 150) continue;   // это шкаф целиком, а не ящик
+        mem.forEach(it => inAsm.add(it));
+        groups.set('a' + pre, mem);
+      }
+    }
     for (const it of items) {
+      if (inAsm.has(it)) continue;
       const t = isDrawer(it); if (!t) continue;
       if (t === 'n') { const k = (it.part.block || '') + '#' + /ЯЩ(?:ИК)?[\s.-]*(\d+)/i.exec(it.part.name)[1]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
       else loose.push(it);

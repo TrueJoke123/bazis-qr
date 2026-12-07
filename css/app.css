@@ -123,9 +123,9 @@ h2 small { font-weight: 500; }
 .pop .pbtn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .dock .tg.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .dock .more { display: inline-flex; align-items: center; font-size: 18px; line-height: 1; font-weight: 700; }
-/* Инструменты спрятаны за «⋮» на любом экране; всегда видны: Цвет/Рентген, «Открыть» (если есть двери/ящики), «Скрипт», «⋮» */
-.dock > *:not(#modeSeg):not(.more):not(.dl):not(#bOpen) { display: none; }
-.dock.open > *:not(#modeSeg):not(.more):not(.dl):not(#bOpen) { display: inline-flex; }
+/* Инструменты спрятаны за «⋮» на любом экране; всегда видны: Цвет/Рентген, «Скрипт», «⋮» */
+.dock > *:not(#modeSeg):not(.more):not(.dl) { display: none; }
+.dock.open > *:not(#modeSeg):not(.more):not(.dl) { display: inline-flex; }
 .dock.open .expl { display: flex; }
 .dock .more.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .dock .dl { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 10px; color: var(--accent); font-weight: 600; font-size: 14px; text-decoration: none; }
