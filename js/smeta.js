@@ -237,7 +237,7 @@ export function renderSmeta(root, model, { toast } = {}) {
       try {
         const wait = 3000 - (performance.now() - lastNet);     // сайты просят не чаще раза в 3 с
         if (lastNet && wait > 0 && !ls.get('bqr-smeta-q:' + norm(q), null)) await new Promise(r => setTimeout(r, wait));
-        const d = await query(q); if (!d.cached) lastNet = performance.now();
+        const t0 = performance.now(), d = await query(q); if (!d.cached) lastNet = t0;   // пауза считается от начала запроса
         got.set(q, d.items);
       } catch (x) { err = x.message || String(x); got.set(q, []); }
       for (const j of jobs) if (j.qs.every(x => got.has(x)) && !res.has(j.r.key)) {
