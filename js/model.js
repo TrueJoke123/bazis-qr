@@ -229,6 +229,9 @@ export function prepare(model) {
   // и мы так же. Скрипт до 4.7 всё равно вкладывал картинку и подменял цвет её средним тоном;
   // для таких старых выгрузок белые материалы («…белый…») возвращаем к белому.
   for (const [nm, info] of Object.entries(model.mats || {})) {
+    // Материала нет в базе Базиса на компьютере выгрузки — Базис отдаёт «пустой» материал
+    // ярко-зелёного цвета (#00ff00). Это не настоящий цвет: берём цвет по названию материала.
+    if (info && !info.tex && /^#00ff00$/i.test(info.c || '')) delete info.c;
     if (!info || info.cu !== 1 || !info.tex) continue;
     delete info.tex;
     if (/бел|white/i.test(nm)) info.c = '#f4f4f2';
@@ -333,6 +336,8 @@ export function matColor(name) {
   if (s.includes('бел')) return '#f1efe9';
   if (s.includes('черн') || s.includes('чёрн') || s.includes('антрацит')) return '#3b3b3d';
   if (s.includes('сер')) return '#9a9a9a';
+  if (/бургунд|красн|бордо|вишн/.test(s)) return '#6e1f2a';
+  if (/хром|металлик|алюмин|сталь/.test(s)) return '#b8bcc2';
   if (s.includes('хдф') || s.includes('двп')) return '#d8cfbf';
   let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return PALETTE[h % PALETTE.length];

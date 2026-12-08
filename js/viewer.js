@@ -193,7 +193,9 @@ export class Viewer {
       // Зеркало — по названию или сильному отражению; у стекла в Базисе бывает лёгкое отражение (0.04) — это не зеркало.
       const mirror = /зеркал/i.test(p.mat) || (info && info.mir >= 0.3 && !(trv0 > 0) && !/стекл/i.test(p.mat));
       // Покупное (ножки, профили, ручки) — цвет материала из Базиса, если он есть, иначе «металл».
-      const col = p.buy ? ((info && info.c) || '#a7adb5') : ((info && info.c) || p.col || matColor(p.mat));
+      // Без материала (крепёж Aristo: кронштейны, подвески, заглушки) — цвет по названию: «Чёрный» — чёрный.
+      const buyCol = /ч[её]рн|антрацит|black/i.test((p.mat || '') + ' ' + (p.name || '')) ? '#2e2e31' : '#a7adb5';
+      const col = p.buy ? ((info && info.c) || buyCol) : ((info && info.c) || p.col || matColor(p.mat));
       // Прозрачность — ровно как в Базисе: непрозрачность = 1 − прозрачность (TransparentValue
       // приходит 0…1 или 0…100). Стекло без заданной прозрачности — 35% по умолчанию.
       const trv = info && info.tr > 0 ? Math.min(1, info.tr > 1 ? info.tr / 100 : info.tr) : 0;
