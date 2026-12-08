@@ -496,7 +496,8 @@ function pro100Dialog() {
       <li>Кодировка <b>UTF8</b>, галочку <b>«только выбранное»</b> снимите, <b>«копировать текстуры»</b> оставьте.</li>
       <li>Ниже выберите файлы <b>.obj</b> и <b>.mtl</b>, затем папку текстур (<i>имя_textures</i>) — по желанию, без неё будут просто цвета.</li>
     </ol>
-    <label class="p100f"><span>Файлы .obj и .mtl</span><input type="file" id="p100Files" multiple accept=".obj,.mtl"></label>
+    <div class="p100drop" id="p100Drop">Перетащите сюда папку экспорта PRO100 (или .obj, .mtl и текстуры) — всё подберётся само</div>
+    <label class="p100f"><span>…или выберите файлы .obj и .mtl</span><input type="file" id="p100Files" multiple accept=".obj,.mtl"></label>
     <label class="p100f"><span>Папка текстур (необязательно)</span><input type="file" id="p100Tex" webkitdirectory multiple></label>
     <p class="muted" id="p100Msg">Шкафы собираются автоматически по касанию деталей; покупное (ручки, опоры, мойка, техника) — отдельно.</p>
     <div class="p100bar" hidden><i></i></div>
@@ -504,13 +505,36 @@ function pro100Dialog() {
   </div>`, box => {
     const files = box.querySelector('#p100Files'), tex = box.querySelector('#p100Tex'), go = box.querySelector('#p100Go');
     const msg = box.querySelector('#p100Msg'), bar = box.querySelector('.p100bar');
-    files.onchange = () => { go.disabled = ![...files.files].some(f => /\.obj$/i.test(f.name)); };
+    let dropped = [];
+    const ready = () => { go.disabled = ![...files.files, ...dropped].some(f => /\.obj$/i.test(f.name)); };
+    files.onchange = ready;
+    // Перетаскивание папки: обходим вложенные папки (текстуры лежат в «имя_textures»).
+    const drop = box.querySelector('#p100Drop');
+    const walk = ent => new Promise(res => {
+      if (ent.isFile) return ent.file(f => res([f]), () => res([]));
+      const rd = ent.createReader(), acc = [];
+      const next = () => rd.readEntries(async es => {
+        if (!es.length) return res((await Promise.all(acc.map(walk))).flat());
+        acc.push(...es); next();
+      }, () => res([]));
+      next();
+    });
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
+    drop.ondragleave = () => drop.classList.remove('on');
+    drop.ondrop = async e => {
+      e.preventDefault(); drop.classList.remove('on');
+      const ents = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+      dropped = ents.length ? (await Promise.all(ents.map(walk))).flat() : [...e.dataTransfer.files];
+      const obj = dropped.filter(f => /\.obj$/i.test(f.name));
+      drop.textContent = obj.length ? `Найдено: ${obj.map(f => f.name).join(', ')} · текстур: ${dropped.filter(f => /\.(jpe?g|png|bmp|gif|webp)$/i.test(f.name)).length}` : 'В перетащенном нет файла .obj';
+      ready();
+    };
     go.onclick = async () => {
       go.disabled = true; bar.hidden = false;
       const prog = (t, k) => { msg.textContent = t; bar.firstChild.style.width = Math.round(k * 100) + '%'; };
       try {
         const { importPro100 } = await import('./pro100.js');
-        const all = [...files.files, ...[...tex.files].filter(f => /\.(jpe?g|png|bmp|gif|webp)$/i.test(f.name))];
+        const all = [...files.files, ...dropped, ...[...tex.files].filter(f => /\.(jpe?g|png|bmp|gif|webp)$/i.test(f.name))];
         const r = await importPro100(all, prog);
         prog('Сохраняю на сайт…', 1);
         let h = 0; for (const ch of r.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;

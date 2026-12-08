@@ -342,8 +342,6 @@ export class Viewer {
         if (!pre || pre.split(' / ').length < 2) continue;
         let mem = items.filter(it => !inAsm.has(it) && ((it.part.path || '') === pre || (it.part.path || '').startsWith(pre + ' / ')));
         if (mem.length < 2 || mem.length > 40) continue;
-        const fh = fr.box.max.y - fr.box.min.y;
-        { const bb = new THREE.Box3(); mem.forEach(it => bb.union(it.box)); if (bb.max.y - bb.min.y > fh * 2.5 + 150) continue; }   // это шкаф целиком, а не ящик
         // Несколько ящиков в одной сборке с одинаковым путём (три ящика консоли рядом): делим по фасадам —
         // ящику принадлежат детали, чей центр ближе всего к его фасаду (в плоскости фасада).
         const fronts = mem.filter(it => !it.part.buy && /ящик|ящ\./i.test(it.part.name || '') && /^ф[\s.-]|фасад/i.test(it.part.name || ''));
@@ -357,6 +355,10 @@ export class Viewer {
           mem = mem.filter(it => fronts.includes(it) ? it === fr : near(it) === fr);
         }
         if (mem.length < 2) continue;
+        // Проверка «это шкаф целиком, а не ящик» — уже после деления по фасадам: четыре ящика
+        // комода в одной папке Базиса вместе выше одного фасада, но каждый по отдельности — ящик.
+        const fh = fr.box.max.y - fr.box.min.y;
+        { const bb = new THREE.Box3(); mem.forEach(it => bb.union(it.box)); if (bb.max.y - bb.min.y > fh * 2.5 + 150) continue; }
         mem.forEach(it => inAsm.add(it));
         groups.set('a' + pre + '#' + groups.size, mem);
       }

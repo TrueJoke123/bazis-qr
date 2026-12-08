@@ -893,3 +893,5 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .p100f input { font-size: 13px; }
 .p100bar { height: 6px; border-radius: 3px; background: rgba(127,127,127,.2); overflow: hidden; }
 .p100bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6d8bff, #b06dff); transition: width .2s; }
+.p100drop { border: 2px dashed rgba(127,127,127,.45); border-radius: 12px; padding: 18px; text-align: center; font-size: 13px; margin: 8px 0; }
+.p100drop.on { border-color: #6d8bff; background: rgba(109,139,255,.08); }
