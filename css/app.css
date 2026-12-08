@@ -883,3 +883,6 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 /* +N новых для админа на кнопке аккаунта */
 #accBtn { position: relative; }
 #accBtn .admplus { position: absolute; top: -6px; right: -6px; background: #16a34a; color: #fff; font-style: normal; font-weight: 800; font-size: 10px; line-height: 16px; min-width: 16px; padding: 0 4px; border-radius: 9px; text-align: center; box-shadow: 0 0 0 2px var(--panel); pointer-events: none; }
+
+.admnew { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0 0; color: #16a34a; font-size: 13px; }
+.admnew[hidden] { display: none; }

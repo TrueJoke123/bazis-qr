@@ -1339,9 +1339,11 @@ async function adminPage() {
   if (since == null) { since = admSeen(); sessionStorage.setItem('bqr-adm-since', since); }
   LS.set('bqr-adm-seen', new Date().toISOString()); admNewsCache = null; refreshAdmBadge();
   const isNew = t => !!since && !!t && t > since;
-  const newU = new Set(users.filter(u => isNew(u.created_at)).map(u => u.id));
-  const newM = new Set(models.filter(m => isNew(m.created_at)).map(m => m.id));
-  const plus = n => n ? ` <em class="plusn" title="Новых с прошлого захода">+${n}</em>` : '';
+  // Просмотренное (кликнули по пользователю/модели или «Всё просмотрено») больше не зелёное — и после перезагрузки.
+  let viewed; try { viewed = new Set(JSON.parse(sessionStorage.getItem('bqr-adm-viewed') || '[]')); } catch { viewed = new Set(); }
+  const newU = new Set(users.filter(u => isNew(u.created_at) && !viewed.has(u.id)).map(u => u.id));
+  const newM = new Set(models.filter(m => isNew(m.created_at) && !viewed.has(m.id)).map(m => m.id));
+  const plus = (n, k) => ` <em class="plusn" data-plus="${k}" title="Новых с прошлого захода">${n ? '+' + n : ''}</em>`;
   const byOwner = {};
   for (const m of models) (byOwner[m.owner] = byOwner[m.owner] || []).push(m);
   const totalVisits = stats.reduce((a, s) => a + num(s.total), 0);
@@ -1374,11 +1376,12 @@ async function adminPage() {
     <div class="statrow">
       <div class="stat"><b>${totalVisits}</b><span>всего заходов</span></div>
       <div class="stat"><b>${todayRow ? num(todayRow.total) : 0}</b><span>сегодня</span></div>
-      <div class="stat"><b>${users.length}${plus(newU.size)}</b><span>пользователей</span></div>
-      <div class="stat"><b>${models.length}${plus(newM.size)}</b><span>моделей</span></div>
+      <div class="stat"><b>${users.length}${plus(newU.size, 'u')}</b><span>пользователей</span></div>
+      <div class="stat"><b>${models.length}${plus(newM.size, 'm')}</b><span>моделей</span></div>
     </div>
+    <p class="admnew"${newU.size + newM.size ? '' : ' hidden'}><span>Новое с прошлого захода подсвечено зелёным — исчезает, когда откроете.</span> <button class="btn sm" id="admSeenAll" type="button">Всё просмотрено</button></p>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size)}</button><button data-view="models">Все модели (${models.length})${plus(newM.size)}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button></div>
     <div id="admUsers">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск по логину или почте">
@@ -1412,6 +1415,22 @@ async function adminPage() {
   $('#allGrid').onclick = e => modelCardAction(e, adminPage);
   const markNew = () => params.get('admin') === '1' && document.querySelectorAll('#home .mcard[data-id]').forEach(c => c.classList.toggle('isnew', newM.has(c.dataset.id)));
   new MutationObserver(markNew).observe($('#home'), { childList: true, subtree: true }); markNew();
+  // Отметить просмотренным: убрать подсветку и уменьшить +N.
+  const seen = (set, ids) => {
+    let ch = false;
+    for (const id of ids) if (set.has(id)) { set.delete(id); viewed.add(id); ch = true; }
+    if (!ch) return;
+    sessionStorage.setItem('bqr-adm-viewed', JSON.stringify([...viewed]));
+    document.querySelectorAll('[data-plus=u]').forEach(e => { e.textContent = newU.size ? '+' + newU.size : ''; });
+    document.querySelectorAll('[data-plus=m]').forEach(e => { e.textContent = newM.size ? '+' + newM.size : ''; });
+    const bar = document.querySelector('.admnew'); if (bar) bar.hidden = !(newU.size + newM.size);
+    markNew(); setTimeout(drawUsers, 0);    // после штатной обработки клика (раскрытие карточки)
+  };
+  $('#home').addEventListener('click', e => {
+    if (e.target.closest('#admSeenAll')) { seen(newM, [...newM]); seen(newU, [...newU]); return; }
+    const mc = e.target.closest('.mcard[data-id]'); if (mc) { seen(newM, [mc.dataset.id]); return; }
+    const uh = e.target.closest('.ucard [data-toggle]'); if (uh) seen(newU, [uh.dataset.toggle]);
+  }, true);
   $('#mSearchAll').oninput = e => drawAll(e.target.value.trim().toLowerCase());
   document.querySelectorAll('.admsw button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.admsw button').forEach(x => x.classList.toggle('on', x === b));
