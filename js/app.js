@@ -191,12 +191,13 @@ function accDialog() {
       <p class="muted">${adm ? 'Администратор. ' : ''}Вы вошли — работы открываются на любом устройстве.</p>
       <div class="form">
         <a class="btn grad big" href="./" style="justify-content:center;text-decoration:none">${ICON.list}<span>Мои работы</span></a>
-        ${adm ? `<a class="btn big" href="./?admin=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Управление</span></a>` : ''}
+        ${adm ? `<a class="btn big" href="./?admin=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Управление</span><em class="plusn" id="admPlus"></em></a>` : ''}
         <button class="btn big" id="brandBtn">${ICON.user}<span>Профиль и бренд</span></button>
         <button class="btn big" id="pwBtn">${ICON.key}<span>Сменить пароль</span></button>
         <button class="btn big" id="emailBtn">${ICON.qr}<span>${me.hasRealEmail ? 'Почта: ' + esc(me.email || '') : 'Добавить почту для сброса'}</span></button>
         <button class="btn big" id="logout">${ICON.out}<span>Выйти</span></button>
       </div>`, box => {
+        if (adm) admNews().then(n => { const e = box.querySelector('#admPlus'); if (e && n && (n.u || n.m)) e.textContent = [n.u ? `+${n.u} польз.` : '', n.m ? `+${n.m} мод.` : ''].filter(Boolean).join(' '); });
         box.querySelector('#emailBtn').onclick = () => emailDialog();
         box.querySelector('#brandBtn').onclick = () => brandDialog();
         box.querySelector('#pwBtn').onclick = () => passwordDialog();
@@ -278,6 +279,28 @@ function resetPasswordPage() {
   form.querySelector('input').focus();
 }
 
+// Новое для админов (+N зелёным): пользователи и модели, созданные после прошлого захода в «Управление»
+// на этом устройстве. Админ, который ещё не заходил, видит новое за последние 7 дней (а не «ничего»).
+function admSeen() { return LS.get('bqr-adm-seen') || new Date(Date.now() - 7 * 864e5).toISOString(); }
+let admNewsCache = null;
+async function admNews() {
+  if (!(me && me.role === 'admin') || CLIENT) return null;
+  if (admNewsCache && Date.now() - admNewsCache.at < 60000) return admNewsCache;
+  try {
+    const [users, models] = await Promise.all([api.listUsers(), api.listAllModels()]);
+    const since = admSeen(), isNew = t => !!t && t > since;
+    admNewsCache = { at: Date.now(), u: users.filter(u => isNew(u.created_at)).length, m: models.filter(m => isNew(m.created_at)).length };
+  } catch { admNewsCache = null; }
+  return admNewsCache;
+}
+async function refreshAdmBadge() {
+  const btn = $('#accBtn'); if (!btn) return;
+  let b = btn.querySelector('.admplus');
+  const n = await admNews(), sum = n ? n.u + n.m : 0;
+  if (!sum || params.get('admin') === '1') { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('em'); b.className = 'admplus'; btn.appendChild(b); }
+  b.textContent = '+' + sum; b.title = `Новых с прошлого захода в «Управление»: пользователей ${n.u}, моделей ${n.m}`;
+}
 function updateAcc() {
   const el = $('#accName'); if (el) el.textContent = me ? me.login : 'Войти';
   const btn = $('#accBtn'); if (btn) btn.onclick = accDialog;
@@ -1313,8 +1336,8 @@ async function adminPage() {
   // Новое с прошлого захода в «Управление»: +N зелёным у счётчиков, новые пользователи и модели подсвечены.
   // Время прошлого захода держим на всю вкладку (sessionStorage) — перезагрузка не сбрасывает подсветку.
   let since = sessionStorage.getItem('bqr-adm-since');
-  if (since == null) { since = LS.get('bqr-adm-seen') || ''; sessionStorage.setItem('bqr-adm-since', since); }
-  LS.set('bqr-adm-seen', new Date().toISOString());
+  if (since == null) { since = admSeen(); sessionStorage.setItem('bqr-adm-since', since); }
+  LS.set('bqr-adm-seen', new Date().toISOString()); admNewsCache = null; refreshAdmBadge();
   const isNew = t => !!since && !!t && t > since;
   const newU = new Set(users.filter(u => isNew(u.created_at)).map(u => u.id));
   const newM = new Set(models.filter(m => isNew(m.created_at)).map(m => m.id));
@@ -1851,7 +1874,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
 (async function init() {
   await refreshMe();
   if (!(params.get('s') && params.get('f') !== '1') && !params.get('reset')) setTimeout(() => whatsNew(false), 1200);
-  refreshBell(); setInterval(() => { if (!document.hidden) refreshBell(); }, 60000);
+  refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) { refreshBell(); refreshAdmBadge(); } }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
   if (me && me.brand_neon && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
   if (me && !params.get('s') && !params.get('id')) applyBrand({ brand: me.brand_name, logo: me.brand_logo });

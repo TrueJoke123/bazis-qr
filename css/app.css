@@ -879,3 +879,7 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .upditem { margin: 8px 0 12px; }
 .upditem ul { margin: 4px 0 0 18px; padding: 0; }
 .upditem li { margin: 3px 0; line-height: 1.4; }
+
+/* +N новых для админа на кнопке аккаунта */
+#accBtn { position: relative; }
+#accBtn .admplus { position: absolute; top: -6px; right: -6px; background: #16a34a; color: #fff; font-style: normal; font-weight: 800; font-size: 10px; line-height: 16px; min-width: 16px; padding: 0 4px; border-radius: 9px; text-align: center; box-shadow: 0 0 0 2px var(--panel); pointer-events: none; }
