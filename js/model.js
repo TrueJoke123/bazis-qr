@@ -225,6 +225,14 @@ export function prepare(model) {
   // верхний и нижний кусок «профиля под петли»): форма первой детали. Подгоняем форму под габарит
   // этой детали из Базиса — по каждой оси ЛСК, которая совпадает с осью мира (габарит — AABB).
   for (const p of model.parts) if (p.mi != null && p.mesh && p.mesh.v && p.gab) fitSharedMesh(p);
+  // «Использовать цвет» в материале Базиса (cu = 1): Базис рисует деталь цветом, текстуру не показывает —
+  // и мы так же. Скрипт до 4.7 всё равно вкладывал картинку и подменял цвет её средним тоном;
+  // для таких старых выгрузок белые материалы («…белый…») возвращаем к белому.
+  for (const [nm, info] of Object.entries(model.mats || {})) {
+    if (!info || info.cu !== 1 || !info.tex) continue;
+    delete info.tex;
+    if (/бел|white/i.test(nm)) info.c = '#f4f4f2';
+  }
   for (const p of model.parts) {
     p.loops = buildLoops(p.c || []);
     const outer = p.loops.find(l => !l.circle) || p.loops[0];
