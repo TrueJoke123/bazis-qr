@@ -81,6 +81,7 @@ function closeDialog() { $('#dlg').hidden = true; $('#dlgBox').innerHTML = ''; }
 function helpDialog() {
   dialog(`<div class="help">
     <h2>Как пользоваться</h2>
+    <p><a href="#" onclick="profi3dWhatsNew();return false">★ Что нового на сайте</a></p>
     <h3>Просмотр модели</h3>
     <ul>
       <li><b>Повернуть</b> — зажмите левую кнопку мыши и ведите (на телефоне — одним пальцем).</li>
@@ -298,9 +299,7 @@ async function sharePng(url, info) {
   try { await document.fonts.load("800 40px 'GOST A'"); } catch { /* шрифт не загрузился */ }
   const W2 = 1080, H2 = 1440, c = document.createElement('canvas'); c.width = W2; c.height = H2;
   const g = c.getContext('2d');
-  const bg = g.createLinearGradient(0, 0, W2, H2); bg.addColorStop(0, '#4f6bff'); bg.addColorStop(1, '#9a5cff');
-  g.fillStyle = bg; g.fillRect(0, 0, W2, H2);
-  g.fillStyle = '#fff'; roundRect(g, 50, 50, W2 - 100, H2 - 100, 44); g.fill();
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W2, H2);           // белая карточка без цветной рамки
   g.fillStyle = '#141a26'; g.font = '800 56px "GOST A", Arial Narrow, Arial'; g.textBaseline = 'top';
   let t = info.name; while (t.length > 4 && g.measureText(t).width > W2 - 200) t = t.slice(0, -2);
   if (t !== info.name) t += '…';
@@ -537,7 +536,7 @@ function effectiveTheme() {
 }
 // Оформление хранится в атрибутах <html>: data-theme (light|dark), data-neon (on|off — свой для каждой темы),
 // data-ui (icons — значки, text — надписи, both — оба). Начальные значения ставит скрипт в <head> index.html.
-const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } } };
+const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } }, del: k => { try { localStorage.removeItem(k); } catch { /* ok */ } } };
 const neonOn = t => LS.get('bqr-neon-' + t) === '1';   // по умолчанию неон выключен
 // Стартовая страница (вход / регистрация, без аккаунта): светлая — как есть, без неона; тёмная — всегда оранжевый неон.
 let START_PAGE = false;
@@ -547,6 +546,9 @@ function applyStyle() {
     d.dataset.neon = t === 'dark' ? 'on' : 'off';
     if (t === 'dark') d.style.setProperty('--neon', '#ff9a1f');
   } else d.dataset.neon = neonOn(t) ? 'on' : 'off';
+  const bg = LS.get('bqr-bg3d');                         // свой фон 3D (и рендера); нет — как в теме
+  if (bg && /^#[0-9a-f]{6}$/i.test(bg)) { d.style.setProperty('--bg3d', bg); d.style.setProperty('--bg3d-base', bg); }
+  else { d.style.removeProperty('--bg3d'); d.style.removeProperty('--bg3d-base'); }
   const ui = LS.get('bqr-ui'); d.dataset.ui = ui === 'text' || ui === 'icons' ? ui : 'both';   // по умолчанию значки и надписи
   if (viewer) viewer.updateTheme();
   requestAnimationFrame(() => { moveTabInd(); moveSegInd(); });
@@ -573,7 +575,11 @@ function syncStylePop() {
   const cur = getComputedStyle(d).getPropertyValue('--neon').trim().toLowerCase();
   pop.querySelectorAll('#stPal button').forEach(b => b.classList.toggle('on', b.dataset.c === cur));
   const cc = $('#stPal input'); if (cc && NEON_RE.test(cur)) cc.value = cur;
+  const bg = LS.get('bqr-bg3d') || '';
+  pop.querySelectorAll('#stBg button').forEach(b => b.classList.toggle('on', b.dataset.c === bg));
+  const bi = $('#stBg input'); if (bi && bg) bi.value = bg;
 }
+const BG3D = ['', '#ffffff', '#eef0f3', '#e4dccf', '#9aa3ad', '#2b2f36', '#000000'];
 function initTheme() {
   const btn = $('#themeBtn');
   themeLabel();
@@ -600,6 +606,11 @@ function initTheme() {
     const pickNeon = c => { setNeon(c, true); syncStylePop(); clearTimeout(saveT); if (me) saveT = setTimeout(() => api.setMyNeon(c).then(() => { me.brand_neon = c; }).catch(() => {}), 600); };
     $('#stPal').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pickNeon(b.dataset.c); };
     $('#stPal input').oninput = e => pickNeon(e.target.value);
+    $('#stBg').innerHTML = BG3D.map(c => `<button type="button" data-c="${c}" class="${c ? '' : 'auto'}" style="--c:${c || 'transparent'}" title="${c ? 'Фон ' + c : 'Как в теме'}"></button>`).join('') +
+      '<input type="color" title="Свой цвет фона">';
+    const pickBg = c => { if (c) LS.set('bqr-bg3d', c); else LS.del('bqr-bg3d'); applyStyle(); };
+    $('#stBg').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pickBg(b.dataset.c); };
+    $('#stBg input').oninput = e => pickBg(e.target.value);
   }
   applyStyle();
   initTips();
@@ -675,7 +686,8 @@ function showTab(t) {
   if (t === 'parts') renderParts();
   if (t === 'spec') renderSpec();
   if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
-  if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'PROFI3D' });
+  if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'PROFI3D',
+    url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b) });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
   const u = new URL(location.href);
@@ -1107,6 +1119,12 @@ async function openModel(id, opts = {}) {
   const blkMark = () => { const v = $('#blockSel').value; $('#bBlocksN').textContent = v ? ($('#blockSel').selectedOptions[0] || {}).textContent || '' : ''; $('#bBlocks').classList.toggle('on', !!v); };
   $('#blockSel').addEventListener('change', blkMark);
   $('#bAll').addEventListener('click', () => setTimeout(blkMark, 0));
+  // «3D-сборка»: кнопка и ссылка ...&build=<блок> (QR на листе сборочного чертежа); клиенту — нет
+  { const bb = $('#bBuild'); bb.hidden = CLIENT;
+    const go = blk => import('./build3d.js').then(m => m.openBuild3D(viewer, model, { block: blk, toast }));
+    bb.onclick = () => { const pop = bb.closest('.pop'); if (pop) pop.classList.remove('open'); go($('#blockSel').value || ''); };
+    if (params.has('build') && !CLIENT) setTimeout(() => go(params.get('build') || ''), 900);
+  }
   // «Рендер» — только для админов
   { const br = $('#bRender');
     br.hidden = !(me && me.role === 'admin') || !viewer.setRender;
@@ -1292,6 +1310,15 @@ async function adminPage() {
     return;
   }
   const num = x => Number(x || 0);
+  // Новое с прошлого захода в «Управление»: +N зелёным у счётчиков, новые пользователи и модели подсвечены.
+  // Время прошлого захода держим на всю вкладку (sessionStorage) — перезагрузка не сбрасывает подсветку.
+  let since = sessionStorage.getItem('bqr-adm-since');
+  if (since == null) { since = LS.get('bqr-adm-seen') || ''; sessionStorage.setItem('bqr-adm-since', since); }
+  LS.set('bqr-adm-seen', new Date().toISOString());
+  const isNew = t => !!since && !!t && t > since;
+  const newU = new Set(users.filter(u => isNew(u.created_at)).map(u => u.id));
+  const newM = new Set(models.filter(m => isNew(m.created_at)).map(m => m.id));
+  const plus = n => n ? ` <em class="plusn" title="Новых с прошлого захода">+${n}</em>` : '';
   const byOwner = {};
   for (const m of models) (byOwner[m.owner] = byOwner[m.owner] || []).push(m);
   const totalVisits = stats.reduce((a, s) => a + num(s.total), 0);
@@ -1309,9 +1336,9 @@ async function adminPage() {
   const userSection = u => {
     const mine = byOwner[u.id] || [];
     const self = u.id === me.id, on = online.has(u.id);
-    return `<section class="folder ucard${isOpen(u.id) ? '' : ' shut'}" data-uid="${u.id}">
+    return `<section class="folder ucard${isOpen(u.id) ? '' : ' shut'}${newU.has(u.id) ? ' isnew' : ''}" data-uid="${u.id}">
       <h2 class="uhead" data-toggle="${u.id}" title="Показать или скрыть модели"><span class="chev">▾</span><i class="odot${on ? ' on' : ''}" title="${on ? 'В сети' : 'Не в сети'}"></i><b>${esc(u.login)}</b> ${badge(u)}${on ? '<span class="badge onl">в сети</span>' : ''}
-        <small>${mine.length} мод.${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
+        ${newU.has(u.id) ? '<em class="plusn">новый</em>' : ''}${mine.some(m => newM.has(m.id)) ? `<em class="plusn">+${mine.filter(m => newM.has(m.id)).length} мод.</em>` : ''}<small>${mine.length} мод.${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
       <div class="uacts">${self ? '<span class="muted">это вы</span>' : `
         <button class="btn sm" data-act="block" data-id="${u.id}" data-v="${u.blocked ? 0 : 1}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>
         <button class="btn sm" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>`}</div>
@@ -1324,11 +1351,11 @@ async function adminPage() {
     <div class="statrow">
       <div class="stat"><b>${totalVisits}</b><span>всего заходов</span></div>
       <div class="stat"><b>${todayRow ? num(todayRow.total) : 0}</b><span>сегодня</span></div>
-      <div class="stat"><b>${users.length}</b><span>пользователей</span></div>
-      <div class="stat"><b>${models.length}</b><span>моделей</span></div>
+      <div class="stat"><b>${users.length}${plus(newU.size)}</b><span>пользователей</span></div>
+      <div class="stat"><b>${models.length}${plus(newM.size)}</b><span>моделей</span></div>
     </div>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})</button><button data-view="models">Все модели (${models.length})</button><button data-view="support">Поддержка</button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size)}</button><button data-view="models">Все модели (${models.length})${plus(newM.size)}</button><button data-view="support">Поддержка</button></div>
     <div id="admUsers">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск по логину или почте">
@@ -1358,6 +1385,8 @@ async function adminPage() {
   };
   drawAll('');
   $('#allGrid').onclick = e => modelCardAction(e, adminPage);
+  const markNew = () => params.get('admin') === '1' && document.querySelectorAll('#home .mcard[data-id]').forEach(c => c.classList.toggle('isnew', newM.has(c.dataset.id)));
+  new MutationObserver(markNew).observe($('#home'), { childList: true, subtree: true }); markNew();
   $('#mSearchAll').oninput = e => drawAll(e.target.value.trim().toLowerCase());
   document.querySelectorAll('.admsw button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.admsw button').forEach(x => x.classList.toggle('on', x === b));
@@ -1764,8 +1793,25 @@ initI18n();
 { const hb = $('#helpBtn'); if (hb) hb.onclick = helpDialog; }
 { const sp = $('#supBtn'); if (sp) sp.onclick = supportDialog; }
 { const bb = $('#bellBtn'); if (bb) bb.onclick = bellDialog; }
+// «Что нового»: после каждого обновления сайта — окно со списком изменений (один раз).
+// Список — updates.json (новые сверху). Клиенту по ссылке «только 3D» не показываем.
+async function whatsNew(force) {
+  let list = [];
+  try { list = await (await fetch('updates.json?t=' + Date.now(), { cache: 'no-store' })).json(); } catch { return; }
+  if (!Array.isArray(list) || !list.length) return;
+  const seen = LS.get('bqr-upd-seen');
+  let fresh = force ? list.slice(0, 5) : seen ? list.slice(0, Math.max(0, list.findIndex(u => u.id === seen))) : list.slice(0, 1);
+  if (!force && seen && list.findIndex(u => u.id === seen) < 0) fresh = list.slice(0, 3);
+  LS.set('bqr-upd-seen', list[0].id);
+  if (!fresh.length) return;
+  dialog(`<div class="help upd"><h2>Что нового</h2>${fresh.map(u => `<h3>${esc(u.date || '')}${u.title ? ' · ' + esc(u.title) : ''}</h3>
+    <ul>${(u.items || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul>`).join('')}
+    <p><button class="primary" data-ok>Понятно</button></p></div>`, box => { box.querySelector('[data-ok]').onclick = closeDialog; });
+}
+window.profi3dWhatsNew = () => whatsNew(true);
 (async function init() {
   await refreshMe();
+  if (!(params.get('s') && params.get('f') !== '1') && !params.get('reset')) setTimeout(() => whatsNew(false), 1200);
   refreshBell(); setInterval(() => { if (!document.hidden) refreshBell(); }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
   if (me && me.brand_neon && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
@@ -1834,7 +1880,7 @@ function openPhotoRender() {
     const t0 = performance.now(); let tS = 0, n0 = 0;
     try {
       const { photoRender } = await import('./photo.js');
-      const res = await photoRender(viewer, { maxW: o.w, samples: o.s, signal: sig,
+      const res = await photoRender(viewer, { maxW: o.w, samples: o.s, signal: sig, bg: LS.get('bqr-bg3d') || '#ffffff',
         onCanvas: cv => { view.innerHTML = ''; cv.className = 'ph-img'; view.appendChild(cv); },
         onProgress: (k, n) => {
           bar.style.width = (k * 100).toFixed(1) + '%';

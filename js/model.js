@@ -260,7 +260,7 @@ function assignHoles(model) {
         side, x: q[0] - p.bb.x0, y: q[1] - p.bb.y0, z: side === 'E' ? q[2] - z0 : 0,
         lx: q[0], ly: q[1], dx: d[0], dy: d[1],
         dia: h.dia, dep: h.dep, through: side !== 'E' && h.dep >= p.t - 0.2,
-        f: h.f >= 0 && model.fasteners[h.f] ? model.fasteners[h.f].name : ''
+        f: h.f >= 0 && model.fasteners[h.f] ? model.fasteners[h.f].name : '', fi: h.f
       });
       break;
     }

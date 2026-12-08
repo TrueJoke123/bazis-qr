@@ -124,7 +124,7 @@ export async function listModels(ownerId) {
 // Все модели (для админа; RLS отдаёт их только администратору).
 export async function listAllModels() {
   const { data, error } = await sb.from('models')
-    .select('id,owner,slug,name,ord,parts,share_code,views,updated_at')
+    .select('id,owner,slug,name,ord,parts,share_code,views,updated_at,created_at')
     .order('updated_at', { ascending: false });
   if (error) throw new Error(error.message);
   return data || [];

@@ -130,6 +130,7 @@ export class Viewer {
     const o = it.obj, m = it.mover;
     o.position.copy(it.center).sub(this.center).multiplyScalar(this.explode);
     if (it.lift) o.position.y += it.lift;
+    if (it.bOff) o.position.add(it.bOff);                 // 3D-сборка: деталь подлетает на место
     if (m && m.k > 0) {
       if (m.type === 'door') {
         o.quaternion.setFromAxisAngle(m.axis, m.angle * m.k);
@@ -436,17 +437,24 @@ export class Viewer {
     }
 
     // Двери
-    const cups = (this.model.holes || []).filter(h => h.dia >= 30).map(h => new THREE.Vector3(...h.p));
+    // Дверь — только панель с петлями: чашка петли (отверстие ≥30 мм), крепёж «петля» на панели
+    // или покупная петля вплотную. Нет петель — не дверь, не открываем (даже если называется «фасад»).
+    const fsx = this.model.fasteners || [];
+    const cups = (this.model.holes || []).filter(h => h.dia >= 30 || (h.f >= 0 && fsx[h.f] && /петл/i.test(fsx[h.f].name || '')))
+      .map(h => new THREE.Vector3(...h.p));
+    const hingeBoxes = items.filter(o => o.part.buy && /петл/i.test(o.part.name || '')).map(o => o.box);
     const doorCand = [];
     for (const it of items) {
       if (used.has(it) || it.part.buy) continue;
       const n = normalOf(it);
       if (Math.abs(n.y) > 0.7) continue;
       const inBox = cups.filter(c => it.box.containsPoint(c) || it.box.distanceToPoint(c) < 2);
-      const named = /^ф[\s.-]|фасад|двер/i.test(it.part.name || '') && !/ПЛ|ЦОК|ЯЩ/i.test(it.part.name || '');
-      if (inBox.length || named) doorCand.push({ it, cups: inBox });
+      if (!inBox.length) {                       // петля фурнитурой без отверстий — её центр как чашка
+        const g = it.box.clone().expandByScalar(3);
+        for (const hb of hingeBoxes) if (g.intersectsBox(hb)) inBox.push(hb.getCenter(new THREE.Vector3()));
+      }
+      if (inBox.length) doorCand.push({ it, cups: inBox });
     }
-    // Сначала двери с петлями, потом «по названию».
     doorCand.sort((a, b) => b.cups.length - a.cups.length);
     for (const dc of doorCand) {
       const it = dc.it; if (used.has(it)) continue;
@@ -1405,6 +1413,36 @@ export class Viewer {
       return { block: b, url, marks, w: fr.axis === 'z' ? s.x : s.z, h: s.y, d: fr.axis === 'z' ? s.z : s.x };
     }), 0.72);
   }
+  // Сборочный чертёж: изометрия на белом (без подиума и стен), детали полупрозрачные с контурами — видно всё.
+  // block '' — вся модель, точки выносок — центры блоков; иначе — центры деталей блока (n — номер детали).
+  shotIso(blocks, size = 1400, ratio = 0.95) {
+    return this._withShotCanvas(size, () => blocks.map(b => {
+      const room = new Set(this.items.filter(it => it.cat === 'room').map(it => it.part));
+      this.hidden = room; this.block = b; this.dark = false;
+      const pod = this.podium && this.podium.g, podV = pod && pod.visible; if (pod) pod.visible = false;
+      const gr = this.grid && this.grid.visible; if (this.grid) this.grid.visible = false;
+      this.xray = !!b; this.colorMode = b ? 'xray' : 'color';
+      this.applyVisibility();
+      for (const it of this.items) if (it.glowBar) it.glowBar.visible = false;   // без светящихся LED-полос
+      this.scene.background = new THREE.Color(0xffffff);
+      const own = this.items.filter(it => !it.part.buy && !room.has(it.part) && it.obj.visible && it.box);
+      const box = new THREE.Box3(); own.forEach(it => box.union(it.box));
+      if (box.isEmpty()) { if (pod) pod.visible = podV; return { block: b, empty: true }; }
+      this.fit('iso', box, false); this.render();
+      const url = this.renderer.domElement.toDataURL('image/png');
+      if (pod) pod.visible = podV; if (this.grid) this.grid.visible = gr;
+      const pr = v => { const q = v.clone().project(this.camera); return { x: (q.x + 1) / 2 * 100, y: (1 - (q.y + 1) / 2) * 100 }; };
+      const marks = [];
+      if (b) for (const it of own) marks.push({ n: it.part.n, ...pr(it.box.getCenter(new THREE.Vector3())) });
+      else {
+        const bx = new Map();
+        for (const it of own) { const k = it.part.block || '—'; if (!bx.has(k)) bx.set(k, new THREE.Box3()); bx.get(k).union(it.box); }
+        for (const [k, bb] of bx) marks.push({ block: k, ...pr(bb.getCenter(new THREE.Vector3())) });
+      }
+      const s = box.getSize(new THREE.Vector3());
+      return { block: b, url, marks, size: [s.x, s.y, s.z], ratio };
+    }), ratio);
+  }
   // Скриншот ТЕКУЩЕГО вида в высоком разрешении (только модель, без интерфейса).
   // Куб навигации, легенда и панели — отдельные слои и в снимок не попадают.
   shot4K(maxW = 3840) {
@@ -1538,7 +1576,7 @@ export class Viewer {
   _rxSize(w, h) { const pr = this.renderer.getPixelRatio(); this._rx.comp.setPixelRatio(pr); this._rx.comp.setSize(w, h); }
   render() {
     // крепёж стоит на месте — при разнесении деталей и при выборе блока прячем
-    if (this.fastMesh) this.fastMesh.visible = this.showFurn !== false && !this.block && !(this.explode > 0.01);
+    if (this.fastMesh) this.fastMesh.visible = !this.buildState && this.showFurn !== false && !this.block && !(this.explode > 0.01);
     if (this.innerGroup) for (const dg of this.innerGroup.children) {      // размеры ящиков едут вместе с ящиком
       const mv = dg.userData && dg.userData.mover; if (!mv) continue;
       dg.position.set(0, 0, 0); if (mv.k > 0 && mv.dir) dg.position.addScaledVector(mv.dir, mv.dist * mv.k);
@@ -1659,7 +1697,8 @@ export class Viewer {
     if (!this.glowStrips && this.items && this.items.length) this.buildGlowStrips();
     for (const it of this.items) {
       const p = it.part;
-      it.obj.visible = !this.hidden.has(p) && (p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block))
+      const bs = this.buildState ? (this.buildState.get(p) || 'off') : null;   // 3D-сборка: ghost / done / cur / off
+      it.obj.visible = bs ? bs !== 'off' : !this.hidden.has(p) && (p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block))
         && !(this.hideFacades && this.facadeSet().has(p))
         && !(this.autoRoom && it.cat === 'room' && this._occluded.has(p));
       const sel = this.selected && this.selected.part === p;
@@ -1693,8 +1732,13 @@ export class Viewer {
         it.glowBar.renderOrder = this.xray ? 999 : 6;
       }
       mt.emissive.set(sel ? 0xff7a00 : 0x000000); mt.emissiveIntensity = sel ? 0.4 : 0;
+      if (bs === 'ghost') {                                  // ещё не собрано — прозрачный контур
+        mt.opacity = 0.06; mt.depthWrite = false; if (mt.map) { mt.map = null; mt.needsUpdate = true; }
+        mt.color.set(this.dark ? 0x9fd0ff : 0x8fb3d9); it.lines.material.opacity = 0.28; it.lines.material.color.set(this.dark ? 0x9fd0ff : 0x5b87b8);
+        it.lines.visible = true;
+      } else if (bs === 'cur') { mt.emissive.set(0xff8a1f); mt.emissiveIntensity = 0.45; it.lines.material.opacity = 0.9; it.lines.material.color.set(0xc2410c); }
     }
-    this.furnBoxes.visible = this.showFurn && !this.block;
+    this.furnBoxes.visible = !this.buildState && this.showFurn && !this.block;
     this.render();
   }
 

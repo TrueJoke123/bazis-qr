@@ -90,16 +90,14 @@ export class ViewCube {
   }
 
   _font(px) { return `700 ${px}px 'GOST A','Arial Narrow',Arial,sans-serif`; }
-  // Текстура грани: прозрачная, только подпись (у неона — со свечением) и лёгкая заливка для «стекла».
+  // Текстура грани: прозрачная, только подпись и лёгкая заливка для «стекла» (куб не светится даже при неоне).
   _faceTex(text) {
     const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
     const g = c.getContext('2d'), st = this.style;
     g.fillStyle = st.neon ? 'rgba(0,0,0,0.0)' : (st.dark ? 'rgba(255,255,255,0.04)' : 'rgba(43,39,36,0.04)');
     g.fillRect(0, 0, s, s);
     g.font = this._font(30); g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (st.neon) { g.shadowColor = st.text; g.shadowBlur = 12; }
-    g.fillStyle = st.neon ? '#ffffff' : st.text;
-    if (st.neon) { g.fillText(text, s / 2, s / 2); g.fillStyle = st.text; g.shadowBlur = 6; }
+    g.fillStyle = st.text;                       // без свечения — и при неоне
     g.fillText(text, s / 2, s / 2);
     const t = new THREE.CanvasTexture(c);
     t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
@@ -109,7 +107,6 @@ export class ViewCube {
     const s = 64, c = document.createElement('canvas'); c.width = c.height = s;
     const g = c.getContext('2d'), st = this.style;
     g.font = this._font(40); g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (st.neon) { g.shadowColor = st.text; g.shadowBlur = 10; }
     g.fillStyle = st.text; g.fillText(text, s / 2, s / 2 + 2);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     return t;

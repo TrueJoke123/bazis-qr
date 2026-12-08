@@ -50,7 +50,7 @@ function buildScene(v, GradientEquirectTexture) {
   // После расчёта пол «дотягивается» до чистого белого (см. whiten) — шва с фоном не видно.
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(span * 60, span * 60),
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: 0xffffff, emissiveIntensity: 0.35 }));   // свечение выравнивает пол до белого, тень остаётся
-  floor.rotation.x = -Math.PI / 2; floor.position.set(c.x, y0 - 0.6, c.z); scene.add(floor);
+  floor.rotation.x = -Math.PI / 2; floor.position.set(c.x, y0 - 0.6, c.z); scene.add(floor); scene.userData.floor = floor;
 
   // Студия: светлый верх, серый низ — мягкий рассеянный свет со всех сторон; фон — белый.
   const env = new GradientEquirectTexture(256);
@@ -71,7 +71,7 @@ function buildScene(v, GradientEquirectTexture) {
 
 // Пол вдали от изделия должен стать чисто белым, как фон: меряем самые светлые полосы у нижнего края
 // (это пол) и поднимаем яркость всего кадра так, чтобы они стали 255. Тень под изделием остаётся.
-function whiten(src) {
+function whiten(src, asCanvas) {
   const W = src.width, H = src.height, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(src, 0, 0);
   const img = x.getImageData(0, 0, W, H), a = img.data;
@@ -90,7 +90,30 @@ function whiten(src) {
     for (let i = 0; i < a.length; i += 4) { a[i] = Math.min(255, a[i] * f); a[i + 1] = Math.min(255, a[i + 1] * f); a[i + 2] = Math.min(255, a[i + 2] * f); }
     x.putImageData(img, 0, 0);
   }
-  return c.toDataURL('image/png');
+  return asCanvas ? c : c.toDataURL('image/png');
+}
+// Цветной фон: изделие как есть, а белый пол (с тенью) окрашиваем в цвет фона — умножением, тень остаётся.
+// Маска изделия — тот же кадр без пола, все детали белым на чёрном.
+function tint(img, r, scene, cam, bg) {
+  const W = img.width, H = img.height, floor = scene.userData.floor;
+  const bgc = new THREE.Color(bg), br = bgc.r, bgG = bgc.g, bb = bgc.b;
+  const keep = scene.background, ov = scene.overrideMaterial;
+  if (floor) floor.visible = false;
+  scene.background = new THREE.Color(0x000000); scene.overrideMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  r.toneMapping = THREE.NoToneMapping; r.setClearColor(0x000000, 1); r.setRenderTarget(null); r.render(scene, cam);
+  scene.background = keep; scene.overrideMaterial.dispose(); scene.overrideMaterial = ov; if (floor) floor.visible = true;
+  const mc = document.createElement('canvas'); mc.width = W; mc.height = H;
+  const mx = mc.getContext('2d'); mx.filter = 'blur(0.7px)'; mx.drawImage(r.domElement, 0, 0, W, H);
+  const m = mx.getImageData(0, 0, W, H).data, x = img.getContext('2d'), id = x.getImageData(0, 0, W, H), a = id.data;
+  // bgc в линейном пространстве — переводим в sRGB для холста
+  const to = v => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)) / 255;
+  const k = [to(br), to(bgG), to(bb)];
+  for (let i = 0; i < a.length; i += 4) {
+    const o = m[i] / 255;                                    // 1 — изделие, 0 — пол/фон
+    for (let j = 0; j < 3; j++) a[i + j] = o * a[i + j] + (1 - o) * a[i + j] * k[j];
+  }
+  x.putImageData(id, 0, 0);
+  return img.toDataURL('image/png');
 }
 
 // opts: { maxW, samples, onCanvas(canvas), onProgress(k, samples), signal: { stop, cancel } }
@@ -139,7 +162,9 @@ export async function photoRender(v, opts = {}) {
       map: pt.target.texture, sigma: sp < 60 ? 4 : sp < 200 ? 3 : 2, threshold: sp < 60 ? 0.12 : sp < 200 ? 0.07 : 0.04, kSigma: 1 }));
     r.setRenderTarget(null); r.autoClear = true; q.render(r);
     q.material.dispose(); q.dispose();
-    return whiten(canvas);
+    const bg = (opts.bg || '#ffffff').toLowerCase();
+    if (bg === '#ffffff' || bg === '#fff') return whiten(canvas);
+    return tint(whiten(canvas, true), r, scene, cam, bg);
   } finally {
     try { pt.dispose(); } catch { /* ok */ }
     r.dispose(); r.forceContextLoss();

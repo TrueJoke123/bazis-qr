@@ -1,167 +1,178 @@
-// Схема сборки: обложка + лист на каждый блок (3D-вид с позициями + таблицы деталей по материалам)
-// + общая фурнитура + расход материалов. Печать → PDF. Штамп по ГОСТ, названия блоков красным.
+// Сборочный чертёж (как образец «…_сборочный_чертёж.pdf»): A4 альбомный, шрифт ГОСТ тип А.
+// Лист 1 — общий вид: спецификация сборочных единиц, материалы, фурнитура и крепёж, кромка + изометрия
+// с выносками на блоки и QR всей модели. Дальше — по листу на блок: спецификация деталей по материалам
+// (кромка, габарит), фурнитура блока + изометрия с выносками на детали и QR на 3D-сборку этого блока.
 import { edgesOf, fmt, esc } from './model.js';
 
 const rmm = v => String(Math.round(v || 0));
+const f1 = v => (Math.round((v || 0) * 10) / 10).toLocaleString('ru-RU');
+const f2 = v => (v || 0).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const f3 = v => (v || 0).toLocaleString('ru-RU', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const gab = (a, b, c) => `${f1(a)} x ${f1(b)} x ${f1(c)}`;
 function polyArea(pts) { let s = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) s += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]; return Math.abs(s / 2); }
-function partArea(p) { return (p.outer && p.outer.length > 2 ? polyArea(p.outer) : (p.L || 0) * (p.W || 0)) / 1e6; }
-
-// Кромка детали кратко: сколько сторон и материал (для колонки «Инфо»).
-function edgeInfo(p) {
-  const e = edgesOf(p);
-  if (!e.length) return '';
-  const mats = [...new Set(e.map(x => x.mat))].join(', ');
-  return 'кромка ' + e.length + ' ст.' + (mats ? ' · ' + mats : '');
-}
-
-// Группировка одинаковых деталей блока по материалам.
-function blockGroups(model, b) {
-  const byMat = new Map();
-  for (const p of model.own) {
-    if (p.block !== b) continue;
-    if (!byMat.has(p.mat)) byMat.set(p.mat, new Map());
-    const key = [p.name, rmm(p.L), rmm(p.W), rmm(p.t)].join('|');
-    const g = byMat.get(p.mat);
-    const r = g.get(key) || { p, ns: [], q: 0 };
-    r.ns.push(p.n); r.q++; g.set(key, r);
-  }
-  return byMat;
-}
-
-function fmtDate(d) {
-  const x = d ? new Date(d) : new Date();
-  return isNaN(x) ? String(d) : x.toLocaleDateString('ru-RU');
-}
-function stamp(n, total, title, model, author) {
-  const date = fmtDate(model.date);
-  return `<div class="st gost">
-    <div class="st-l"><div class="st-big">Схема сборки</div><div class="st-ttl">${esc(title)}</div></div>
-    <div class="st-r">
-      <div><i>Изделие</i>${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''}</div>
-      <div><i>Разраб.</i>${esc(author || 'PROFI3D')}</div>
-      <div class="st-rr"><span><i>Дата</i>${esc(date)}</span><span><i>Лист</i>${n} / ${total}</span></div>
-    </div></div>`;
-}
-
-// Деталь помещения (стена, пол, потолок) — не мебель, в схему сборки не идёт.
+const partArea = p => (p.outer && p.outer.length > 2 ? polyArea(p.outer) : (p.L || 0) * (p.W || 0)) / 1e6;
+const splitName = n => { const [t, a] = String(n || '').split(/\r\n?|\n/); return { title: (t || '').trim(), art: (a || '').trim() }; };
+// Деталь помещения (стена, пол, потолок) — не мебель.
 const isRoom = p => /^\s*(стена|помещ|потолок)/i.test(p.mat || '') || /^\s*пол(\s|$)/i.test(p.mat || '')
   || /помещ|комнат/i.test((p.name || '') + ' ' + (p.path || ''));
 
+// Кромка детали: «Д,Д,Ш» — длинные (вдоль длины) и короткие стороны.
+function edgeCode(p) {
+  const e = edgesOf(p); if (!e.length) return '';
+  const longX = (p.bb ? (p.bb.x1 - p.bb.x0) >= (p.bb.y1 - p.bb.y0) : true);
+  return e.map(x => {
+    if (x.side === 'b' || x.side === 't') return longX ? 'Д' : 'Ш';
+    if (x.side === 'l' || x.side === 'r') return longX ? 'Ш' : 'Д';
+    return 'Ф';
+  }).sort().join(',');
+}
+const edgeShort = m => { const t = String(m || '').match(/(\d+(?:[.,]\d+)?)\s*[x×х*]\s*(\d+(?:[.,]\d+)?)/i) || String(m || '').match(/(\d+)\s*\/\s*(\d+(?:[.,]\d+)?)/); return t ? `${t[2]}x${t[1]}`.replace('.', ',') : ''; };
+
+/* global qrcode */
+function qrSvg(text) {
+  if (!text || typeof qrcode === 'undefined') return '';
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(); let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  return `<svg viewBox="-1 -1 ${n + 2} ${n + 2}" shape-rendering="crispEdges"><rect x="-1" y="-1" width="${n + 2}" height="${n + 2}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+// Выноски: номера по кругу вокруг изображения, линии к точкам деталей.
+function callouts(shot, labelOf) {
+  const R = shot.ratio || 0.95, H = 100 * R, cx = 50, cy = H / 2, rx = 46, ry = H / 2 - 3.5;
+  const pts = (shot.marks || []).filter(m => m.x > -5 && m.x < 105 && m.y > -5 && m.y < 105)
+    .map(m => ({ m, x: m.x, y: m.y * R })).map(o => ({ ...o, a: Math.atan2((o.y - cy) / ry, (o.x - cx) / rx) }));
+  pts.sort((a, b) => a.a - b.a);
+  const N = pts.length; if (!N) return '';
+  const gap = Math.min(2 * Math.PI / N, 0.3);
+  for (let it = 0; it < 60; it++) {                       // раздвигаем номера, чтобы не налезали
+    for (let i = 0; i < N; i++) {
+      const a = pts[i], b = pts[(i + 1) % N];
+      let d = b.a - a.a; if (i === N - 1) d += 2 * Math.PI;
+      if (d < gap) { const s = (gap - d) / 2; a.a -= s; b.a += s; }
+    }
+  }
+  const r = Math.max(1.35, Math.min(2.3, 2.6 - N * 0.012)), fs = r * 0.95;
+  let lines = '', balls = '';
+  for (const o of pts) {
+    const bx = cx + rx * Math.cos(o.a), by = cy + ry * Math.sin(o.a);
+    lines += `<line x1="${bx.toFixed(2)}" y1="${by.toFixed(2)}" x2="${o.x.toFixed(2)}" y2="${o.y.toFixed(2)}"/><circle class="dot" cx="${o.x.toFixed(2)}" cy="${o.y.toFixed(2)}" r="0.35"/>`;
+    balls += `<g><circle cx="${bx.toFixed(2)}" cy="${by.toFixed(2)}" r="${r.toFixed(2)}"/><text x="${bx.toFixed(2)}" y="${(by + fs * 0.36).toFixed(2)}" font-size="${fs.toFixed(2)}">${esc(labelOf(o.m))}</text></g>`;
+  }
+  return `<svg class="co" viewBox="0 0 100 ${H}" preserveAspectRatio="none">${lines}${balls}</svg>`;
+}
+function viewBox(shot, labelOf) {
+  if (!shot || !shot.url) return '<div class="sc-view ph">Нет 3D-вида</div>';
+  return `<div class="sc-view" style="aspect-ratio:${(1 / (shot.ratio || 0.95)).toFixed(4)}"><img src="${shot.url}" alt="">${callouts(shot, labelOf)}</div>`;
+}
+
 export function renderAssembly(root, model, viewer, meta = {}) {
-  const author = meta.author || 'PROFI3D';
-  const blocks = (model.blocks || []).filter(b => b && b !== '—'
-    && !(model.own || []).filter(p => p.block === b).every(isRoom));
-  const loose = (model.own || []).some(p => p.block === '—');
-  const sheetBlocks = blocks.concat(loose ? ['—'] : []);
-  const total = 1 + sheetBlocks.length + 2;  // обложка + блоки + фурнитура + материалы
+  const own = (model.own || []).filter(p => !isRoom(p));
+  const blocks = (model.blocks || []).filter(b => b && b !== '—' && own.some(p => p.block === b));
+  if (own.some(p => !p.block || p.block === '—')) blocks.push('—');
+  const total = 1 + blocks.length;
+  const date = new Date().toLocaleDateString('ru-RU');
+  const labelB = b => b === '—' ? 'Детали вне блоков' : b;
 
-  // Снимки из 3D-просмотрщика (вид спереди по блокам, фасады спрятаны).
-  let cover = null, shots = [];
-  try {
-    if (viewer && viewer.shotBlocks) {
-      cover = viewer.shotModel ? viewer.shotModel('iso') : null;
-      shots = viewer.shotBlocks(sheetBlocks);
-    }
-  } catch (e) { console.warn('assembly shots', e); }
+  // размеры блоков и всей модели (по деталям)
+  const bbOf = list => {
+    const ps = list.filter(p => p.wb); if (!ps.length) return null;
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const p of ps) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], p.wb[k]); mx[k] = Math.max(mx[k], p.wb[k + 3]); }
+    return [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+  };
+  let shots = [];
+  try { if (viewer && viewer.shotIso) shots = viewer.shotIso([''].concat(blocks)); } catch (e) { console.warn('assembly shots', e); }
   const shotOf = b => shots.find(s => s.block === b);
+  const sizeOf = b => { const s = shotOf(b); if (s && s.size) return s.size; return bbOf(b ? own.filter(p => (p.block || '—') === b) : own) || [0, 0, 0]; };
 
-  let page = 0;
-  const out = [`<div class="dochead noprint"><h1>Схема сборки</h1>
-    <span class="muted">${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · ${sheetBlocks.length} блок(ов)</span>
+  const head = (n, title, sub, qrUrl, qrCap) => `
+    <div class="sc-head"><h1>${esc(title)}</h1><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Сборочный чертёж</div>
+      ${qrUrl ? `<div class="sc-qr" title="${esc(qrUrl)}">${qrSvg(qrUrl)}<small>${esc(qrCap)}</small></div>` : ''}</div>
+    <div class="sc-sub">${sub}</div>`;
+  const foot = n => `<div class="sc-foot">${n} / ${total}</div>`;
+
+  const out = [`<div class="dochead noprint"><h1>Сборочный чертёж</h1>
+    <span class="muted">${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · ${total} лист(ов)</span>
     <button class="primary" id="asmPrint">🖨 Печать в PDF</button></div>
-    <p class="muted noprint">Каждый блок — на отдельном листе: вид спереди (фасады скрыты, видно наполнение), номера позиций, таблицы деталей по материалам. При печати выберите «Альбомная», поля минимальные.</p>
-    <div class="asm">`];
+    <p class="muted noprint">Лист 1 — общий вид и сводные таблицы, дальше — по листу на блок. QR на листе блока открывает 3D-сборку этого блока. Печать: «Альбомная», поля минимальные.</p>
+    <div class="sc">`];
 
-  // --- Обложка
-  page++;
-  out.push(`<section class="sheet cover gost">
-    <div class="cv-top"><div class="cv-h">Схема сборки</div>
-      <div class="cv-name">${esc(model.name)}</div>
-      ${model.order ? `<div class="cv-ord">${esc(model.order)}</div>` : ''}</div>
-    ${cover && cover.url ? `<img class="cv-img" src="${cover.url}" alt="общий вид">` : '<div class="cv-img ph">Нет 3D-вида</div>'}
-    <div class="cv-list"><b>Состав:</b> ${sheetBlocks.map(b => `<span class="blk">${esc(b === '—' ? 'Детали вне блоков' : b)}</span>`).join(' ')}</div>
-    ${stamp(page, total, 'Общий вид', model, author)}
-  </section>`);
-
-  // --- Лист на каждый блок
-  for (const b of sheetBlocks) {
-    page++;
-    const label = b === '—' ? 'Детали вне блоков' : b;
-    const sh = shotOf(b);
-    const groups = blockGroups(model, b);
-    let view;
-    if (sh && sh.url) {
-      const marks = (sh.marks || []).map(m => `<b class="mk" style="left:${m.x.toFixed(1)}%;top:${m.y.toFixed(1)}%">${m.n}</b>`).join('');
-      view = `<div class="sh-view">
-        <img src="${sh.url}" alt="${esc(label)}">
-        <div class="mk-wrap">${marks}</div>
-        <div class="dim dim-b">${rmm(sh.w)}</div>
-        <div class="dim dim-l"><span>${rmm(sh.h)}</span></div>
-        <div class="dim dim-d">глубина ${rmm(sh.d)}</div>
-      </div>`;
-    } else view = `<div class="sh-view ph">Нет вида для «${esc(label)}»</div>`;
-
-    let tables = '';
-    for (const [mat, g] of groups) {
-      const t = [...g.values()][0] ? [...g.values()][0].p.t : '';
-      const tShow = t && !(mat || '').includes(String(Math.round(t))) ? ' · ' + fmt(t) + ' мм' : '';
-      tables += `<div class="mat">Материал: <b>${esc(mat)}</b>${tShow}</div>
-        <table class="tbl asm-tbl"><thead><tr><th>№</th><th>Обозн.</th><th>Наименование</th><th>Кол.</th><th>Размер, мм</th><th>Инфо</th></tr></thead><tbody>`;
-      let i = 0;
-      for (const r of g.values()) {
-        i++;
-        tables += `<tr><td>${i}</td><td class="pz">${r.ns.join(', ')}</td><td>${esc(r.p.name || r.p.label)}</td><td>${r.q}</td><td>${rmm(r.p.L)} × ${rmm(r.p.W)}</td><td class="muted">${esc(edgeInfo(r.p))}</td></tr>`;
-      }
-      tables += '</tbody></table>';
-    }
-    if (!tables) tables = '<p class="muted">В этом блоке нет своих деталей.</p>';
-
-    out.push(`<section class="sheet gost">
-      <h2 class="sh-h"><span class="blk">${esc(label)}</span><small>${esc(model.name)}</small></h2>
-      ${view}
-      <div class="sh-tables">${tables}</div>
-      ${stamp(page, total, label, model, author)}
+  // ---------------- Лист 1: общий вид
+  {
+    const ms = sizeOf('');
+    const units = blocks.map((b, i) => { const s = sizeOf(b); return `<tr><td>${i + 1}</td><td>${esc(labelB(b))}</td><td>${gab(s[0], s[1], s[2]).replace(/,\d/g, '')}</td><td>1</td></tr>`; }).join('');
+    const mats = new Map();
+    for (const p of own) { const g = mats.get(p.mat) || { q: 0, a: 0 }; g.q++; g.a += partArea(p); mats.set(p.mat, g); }
+    const matRows = [...mats].sort((a, b) => b[1].q - a[1].q).map(([m, g]) => `<tr><td>${esc(m)}</td><td>${g.q}</td><td>${f2(g.a)}</td></tr>`).join('');
+    const furn = new Map();
+    for (const f of model.furn || []) { const k = splitName(f.name).title; if (k) furn.set(k, (furn.get(k) || 0) + 1); }
+    for (const f of model.fasteners || []) if (!f.buy) { const k = splitName(f.name).title; if (k) furn.set(k, (furn.get(k) || 0) + 1); }
+    const furnRows = [...furn].sort((a, b) => b[1] - a[1]);
+    const furnTot = furnRows.reduce((a, r) => a + r[1], 0);
+    const edges = new Map();
+    for (const p of own) for (const e of edgesOf(p)) { const k = (e.mat || 'Кромка') + (e.t ? '' : ''); const sh = edgeShort(e.mat); edges.set(k, { len: ((edges.get(k) || {}).len || 0) + e.len / 1000, sh }); }
+    const edgeTot = [...edges.values()].reduce((a, e) => a + e.len, 0);
+    const shot = shotOf('');
+    const idx = new Map(blocks.map((b, i) => [b, i + 1]));
+    out.push(`<section class="sheet sc-sheet">
+      ${head(1, 'Общий вид: ' + model.name, `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · Габарит (Ш x В x Г): ${gab(ms[0], ms[1], ms[2])} · Количество: 1`, meta.url, '3D-модель')}
+      <div class="sc-body"><div class="sc-tabs">
+        <h3>Спецификация сборочных единиц</h3>
+        <table class="sct"><thead><tr><th>Поз.</th><th>Название</th><th>Ш x В x Г, мм</th><th>Кол.</th></tr></thead><tbody>${units}</tbody></table>
+        <h3>Материалы</h3>
+        <table class="sct"><thead><tr><th>Материал</th><th>Деталей</th><th>Площадь, м²</th></tr></thead><tbody>${matRows}</tbody></table>
+        ${furnRows.length ? `<h3>Фурнитура и крепёж (всего ${furnTot} шт.)</h3>
+        <table class="sct"><thead><tr><th>Название</th><th>Кол.</th></tr></thead><tbody>${furnRows.map(([k, q]) => `<tr><td>${esc(k)}</td><td>${q}</td></tr>`).join('')}</tbody></table>` : ''}
+        ${edges.size ? `<h3>Кромка без свесов</h3>
+        <table class="sct"><thead><tr><th>Кромка</th><th>Длина, м</th></tr></thead><tbody>${[...edges].map(([k, e]) => `<tr><td>${esc(k)}${e.sh ? ' · ' + e.sh + ' мм' : ''}</td><td>${f3(e.len)}</td></tr>`).join('')}
+          <tr class="tot"><td>Итого</td><td>${f3(edgeTot)}</td></tr></tbody></table>` : ''}
+      </div>${viewBox(shot, m => idx.get(m.block) || '')}</div>
+      ${foot(1)}
     </section>`);
   }
 
-  // --- Фурнитура и комплектующие (вся модель)
-  page++;
-  const furn = new Map();
-  for (const f of model.furn || []) furn.set(f.name, (furn.get(f.name) || 0) + 1);
-  for (const f of model.fasteners || []) if (!f.buy) furn.set(f.name, (furn.get(f.name) || 0) + 1);
-  const furnRows = [...furn].filter(([k]) => k).sort((a, b) => a[0].localeCompare(b[0], 'ru'));
-  out.push(`<section class="sheet gost">
-    <h2 class="sh-h"><span>Фурнитура и комплектующие</span><small>вся модель</small></h2>
-    <table class="tbl asm-tbl"><thead><tr><th>№</th><th>Наименование</th><th>Кол.</th></tr></thead><tbody>
-    ${furnRows.map(([k, v], i) => `<tr><td>${i + 1}</td><td>${esc(k)}</td><td>${v}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Нет данных.</td></tr>'}
-    </tbody></table>
-    ${stamp(page, total, 'Фурнитура', model, author)}
-  </section>`);
-
-  // --- Расход материалов
-  page++;
-  const matSum = new Map();
-  for (const p of model.own) {
-    const g = matSum.get(p.mat) || { mat: p.mat, t: p.t, q: 0, area: 0 };
-    g.q++; g.area += partArea(p); matSum.set(p.mat, g);
-  }
-  const matRows = [...matSum.values()].sort((a, b) => b.area - a.area);
-  const totArea = matRows.reduce((s, g) => s + g.area, 0), totQ = matRows.reduce((s, g) => s + g.q, 0);
-  out.push(`<section class="sheet gost">
-    <h2 class="sh-h"><span>Расход материалов</span></h2>
-    <table class="tbl asm-tbl"><thead><tr><th>№</th><th>Материал</th><th>Толщ., мм</th><th>Кол., шт</th><th>Площадь, м²</th></tr></thead><tbody>
-    ${matRows.map((g, i) => `<tr><td>${i + 1}</td><td>${esc(g.mat)}</td><td>${fmt(g.t)}</td><td>${g.q}</td><td>${fmt(g.area)}</td></tr>`).join('')}
-    <tr class="tot"><td></td><td><b>Итого</b></td><td></td><td><b>${totQ}</b></td><td><b>${fmt(totArea)}</b></td></tr>
-    </tbody></table>
-    ${stamp(page, total, 'Расход материалов', model, author)}
-  </section>`);
+  // ---------------- Листы блоков
+  blocks.forEach((b, bi) => {
+    const n = bi + 2, parts = own.filter(p => (p.block || '—') === b).sort((x, y) => (x.n || 0) - (y.n || 0));
+    const s = sizeOf(b);
+    const byMat = new Map();
+    for (const p of parts) { if (!byMat.has(p.mat)) byMat.set(p.mat, []); byMat.get(p.mat).push(p); }
+    let rows = '';
+    for (const [mat, list] of byMat) {
+      const a = list.reduce((x, p) => x + partArea(p), 0);
+      rows += `<tr class="grp"><td colspan="5">${esc(mat)} — всего: ${list.length} шт. (площадь ${f2(a)} м²)</td></tr>`;
+      rows += list.map(p => `<tr><td>${p.n ?? ''}</td><td>${esc(p.name || p.label || '')}</td><td>${edgeCode(p)}</td><td>${rmm(p.L)} x ${rmm(p.W)} x ${fmt(p.t)}</td><td>1</td></tr>`).join('');
+      const em = [...new Set(list.flatMap(p => edgesOf(p).map(e => e.mat)).filter(Boolean))];
+      if (em.length) rows += `<tr class="enote"><td colspan="5">${em.map(m => `${edgeShort(m) ? edgeShort(m) + ' — ' : ''}${esc(m)}`).join(' · ')}</td></tr>`;
+    }
+    // фурнитура и крепёж блока: покупные детали блока + крепёж по отверстиям его деталей (каждый экземпляр — раз)
+    const fm = new Map(), seen = new Set();
+    for (const p of (model.parts || []).filter(p => p.buy && (p.block || '—') === b)) { const k = p.name || ''; const o = fm.get(k) || { ...splitName(k), q: 0 }; o.q++; fm.set(k, o); }
+    for (const p of parts) for (const h of p.holes || []) {
+      if (!h.f || h.fi == null || seen.has(h.fi)) continue; seen.add(h.fi);
+      const o = fm.get(h.f) || { ...splitName(h.f), q: 0 }; o.q++; fm.set(h.f, o);
+    }
+    const frows = [...fm.values()].sort((x, y) => y.q - x.q);
+    const label = labelB(b);
+    out.push(`<section class="sheet sc-sheet">
+      ${head(n, `Блок ${bi + 1}: ${label}`, `Название: ${esc(label)} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`, meta.build ? meta.build(b) : '', '3D-сборка блока')}
+      <div class="sc-body"><div class="sc-tabs">
+        <h3>Спецификация деталей</h3>
+        <table class="sct"><thead><tr><th>Поз.</th><th>Название</th><th>Кромка</th><th>Габарит (Д x Ш x Т)</th><th>Кол.</th></tr></thead><tbody>${rows}</tbody></table>
+        ${frows.length ? `<h3>Спецификация фурнитуры и комплектующих</h3>
+        <table class="sct"><thead><tr><th>Артикул</th><th>Название</th><th>Кол.</th></tr></thead><tbody>${frows.map(o => `<tr><td>${esc(o.art)}</td><td>${esc(o.title)}</td><td>${o.q}</td></tr>`).join('')}</tbody></table>` : ''}
+      </div>${viewBox(shotOf(b), m => m.n ?? '')}</div>
+      ${foot(n)}
+    </section>`);
+  });
 
   out.push('</div>');
   root.innerHTML = out.join('');
   const pr = root.querySelector('#asmPrint');
   if (pr) pr.onclick = () => {
     const st = document.createElement('style');
-    st.textContent = '@page { size: A4 landscape; margin: 8mm; }';
+    st.textContent = '@page { size: A4 landscape; margin: 7mm; }';
     document.head.appendChild(st);
     try { print(); } finally { st.remove(); }
   };
