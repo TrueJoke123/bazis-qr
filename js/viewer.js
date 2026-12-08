@@ -452,29 +452,66 @@ export class Viewer {
     // Сама петля, а не монтажная планка/профиль «под петли» (они на стойке, по ним стойка не дверь).
     const hingeBoxes = items.filter(o => o.part.buy && /петл/i.test(o.part.name || '') && !/под\s*петл|профил|планк|ответн/i.test(o.part.name || '')).map(o => o.box);
     const doorCand = [];
+    // Рамочная дверь из покупных деталей (алюминиевый профиль MF и т.п. + стекло): петли — в профиле «под петли».
+    const frameRe = /профил|стекл|уголок для сборки|фрезеровк/i;
+    const millBoxes = items.filter(o => o.part.buy && /фрезеровк/i.test(o.part.name || '')).map(o => o.box);
     for (const it of items) {
-      if (used.has(it) || it.part.buy) continue;
+      if (used.has(it)) continue;
+      const nm = it.part.name || '';
+      if (it.part.buy) {
+        if (!/под\s*петл/i.test(nm) || it.box.max.y - it.box.min.y < 300) continue;
+        const g = it.box.clone().expandByScalar(3);
+        const inBox = cups.filter(c => g.containsPoint(c));
+        for (const mb of millBoxes) if (g.intersectsBox(mb)) inBox.push(mb.getCenter(new THREE.Vector3()));
+        if (!inBox.length) inBox.push(it.box.getCenter(new THREE.Vector3()));
+        doorCand.push({ it, cups: inBox, frame: true });
+        continue;
+      }
       const n = normalOf(it);
       if (Math.abs(n.y) > 0.7) continue;
       const inBox = cups.filter(c => it.box.containsPoint(c) || it.box.distanceToPoint(c) < 2);
-      if (!inBox.length && !structRe.test(it.part.name || '')) {   // петля фурнитурой без отверстий — её центр как чашка (не у корпуса)
+      if (!inBox.length && !structRe.test(nm)) {   // петля фурнитурой без отверстий — её центр как чашка (не у корпуса)
         const g = it.box.clone().expandByScalar(3);
         for (const hb of hingeBoxes) if (g.intersectsBox(hb)) inBox.push(hb.getCenter(new THREE.Vector3()));
       }
       if (inBox.length) doorCand.push({ it, cups: inBox });
+      // Петель в выгрузке нет, но деталь названа фасадом/дверью — тоже дверь (сторона петель — по «Л/П» в названии или краю блока).
+      else if (/фасад|двер|^ф[\s.-]/i.test(nm) && !/ящик|яшик|ящ\.|выдв/i.test(nm) && !structRe.test(nm)) {
+        const sz = it.box.getSize(new THREE.Vector3());
+        if (sz.y > 150 && Math.max(sz.x, sz.z) > 150) doorCand.push({ it, cups: [], byName: true });
+      }
     }
     doorCand.forEach(dc => doorSet.add(dc.it));
-    doorCand.sort((a, b) => b.cups.length - a.cups.length);
+    doorCand.sort((a, b) => (a.byName ? 1 : 0) - (b.byName ? 1 : 0) || b.cups.length - a.cups.length);
     for (const dc of doorCand) {
       const it = dc.it; if (used.has(it)) continue;
-      const n = normalOf(it); n.y = 0; n.normalize();
-      facadeOutward(it, n);              // сторона «наружу» — по геометрии корпуса рядом, не по центру блока
-      const h = new THREE.Vector3().crossVectors(Y, n).normalize();
       used.add(it);
+      const frame = [it], dbox = it.box.clone();
+      let n;
+      if (dc.frame) {
+        // Покупная рамка: собираем касающиеся профили/стекло/уголки, плоскость двери — по самой тонкой оси.
+        let grew = true;
+        while (grew) {
+          grew = false;
+          const g = dbox.clone().expandByScalar(1.5);
+          for (const o of items) {
+            if (used.has(o) || !o.part.buy || doorSet.has(o) || !frameRe.test(o.part.name || '') || !g.intersectsBox(o.box)) continue;
+            const t = dbox.clone().union(o.box).getSize(new THREE.Vector3());
+            if (Math.min(t.x, t.z) > 70) continue;                 // не уходим в другую плоскость (соседняя дверь под углом)
+            used.add(o); frame.push(o); dbox.union(o.box); grew = true;
+          }
+        }
+        const s = dbox.getSize(new THREE.Vector3());
+        n = s.x < s.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+        facadeOutward({ box: dbox, center: dbox.getCenter(new THREE.Vector3()), part: it.part }, n);
+      } else {
+        n = normalOf(it); n.y = 0; n.normalize();
+        facadeOutward(it, n);              // сторона «наружу» — по геометрии корпуса рядом, не по центру блока
+      }
+      const h = new THREE.Vector3().crossVectors(Y, n).normalize();
       // Рамочная дверь (алюминиевый профиль + стекло): петли в одном профиле —
       // собираем все касающиеся детали в той же плоскости.
-      const frame = [it], dbox = it.box.clone();
-      {
+      if (!dc.frame) {
         const [hh0, hh1] = range(it.box, h);
         if (Math.min(hh1 - hh0, it.box.max.y - it.box.min.y) < 80) {
           const [s0, s1] = range(it.box, n);
