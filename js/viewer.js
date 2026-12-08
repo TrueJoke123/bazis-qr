@@ -454,15 +454,18 @@ export class Viewer {
     const doorCand = [];
     // Рамочная дверь из покупных деталей (алюминиевый профиль MF и т.п. + стекло): петли — в профиле «под петли».
     const frameRe = /профил|стекл|уголок для сборки|фрезеровк/i;
-    const boxDist = (a, b) => Math.hypot(Math.max(0, a.min.x - b.max.x, b.min.x - a.max.x), Math.max(0, a.min.y - b.max.y, b.min.y - a.max.y), Math.max(0, a.min.z - b.max.z, b.min.z - a.max.z));
     {
       // Одна рамочная дверь = одно стекло; каждый профиль/уголок/фрезеровка — к ближайшему стеклу (соседние рамки не склеиваются).
       const glass = items.filter(o => o.part.buy && !used.has(o) && /стекл/i.test(o.part.name || '') && o.box.max.y - o.box.min.y > 300);
       const mem = glass.map(() => []);
       for (const o of items) {
         if (!o.part.buy || used.has(o) || /стекл/i.test(o.part.name || '') || !frameRe.test(o.part.name || '')) continue;
-        let bi = -1, bd = 60;
-        glass.forEach((g, i) => { const d = boxDist(o.box, g.box); if (d < bd) { bd = d; bi = i; } });
+        // Сначала по пути в выгрузке («… / ШК-15 / Фасад П ШК-15 / …» — деталь лежит в сборке своей двери),
+        // иначе — ближайшее стекло по центру детали (у соседних рамок зазор ~20 мм, боксы касаются обеих).
+        const c = o.box.getCenter(new THREE.Vector3()), op = o.part.path || '';
+        const byPath = glass.map((g, i) => i).filter(i => { const gp = glass[i].part.path || ''; return gp && gp.split(' / ').length >= 2 && (op === gp || op.startsWith(gp + ' / ')); });
+        let bi = -1, bd = byPath.length ? 400 : 60;
+        (byPath.length ? byPath : glass.map((g, i) => i)).forEach(i => { const d = glass[i].box.distanceToPoint(c); if (d < bd) { bd = d; bi = i; } });
         if (bi >= 0) mem[bi].push(o);
       }
       glass.forEach((g, i) => {
@@ -528,7 +531,7 @@ export class Viewer {
           }
         }
       }
-      const extra = frame.slice(1).concat(attach(dbox, n, h)); extra.forEach(x => used.add(x));
+      const extra = frame.slice(1).concat(dc.frame ? [] : attach(dbox, n, h)); extra.forEach(x => used.add(x));   // рамка из профилей уже полная — закладные стойки не цепляем
       const [h0, h1] = range(dbox, h), [n0, n1] = range(dbox, n), y0 = dbox.min.y, y1 = dbox.max.y;
       let edge;
       if (dc.cups.length) {
