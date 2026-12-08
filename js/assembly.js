@@ -13,8 +13,10 @@ function polyArea(pts) { let s = 0; for (let i = 0, j = pts.length - 1; i < pts.
 const partArea = p => (p.outer && p.outer.length > 2 ? polyArea(p.outer) : (p.L || 0) * (p.W || 0)) / 1e6;
 const splitName = n => { const [t, a] = String(n || '').split(/\r\n?|\n/); return { title: (t || '').trim(), art: (a || '').trim() }; };
 // Деталь помещения (стена, пол, потолок) — не мебель.
+// Первый сегмент пути — имя проекта («Гардероб П образный.Комната №-4»): его не учитываем, иначе весь шкаф — «комната».
 const isRoom = p => /^\s*(стена|помещ|потолок)/i.test(p.mat || '') || /^\s*пол(\s|$)/i.test(p.mat || '')
-  || /помещ|комнат/i.test((p.name || '') + ' ' + (p.path || ''));
+  || /помещ|комнат/i.test((p.name || '') + ' ' + (p.path || '').split(' / ').slice(1).join(' / '))
+  || /(^|[\s/·])стена([\s/·]|$)/i.test((p.name || '') + ' ' + (p.path || '').split(' / ').slice(1).join(' / '));
 
 // Кромка детали: «Д,Д,Ш» — длинные (вдоль длины) и короткие стороны.
 function edgeCode(p) {
@@ -70,7 +72,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   const own = (model.own || []).filter(p => !isRoom(p));
   const blocks = (model.blocks || []).filter(b => b && b !== '—' && own.some(p => p.block === b));
   if (own.some(p => !p.block || p.block === '—')) blocks.push('—');
-  const total = 1 + blocks.length;
+  let total = 1;                                    // считается после разбивки блоков на листы
+  const sheets = [];
+  let cover = () => '', coverN = 1;
   const date = new Date().toLocaleDateString('ru-RU');
   const labelB = b => b === '—' ? 'Детали вне блоков' : b;
 
@@ -115,36 +119,47 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const edgeTot = [...edges.values()].reduce((a, e) => a + e.len, 0);
     const shot = shotOf('');
     const idx = new Map(blocks.map((b, i) => [b, i + 1]));
-    out.push(`<section class="sheet sc-sheet">
-      ${head(1, 'Общий вид: ' + model.name, `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · Габарит (Ш x В x Г): ${gab(ms[0], ms[1], ms[2])} · Количество: 1`, meta.url, '3D-модель')}
-      <div class="sc-body"><div class="sc-tabs">
-        <h3>Спецификация сборочных единиц</h3>
-        <table class="sct"><thead><tr><th>Поз.</th><th>Название</th><th>Ш x В x Г, мм</th><th>Кол.</th></tr></thead><tbody>${units}</tbody></table>
+    const sub = `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · Габарит (Ш x В x Г): ${gab(ms[0], ms[1], ms[2])} · Количество: 1`;
+    const tA = `<h3>Спецификация сборочных единиц</h3>
+        <table class="sct pt"><thead><tr><th>Поз.</th><th>Название</th><th>Ш x В x Г, мм</th><th>Кол.</th></tr></thead><tbody>${units}</tbody></table>
         <h3>Материалы</h3>
-        <table class="sct"><thead><tr><th>Материал</th><th>Деталей</th><th>Площадь, м²</th></tr></thead><tbody>${matRows}</tbody></table>
-        ${furnRows.length ? `<h3>Фурнитура и крепёж (всего ${furnTot} шт.)</h3>
+        <table class="sct"><thead><tr><th>Материал</th><th>Деталей</th><th>Площадь, м²</th></tr></thead><tbody>${matRows}</tbody></table>`;
+    const tB = `${furnRows.length ? `<h3>Фурнитура и крепёж (всего ${furnTot} шт.)</h3>
         <table class="sct"><thead><tr><th>Название</th><th>Кол.</th></tr></thead><tbody>${furnRows.map(([k, q]) => `<tr><td>${esc(k)}</td><td>${q}</td></tr>`).join('')}</tbody></table>` : ''}
         ${edges.size ? `<h3>Кромка без свесов</h3>
         <table class="sct"><thead><tr><th>Кромка</th><th>Длина, м</th></tr></thead><tbody>${[...edges].map(([k, e]) => `<tr><td>${esc(k)}${e.sh ? ' · ' + e.sh + ' мм' : ''}</td><td>${f3(e.len)}</td></tr>`).join('')}
-          <tr class="tot"><td>Итого</td><td>${f3(edgeTot)}</td></tr></tbody></table>` : ''}
-      </div>${viewBox(shot, m => idx.get(m.block) || '')}</div>
-      ${foot(1)}
-    </section>`);
+          <tr class="tot"><td>Итого</td><td>${f3(edgeTot)}</td></tr></tbody></table>` : ''}`;
+    const view = viewBox(shot, m => idx.get(m.block) || '');
+    // таблиц много — общий вид отдельным листом, сводная спецификация — на следующем (две колонки)
+    const lines = blocks.length + mats.size + furnRows.length + edges.size + 14;
+    if (lines <= 36) {
+      cover = () => `<section class="sheet sc-sheet">${head(1, 'Общий вид: ' + model.name, sub, meta.url, '3D-модель')}
+        <div class="sc-body"><div class="sc-tabs">${tA}${tB}</div>${view}</div>${foot(1)}</section>`;
+    } else {
+      coverN = 2;
+      cover = () => `<section class="sheet sc-sheet">${head(1, 'Общий вид: ' + model.name, sub, meta.url, '3D-модель')}
+        <div class="sc-body solo">${view}</div>${foot(1)}</section>
+        <section class="sheet sc-sheet">${head(2, 'Общий вид: ' + model.name + ' — спецификация', sub, meta.url, '3D-модель')}
+        <div class="sc-body cols2"><div class="sc-tabs">${tA}</div><div class="sc-tabs">${tB}</div></div>${foot(2)}</section>`;
+    }
   }
 
-  // ---------------- Листы блоков
+  // ---------------- Листы блоков. Маленький блок — вид и спецификация на одном листе;
+  // много деталей — два листа: 1) вид с выносками крупно, 2) спецификация (длинная — в две колонки).
+  const PART_HEAD = '<thead><tr><th>Поз.</th><th>Название</th><th>Кромка</th><th>Габарит (Д x Ш x Т)</th><th>Кол.</th></tr></thead>';
+  let n = coverN;
   blocks.forEach((b, bi) => {
-    const n = bi + 2, parts = own.filter(p => (p.block || '—') === b).sort((x, y) => (x.n || 0) - (y.n || 0));
+    const parts = own.filter(p => (p.block || '—') === b).sort((x, y) => (x.n || 0) - (y.n || 0));
     const s = sizeOf(b);
     const byMat = new Map();
     for (const p of parts) { if (!byMat.has(p.mat)) byMat.set(p.mat, []); byMat.get(p.mat).push(p); }
-    let rows = '';
+    const rows = [];                                   // строки таблицы деталей (по одной — для разбивки на колонки)
     for (const [mat, list] of byMat) {
       const a = list.reduce((x, p) => x + partArea(p), 0);
-      rows += `<tr class="grp"><td colspan="5">${esc(mat)} — всего: ${list.length} шт. (площадь ${f2(a)} м²)</td></tr>`;
-      rows += list.map(p => `<tr><td>${p.n ?? ''}</td><td>${esc(p.name || p.label || '')}</td><td>${edgeCode(p)}</td><td>${rmm(p.L)} x ${rmm(p.W)} x ${fmt(p.t)}</td><td>1</td></tr>`).join('');
+      rows.push(`<tr class="grp"><td colspan="5">${esc(mat)} — всего: ${list.length} шт. (площадь ${f2(a)} м²)</td></tr>`);
+      for (const p of list) rows.push(`<tr><td>${p.n ?? ''}</td><td>${esc(p.name || p.label || '')}</td><td>${edgeCode(p)}</td><td>${rmm(p.L)} x ${rmm(p.W)} x ${fmt(p.t)}</td><td>1</td></tr>`);
       const em = [...new Set(list.flatMap(p => edgesOf(p).map(e => e.mat)).filter(Boolean))];
-      if (em.length) rows += `<tr class="enote"><td colspan="5">${em.map(m => `${edgeShort(m) ? edgeShort(m) + ' — ' : ''}${esc(m)}`).join(' · ')}</td></tr>`;
+      if (em.length) rows.push(`<tr class="enote"><td colspan="5">${em.map(m => `${edgeShort(m) ? edgeShort(m) + ' — ' : ''}${esc(m)}`).join(' · ')}</td></tr>`);
     }
     // фурнитура и крепёж блока: покупные детали блока + крепёж по отверстиям его деталей (каждый экземпляр — раз)
     const fm = new Map(), seen = new Set();
@@ -154,18 +169,38 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       const o = fm.get(h.f) || { ...splitName(h.f), q: 0 }; o.q++; fm.set(h.f, o);
     }
     const frows = [...fm.values()].sort((x, y) => y.q - x.q);
-    const label = labelB(b);
-    out.push(`<section class="sheet sc-sheet">
-      ${head(n, `Блок ${bi + 1}: ${label}`, `Название: ${esc(label)} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`, meta.build ? meta.build(b) : '', '3D-сборка блока')}
-      <div class="sc-body"><div class="sc-tabs">
-        <h3>Спецификация деталей</h3>
-        <table class="sct"><thead><tr><th>Поз.</th><th>Название</th><th>Кромка</th><th>Габарит (Д x Ш x Т)</th><th>Кол.</th></tr></thead><tbody>${rows}</tbody></table>
-        ${frows.length ? `<h3>Спецификация фурнитуры и комплектующих</h3>
-        <table class="sct"><thead><tr><th>Артикул</th><th>Название</th><th>Кол.</th></tr></thead><tbody>${frows.map(o => `<tr><td>${esc(o.art)}</td><td>${esc(o.title)}</td><td>${o.q}</td></tr>`).join('')}</tbody></table>` : ''}
-      </div>${viewBox(shotOf(b), m => m.n ?? '')}</div>
-      ${foot(n)}
-    </section>`);
+    const furnTbl = frows.length ? `<h3>Спецификация фурнитуры и комплектующих</h3>
+        <table class="sct pt"><thead><tr><th>Артикул</th><th>Название</th><th>Кол.</th></tr></thead><tbody>${frows.map(o => `<tr><td>${esc(o.art)}</td><td>${esc(o.title)}</td><td>${o.q}</td></tr>`).join('')}</tbody></table>` : '';
+    const label = labelB(b), sub = `Название: ${esc(label)} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`;
+    const qr = meta.build ? meta.build(b) : '', view = viewBox(shotOf(b), m => m.n ?? '');
+    const lines = rows.length + (frows.length ? frows.length + 3 : 0) + 2;   // сколько строк займут таблицы
+    if (lines <= 30) {
+      n++;
+      sheets.push(nn => `<section class="sheet sc-sheet">
+        ${head(nn, `Блок ${bi + 1}: ${label}`, sub, qr, '3D-сборка блока')}
+        <div class="sc-body"><div class="sc-tabs"><h3>Спецификация деталей</h3>
+          <table class="sct pt">${PART_HEAD}<tbody>${rows.join('')}</tbody></table>${furnTbl}</div>${view}</div>
+        ${foot(nn)}</section>`);
+    } else {
+      n += 2;
+      sheets.push(nn => `<section class="sheet sc-sheet">
+        ${head(nn, `Блок ${bi + 1}: ${label} — общий вид`, sub, qr, '3D-сборка блока')}
+        <div class="sc-body solo">${view}</div>
+        ${foot(nn)}</section>`);
+      // спецификация: левая колонка — до ~40 строк деталей, остальное и фурнитура — справа
+      const L = rows.length + (frows.length ? frows.length + 3 : 0), cut = L > 38 ? Math.min(rows.length, Math.ceil(L / 2)) : rows.length;
+      const left = rows.slice(0, Math.min(cut, rows.length)), right = rows.slice(left.length);
+      sheets.push(nn => `<section class="sheet sc-sheet">
+        ${head(nn, `Блок ${bi + 1}: ${label} — спецификация`, sub, qr, '3D-сборка блока')}
+        <div class="sc-body cols2"><div class="sc-tabs"><h3>Спецификация деталей</h3>
+          <table class="sct pt">${PART_HEAD}<tbody>${left.join('')}</tbody></table></div>
+          <div class="sc-tabs">${right.length ? `<h3>Спецификация деталей (продолжение)</h3><table class="sct pt">${PART_HEAD}<tbody>${right.join('')}</tbody></table>` : ''}${furnTbl}</div></div>
+        ${foot(nn)}</section>`);
+    }
   });
+  total = n;
+  out.push(cover());
+  sheets.forEach((f, i) => out.push(f(i + coverN + 1)));
 
   out.push('</div>');
   root.innerHTML = out.join('');

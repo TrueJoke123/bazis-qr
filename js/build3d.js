@@ -10,7 +10,7 @@ const KIND = {
   shelf: 'Полка', rail: 'Планка', plinth: 'Цоколь', drawer: 'Ящик', door: 'Дверь', furn: 'Фурнитура',
 };
 const ORDER = ['bottom', 'side', 'top', 'part', 'back', 'shelf', 'rail', 'plinth', 'drawer', 'door', 'furn'];
-const isRoom = it => it.cat === 'room' || /^\s*(стена|помещ|потолок)/i.test(it.part.mat || '') || /помещ|комнат/i.test((it.part.name || '') + ' ' + (it.part.path || ''));
+const isRoom = it => it.cat === 'room';     // как в 3D: первый сегмент пути («Гардероб.Комната №-4») не считается
 
 // Этапы сборки для блоков (block = '' — вся модель по блокам).
 export function buildSteps(v, model, block) {
