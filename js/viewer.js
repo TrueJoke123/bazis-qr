@@ -473,6 +473,62 @@ export class Viewer {
       this.movers.push({ type: 'drawer', items: list.concat(extra), dir, dist: Math.min(Math.max((d1 - d0) * 0.7, 150), 600), k: 0 });
     }
 
+    // Модели из PRO100: ни петель-отверстий, ни «ящик» в названиях фасадов. Выдвижное (ящики, бутылочница,
+    // карго) узнаём по тому, что стоит ЗА фасадом: покупные боковины/корзина/направляющие и детали «…ящика»
+    // в пределах фасада уходят вглубь шкафа на 250+ мм. Лишь петли у края — это дверь (ниже).
+    // Фасад без всего позади и шире своей высоты в 1,5 раза — тоже ящик (в стопке ящиков).
+    if (this.model.source === 'pro100') {
+      for (const f of items) {
+        const nm = f.part.name || '';
+        if (used.has(f) || f.part.buy || !/фасад/i.test(nm) || /фальш/i.test(nm)) continue;
+        const fb = f.box, s = fb.getSize(new THREE.Vector3());
+        const ax = s.x < s.z ? 'x' : 'z', pl = ax === 'x' ? 'z' : 'x';
+        if (s[ax] > 40 || s.y < 60 || fb.max.y < 170) continue;          // цоколь — не ящик
+        const mem = [];
+        for (const o of items) {
+          if (o === f || used.has(o)) continue;
+          const b = o.box;
+          if (b.min.y < fb.min.y - 15 || b.max.y > fb.max.y + 15 || b.min[pl] < fb.min[pl] - 15 || b.max[pl] > fb.max[pl] + 15) continue;
+          if (!o.part.buy && !/ящик/i.test(o.part.name || '')) continue;
+          const front = b.min[ax] >= fb.max[ax] - 2, back = b.max[ax] <= fb.min[ax] + 2;
+          if (!front && !back) continue;
+          if ((front ? b.min[ax] - fb.max[ax] : fb.min[ax] - b.max[ax]) > 700) continue;
+          mem.push({ o, sg: front ? 1 : -1 });
+        }
+        // Выдвижное крепится к фасаду: от фасада по касающимся деталям (зазор ≤ 3 мм), и среди
+        // прикреплённых прямо к фасаду есть длинная вглубь (боковина ящика, рейка карго ≥ 200 мм).
+        // У двери к фасаду прикреплены только петли — короткие; посуда в шкафу фасада не касается.
+        const chain = sgn => {
+          const cand = mem.filter(x => x.sg === sgn).map(x => x.o);
+          const side = [], seen = new Set(), queue = [fb];
+          let longDirect = false;
+          while (queue.length) {
+            const src = queue.shift(), b0 = src.clone().expandByScalar(3);
+            for (const o of cand) if (!seen.has(o) && b0.intersectsBox(o.box)) {
+              seen.add(o); side.push(o); queue.push(o.box);
+              if (src === fb && o.box.max[ax] - o.box.min[ax] >= 200) longDirect = true;
+            }
+          }
+          const body = new THREE.Box3(); side.forEach(o => body.union(o.box));
+          const depth = side.length ? body.max[ax] - body.min[ax] : 0;
+          const faceArea = s[pl] * s.y;
+          const big = side.some(o => { const z = o.box.getSize(new THREE.Vector3()); return o.part.buy && z[pl] * z.y > faceArea * 0.7; });   // встроенная техника
+          return { side, depth, ok: longDirect && depth >= 250 && side.length >= 3 && !big, any: cand.length };
+        };
+        const cp = chain(1), cn = chain(-1);
+        const best = cp.ok && (!cn.ok || cp.depth >= cn.depth) ? cp : cn.ok ? cn : null;
+        const pullOut = !!best, side = best ? best.side : [], depth = best ? best.depth : 0;
+        const plainDrawer = !pullOut && !cp.any && !cn.any && s[pl] >= s.y * 1.5;
+        if (!pullOut && !plainDrawer) continue;
+        const out = new THREE.Vector3(); out[ax] = 1;
+        if (pullOut) out[ax] = best === cp ? -1 : 1;                     // наружу — от содержимого
+        else facadeOutward(f, out);
+        const dir = out;
+        [f, ...side].forEach(o => used.add(o));
+        this.movers.push({ type: 'drawer', items: [f, ...side], dir, dist: pullOut ? Math.min(Math.max(depth * 0.75, 150), 500) : 300, k: 0 });
+      }
+    }
+
     // Двери
     // Дверь — только панель с петлями: чашка петли (отверстие ≥30 мм), крепёж «петля» на панели
     // или покупная петля вплотную. Нет петель — не дверь, не открываем (даже если называется «фасад»).
