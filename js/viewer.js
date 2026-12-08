@@ -376,7 +376,7 @@ export class Viewer {
     // Сторона «наружу» у фасада: корпус (боковины/дно/полки/щиты) лежит с ВНУТРЕННЕЙ стороны.
     // В выгрузке блоки часто сгруппированы по типу (все «Фасад» в одном блоке), поэтому центр
     // блока как ориентир не годится — определяем сторону по реальной геометрии корпуса рядом.
-    const structRe = /бок|дно|полк|щит|крыш|топ|стен|хдф|задн|короб/i;   // корпусные детали
+    const structRe = /бок|дно|полк|щит|крыш|топ|стен|хдф|задн|короб|стойк|планк|панел|перегор|закладн|цокол/i;   // корпусные детали
     const doorSet = new Set();                                    // кандидаты в двери (заполняется ниже)
     const facadeOutward = (it, n) => {
       const ax = Math.abs(n.x) >= Math.abs(n.z) ? 'x' : 'z';     // ось нормали (двери горизонтальные)
@@ -449,7 +449,8 @@ export class Viewer {
     // по ней боковина не должна становиться дверью.
     const cups = (this.model.holes || []).filter(h => h.dia >= 30 || (h.dia >= 20 && h.f >= 0 && fsx[h.f] && /петл/i.test(fsx[h.f].name || '')))
       .map(h => new THREE.Vector3(...h.p));
-    const hingeBoxes = items.filter(o => o.part.buy && /петл/i.test(o.part.name || '')).map(o => o.box);
+    // Сама петля, а не монтажная планка/профиль «под петли» (они на стойке, по ним стойка не дверь).
+    const hingeBoxes = items.filter(o => o.part.buy && /петл/i.test(o.part.name || '') && !/под\s*петл|профил|планк|ответн/i.test(o.part.name || '')).map(o => o.box);
     const doorCand = [];
     for (const it of items) {
       if (used.has(it) || it.part.buy) continue;
