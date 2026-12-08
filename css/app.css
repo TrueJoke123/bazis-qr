@@ -886,3 +886,10 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 
 .admnew { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0 0; color: #16a34a; font-size: 13px; }
 .admnew[hidden] { display: none; }
+/* импорт PRO100 */
+.p100 ol { padding-left: 20px; margin: 8px 0 14px; }
+.p100 ol li { margin: 4px 0; }
+.p100f { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 13px; }
+.p100f input { font-size: 13px; }
+.p100bar { height: 6px; border-radius: 3px; background: rgba(127,127,127,.2); overflow: hidden; }
+.p100bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6d8bff, #b06dff); transition: width .2s; }

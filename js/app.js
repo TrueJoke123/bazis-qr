@@ -477,12 +477,51 @@ async function myWorks() {
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
   const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».';
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
-      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${tabs}
     ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
   if (list.length) { draw(''); $('#mGrid').onclick = e => modelCardAction(e, myWorks); }
   if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
   document.querySelectorAll('.wtabs button').forEach(b => { b.onclick = () => { worksTab = b.dataset.w; myWorks(); }; });
+  $('#p100Btn').onclick = pro100Dialog;
+}
+
+// Импорт из PRO100: пользователь выгружает проект в OBJ (с .mtl и папкой текстур),
+// сайт переводит его в свой формат (js/pro100.js) и сохраняет как обычную модель.
+function pro100Dialog() {
+  dialog(`<div class="help p100">
+    <h2>Загрузить из PRO100</h2>
+    <ol>
+      <li>В PRO100: <b>Файл → Экспорт → OBJ…</b></li>
+      <li>Кодировка <b>UTF8</b>, галочку <b>«только выбранное»</b> снимите, <b>«копировать текстуры»</b> оставьте.</li>
+      <li>Ниже выберите файлы <b>.obj</b> и <b>.mtl</b>, затем папку текстур (<i>имя_textures</i>) — по желанию, без неё будут просто цвета.</li>
+    </ol>
+    <label class="p100f"><span>Файлы .obj и .mtl</span><input type="file" id="p100Files" multiple accept=".obj,.mtl"></label>
+    <label class="p100f"><span>Папка текстур (необязательно)</span><input type="file" id="p100Tex" webkitdirectory multiple></label>
+    <p class="muted" id="p100Msg">Шкафы собираются автоматически по касанию деталей; покупное (ручки, опоры, мойка, техника) — отдельно.</p>
+    <div class="p100bar" hidden><i></i></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="p100Go" disabled>${ICON.down}<span>Загрузить</span></button></div>
+  </div>`, box => {
+    const files = box.querySelector('#p100Files'), tex = box.querySelector('#p100Tex'), go = box.querySelector('#p100Go');
+    const msg = box.querySelector('#p100Msg'), bar = box.querySelector('.p100bar');
+    files.onchange = () => { go.disabled = ![...files.files].some(f => /\.obj$/i.test(f.name)); };
+    go.onclick = async () => {
+      go.disabled = true; bar.hidden = false;
+      const prog = (t, k) => { msg.textContent = t; bar.firstChild.style.width = Math.round(k * 100) + '%'; };
+      try {
+        const { importPro100 } = await import('./pro100.js');
+        const all = [...files.files, ...[...tex.files].filter(f => /\.(jpe?g|png|bmp|gif|webp)$/i.test(f.name))];
+        const r = await importPro100(all, prog);
+        prog('Сохраняю на сайт…', 1);
+        let h = 0; for (const ch of r.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+        const row = await api.saveModel({ slug: 'pro100-' + h.toString(36), name: r.name, parts: r.count, data: r.data });
+        closeDialog();
+        location.href = './?id=' + row.id;
+      } catch (e) {
+        msg.textContent = 'Ошибка: ' + (e && e.message || e); go.disabled = false;
+      }
+    };
+  });
 }
 
 async function home() {
