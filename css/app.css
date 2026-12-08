@@ -829,7 +829,7 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sc-head { display: flex; align-items: flex-start; gap: 14px; border-bottom: 1.4px solid #222; padding-bottom: 4px; }
 .sc-head h1 { flex: 1; margin: 0; font-size: 22px; font-weight: 700; line-height: 1.15; }
 .sc-meta { text-align: right; font-size: 12px; color: #555; line-height: 1.35; }
-.sc-qr { width: 21mm; text-align: center; margin-top: -2mm; }
+.sc-qr { width: 20mm; text-align: center; flex: none; }
 .sc-qr svg { width: 21mm; height: 21mm; display: block; }
 .sc-qr small { display: block; font-size: 8px; color: #555; line-height: 1.1; }
 .sc-sub { text-align: center; font-size: 13px; margin: 4px 0 6px; }
@@ -853,7 +853,9 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sc-foot { font-size: 11px; color: #777; margin-top: 4px; }
 @media print {
   .sc { gap: 0; display: block; }
-  .sc-sheet { box-shadow: none; width: auto; min-height: 190mm; padding: 0; margin: 0; }
+  /* лист = ровно одна страница A4 (210 − поля 2×7 мм): ничего не заезжает на соседнюю страницу */
+  .sc-sheet { box-shadow: none; width: auto; height: 195mm; min-height: 0; padding: .5mm 0 0; margin: 0; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
+  .sc-qr svg { width: 19mm; height: 19mm; }
 }
 .sct td:nth-last-child(2), .sct th:nth-last-child(2) { white-space: nowrap; }
 .sc-body.solo { grid-template-columns: 1fr; justify-items: center; }
@@ -864,3 +866,6 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sct.pt tr:not(.grp):not(.enote) td:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 0; width: 46%; }
 .sct { font-size: 10px; } .sct td { padding: 1px 4px; } .sc-tabs h3 { margin: 5px 0 2px; }
 .sc-body.solo .sc-view { height: 146mm; }
+/* Листы сборочного печатаются альбомным A4 всегда (и по Ctrl+P) — именованная страница, другие вкладки не трогает */
+@page asm { size: A4 landscape; margin: 7mm; }
+@media print { .sc-sheet { page: asm; } }
