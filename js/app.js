@@ -1293,7 +1293,12 @@ async function openModel(id, opts = {}) {
   setMode(savedMode === 'xray' || savedMode === 'mats' ? 'xray' : 'color');
   $('#bShadow').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setShadows(e.currentTarget.classList.contains('on')); };
   $('#bGrid').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setGrid(e.currentTarget.classList.contains('on')); };
-  { const bp = $('#bPodium'); if (bp) bp.onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setPodium(e.currentTarget.classList.contains('on')); }; }
+  // Подиум по умолчанию выключен; выбор пользователя запоминаем на этом устройстве.
+  { const bp = $('#bPodium'); if (bp) {
+    const on = LS.get('bqr-podium') === '1';
+    bp.classList.toggle('on', on); viewer.setPodium(on);
+    bp.onclick = e => { const v = e.currentTarget.classList.toggle('on'); LS.set('bqr-podium', v ? '1' : '0'); viewer.setPodium(v); };
+  } }
   $('#bLed').onclick = e => {
     const on = !e.currentTarget.classList.contains('on');
     e.currentTarget.classList.toggle('on', on);

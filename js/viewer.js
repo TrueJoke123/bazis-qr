@@ -37,7 +37,7 @@ export class Viewer {
     this.el = el; this.model = model; this.onPick = onPick;
     this.scene = new THREE.Scene();
     this.bgColor = new THREE.Color(); this.scene.background = this.bgColor;
-    this.podiumOn = true; this.podium = null;
+    this.podiumOn = false; this.podium = null;   // подиум по умолчанию выключен — включают кнопкой «Подиум»
     this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false; this.dims = false; this.dimGroup = null;
     this.hideFacades = false; this.innerGroup = null; this._facades = null;
     this.fit2 = false; this.fitGroup = null;
