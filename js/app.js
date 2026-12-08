@@ -428,9 +428,17 @@ const mcard = (w, m, i) => `<a class="mcard" style="animation-delay:${Math.min(i
   <span class="mi">${ICON.cab}</span><b>${esc(m.name)}</b><span class="mo">${esc(m.order || '')}</span>
   <small>${m.parts} дет. · ${new Date(m.date).toLocaleDateString('ru-RU')}</small></a>`;
 // Карточка модели из Supabase (ссылка ?id=<uuid>).
+// Откуда модель (видят только админы): из PRO100 — импорт сайта (slug «pro100-…»), остальное — скрипт Базиса.
+const isP100 = m => /^pro100-/.test(m.slug || '');
+const srcTag = m => me && me.role === 'admin' ? (isP100(m) ? '<span class="srctag p100" title="Загружено из PRO100">PRO100</span>' : '<span class="srctag bz" title="Загружено скриптом из Базиса">Базис</span>') : '';
+const srcSum = list => {
+  if (!me || me.role !== 'admin' || !list.length) return '';
+  const p = list.filter(isP100).length, b = list.length - p;
+  return (b ? `<span class="srctag bz" title="Моделей из Базиса">Базис ${b}</span>` : '') + (p ? `<span class="srctag p100" title="Моделей из PRO100">PRO100 ${p}</span>` : '');
+};
 const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" data-id="${esc(m.id)}" data-code="${esc(m.share_code || '')}" data-name="${esc(m.name)}" data-ord="${esc(m.ord || '')}">
   <a class="mcard-link" href="?id=${encodeURIComponent(m.id)}">
-    <span class="mi">${ICON.cab}</span><b>${esc(m.name)}</b><span class="mo">${esc(m.ord || '')}</span>
+    <span class="mi">${ICON.cab}</span><b>${esc(m.name)}${srcTag(m)}</b><span class="mo">${esc(m.ord || '')}</span>
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
@@ -1471,7 +1479,7 @@ async function adminPage() {
     const self = u.id === me.id, on = online.has(u.id);
     return `<section class="folder ucard${isOpen(u.id) ? '' : ' shut'}${newU.has(u.id) ? ' isnew' : ''}" data-uid="${u.id}">
       <h2 class="uhead" data-toggle="${u.id}" title="Показать или скрыть модели"><span class="chev">▾</span><i class="odot${on ? ' on' : ''}" title="${on ? 'В сети' : 'Не в сети'}"></i><b>${esc(u.login)}</b> ${badge(u)}${on ? '<span class="badge onl">в сети</span>' : ''}
-        ${newU.has(u.id) ? '<em class="plusn">новый</em>' : ''}${mine.some(m => newM.has(m.id)) ? `<em class="plusn">+${mine.filter(m => newM.has(m.id)).length} мод.</em>` : ''}<small>${mine.length} мод.${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
+        ${newU.has(u.id) ? '<em class="plusn">новый</em>' : ''}${mine.some(m => newM.has(m.id)) ? `<em class="plusn">+${mine.filter(m => newM.has(m.id)).length} мод.</em>` : ''}${srcSum(mine)}<small>${mine.length} мод.${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
       <div class="uacts">${self ? '<span class="muted">это вы</span>' : `
         <button class="btn sm" data-act="block" data-id="${u.id}" data-v="${u.blocked ? 0 : 1}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>
         <button class="btn sm" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>`}</div>
@@ -1486,6 +1494,7 @@ async function adminPage() {
       <div class="stat"><b>${todayRow ? num(todayRow.total) : 0}</b><span>сегодня</span></div>
       <div class="stat"><b>${users.length}${plus(newU.size, 'u')}</b><span>пользователей</span></div>
       <div class="stat"><b>${models.length}${plus(newM.size, 'm')}</b><span>моделей</span></div>
+      <div class="stat"><b>${models.length - models.filter(isP100).length} / ${models.filter(isP100).length}</b><span>Базис / PRO100</span></div>
     </div>
     <p class="admnew"${newU.size + newM.size ? '' : ' hidden'}><span>Новое с прошлого захода подсвечено зелёным — исчезает, когда откроете.</span> <button class="btn sm" id="admSeenAll" type="button">Всё просмотрено</button></p>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}

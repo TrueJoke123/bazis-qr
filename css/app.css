@@ -902,3 +902,7 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .nfform textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; }
 .nfform .nfbtns { display: flex; gap: 6px; justify-content: flex-end; }
 .nfform .err { color: #e5484d; font-size: 12px; }
+/* откуда модель — Базис или PRO100 (только для админов) */
+.srctag { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 600; letter-spacing: .02em; line-height: 16px; white-space: nowrap; }
+.srctag.bz { background: rgba(109,139,255,.14); color: #4d6bff; }
+.srctag.p100 { background: rgba(255,149,0,.16); color: #c76a00; }
