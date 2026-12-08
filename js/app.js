@@ -486,6 +486,57 @@ async function myWorks() {
   $('#p100Btn').onclick = pro100Dialog;
 }
 
+// Перевести экспорт PRO100 в модель сайта, сохранить в «Мои работы» и открыть.
+async function savePro100(files, prog) {
+  const { importPro100 } = await import('./pro100.js');
+  const r = await importPro100(files, prog);
+  prog('Сохраняю на сайт…', 1);
+  let h = 0; for (const ch of r.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const row = await api.saveModel({ slug: 'pro100-' + h.toString(36), name: r.name, parts: r.count, data: r.data });
+  closeDialog();
+  location.href = './?id=' + row.id;
+}
+
+// Программа-помощник «PROFI3D для PRO100» (script/PROFI3D_PRO100.cmd) находит свежий экспорт OBJ,
+// раздаёт его только этой странице на http://localhost:<порт>/<ключ>/ и открывает ./?p100=<порт>&k=<ключ>.
+// Сайт сам забирает файлы, переводит и сохраняет модель — как скрипт в Базисе, одним нажатием.
+async function pro100Bridge(port, key) {
+  history.replaceState(null, '', './');
+  if (!/^\d{4,5}$/.test(port) || !/^[a-z0-9]{8,40}$/i.test(key)) return home();
+  const base = `http://localhost:${port}/${key}/`;
+  if (!me) {
+    $('#home').hidden = false; await home();
+    dialog(`<h2>Загрузка из PRO100</h2><p class="muted">Войдите в аккаунт — модель сохранится в «Мои работы».</p>${authForm()}`,
+      box => bindAuth(box, () => { closeDialog(); pro100Bridge(port, key); }));
+    return;
+  }
+  $('#home').hidden = false; await home();
+  dialog(`<div class="help p100"><h2>Загрузка из PRO100</h2>
+    <p class="muted" id="p100Msg">Связываюсь с программой-помощником…</p>
+    <div class="p100bar"><i></i></div>
+    <p class="muted" id="p100Hint" hidden>Если браузер спросит разрешение на доступ к приложениям на этом компьютере — нажмите «Разрешить».</p></div>`, async box => {
+    const msg = box.querySelector('#p100Msg'), bar = box.querySelector('.p100bar i');
+    const prog = (t, k) => { msg.textContent = t; bar.style.width = Math.round(k * 100) + '%'; };
+    const hint = setTimeout(() => { const h = box.querySelector('#p100Hint'); if (h) h.hidden = false; }, 2500);
+    try {
+      const list = await (await fetch(base + 'list')).json();
+      clearTimeout(hint);
+      const files = [];
+      for (let i = 0; i < list.length; i++) {
+        prog(`Получаю файлы: ${list[i].name}`, 0.02 + 0.1 * i / list.length);
+        const b = await (await fetch(base + 'f/' + i)).blob();
+        files.push(new File([b], list[i].name));
+      }
+      fetch(base + 'done').catch(() => {});
+      await savePro100(files, prog);
+    } catch (e) {
+      clearTimeout(hint);
+      msg.innerHTML = 'Не удалось получить файлы от помощника: ' + esc(e && e.message || String(e)) +
+        '.<br>Можно загрузить вручную: «Мои работы» → «Из PRO100» и перетащить папку экспорта (помощник открыл её в Проводнике).';
+    }
+  });
+}
+
 // Импорт из PRO100: пользователь выгружает проект в OBJ (с .mtl и папкой текстур),
 // сайт переводит его в свой формат (js/pro100.js) и сохраняет как обычную модель.
 function pro100Dialog() {
@@ -496,6 +547,7 @@ function pro100Dialog() {
       <li>Кодировка <b>UTF8</b>, галочку <b>«только выбранное»</b> снимите, <b>«копировать текстуры»</b> оставьте.</li>
       <li>Ниже выберите файлы <b>.obj</b> и <b>.mtl</b>, затем папку текстур (<i>имя_textures</i>) — по желанию, без неё будут просто цвета.</li>
     </ol>
+    <p><a href="script/PROFI3D_PRO100.cmd" download="PROFI3D_PRO100.cmd">${ICON.down} Скачать помощник «PROFI3D_PRO100»</a> — после экспорта в PRO100 запустите его, и модель загрузится сама.</p>
     <div class="p100drop" id="p100Drop">Перетащите сюда папку экспорта PRO100 (или .obj, .mtl и текстуры) — всё подберётся само</div>
     <label class="p100f"><span>…или выберите файлы .obj и .mtl</span><input type="file" id="p100Files" multiple accept=".obj,.mtl"></label>
     <label class="p100f"><span>Папка текстур (необязательно)</span><input type="file" id="p100Tex" webkitdirectory multiple></label>
@@ -533,14 +585,7 @@ function pro100Dialog() {
       go.disabled = true; bar.hidden = false;
       const prog = (t, k) => { msg.textContent = t; bar.firstChild.style.width = Math.round(k * 100) + '%'; };
       try {
-        const { importPro100 } = await import('./pro100.js');
-        const all = [...files.files, ...dropped, ...[...tex.files].filter(f => /\.(jpe?g|png|bmp|gif|webp)$/i.test(f.name))];
-        const r = await importPro100(all, prog);
-        prog('Сохраняю на сайт…', 1);
-        let h = 0; for (const ch of r.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-        const row = await api.saveModel({ slug: 'pro100-' + h.toString(36), name: r.name, parts: r.count, data: r.data });
-        closeDialog();
-        location.href = './?id=' + row.id;
+        await savePro100([...files.files, ...dropped, ...[...tex.files].filter(f => /\.(jpe?g|png|bmp|gif|webp)$/i.test(f.name))], prog);
       } catch (e) {
         msg.textContent = 'Ошибка: ' + (e && e.message || e); go.disabled = false;
       }
@@ -1700,17 +1745,53 @@ function refreshBellCount() {
   const n = notifs.filter(x => !x.read).length, c = $('#bellCnt'); if (!c) return;
   c.hidden = !n; c.textContent = n > 9 ? '9+' : String(n);
 }
+// На какие уведомления можно ответить прямо из колокольчика.
+function canReply(x) {
+  if (x.kind === 'note') return !!x.model;
+  if (x.kind === 'support') return !!(me && me.role === 'admin' && x.ref);
+  return x.kind === 'reply';
+}
+async function sendReply(x, txt) {
+  const who = me ? (me.display_name || me.login) : '';
+  if (x.kind === 'note') return api.addNote({ model: x.model, name: who, body: txt });
+  if (x.kind === 'support') return api.answerSupport(+x.ref, txt);
+  return api.sendSupport({ name: who, contact: '', body: 'Ответ на сообщение поддержки «' + String(x.body || '').slice(0, 120) + '»: ' + txt, page: location.href });
+}
 function bellDialog() {
   const icon = k => k === 'note' ? '💬' : k === 'support' ? '🛟' : '✉️';
   const adm = me && me.role === 'admin';
   const del = x => adm ? `<button type="button" class="nfdel" data-del="${x.id}" title="${x.kind === 'note' && x.ref ? 'Удалить комментарий (и из модели)' : 'Удалить уведомление'}">🗑</button>` : '';
   const list = () => notifs.length ? `<div class="notifs">${notifs.map(x => `<div role="button" tabindex="0" class="nf${x.read ? '' : ' new'}" data-id="${x.id}">
-      <span class="ni">${icon(x.kind)}</span><span class="nt"><b>${esc(x.title)}</b>${x.body ? `<small>${esc(x.body)}</small>` : ''}<i>${fmtWhen(x.created_at)}</i></span>${del(x)}</div>`).join('')}</div>
+      <span class="ni">${icon(x.kind)}</span><span class="nt"><b>${esc(x.title)}</b>${x.body ? `<small>${esc(x.body)}</small>` : ''}<i>${fmtWhen(x.created_at)}</i>${canReply(x) ? `<button type="button" class="nfre" data-re="${x.id}">↩ Ответить</button>` : ''}</span>${del(x)}</div>`).join('')}</div>
       ${adm && notifs.length > 1 ? '<p style="text-align:right;margin:8px 0 0"><button type="button" class="btn ghost" id="nfClear">Удалить все уведомления</button></p>' : ''}`
     : '<p class="muted">Пока ничего нет. Здесь появятся заметки к вашим моделям и ответы поддержки.</p>';
   dialog(`<h2>Уведомления</h2><div id="nfList">${list()}</div>`, box => {
     const redraw = () => { box.querySelector('#nfList').innerHTML = list(); refreshBellCount(); };
     box.onclick = async e => {
+      // Ответ прямо из уведомления: на заметку — заметкой в той же модели (её видят и по ссылке клиента),
+      // на обращение в поддержку (админ) — ответом поддержки, на ответ поддержки — новым сообщением.
+      const re = e.target.closest('[data-re]');
+      if (re) {
+        e.stopPropagation();
+        const card = re.closest('.nf');
+        if (card.nextElementSibling && card.nextElementSibling.classList.contains('nfform')) { card.nextElementSibling.querySelector('textarea').focus(); return; }
+        const fm = document.createElement('form'); fm.className = 'nfform';
+        fm.innerHTML = '<textarea rows="3" maxlength="2000" placeholder="Ваш ответ…"></textarea><div class="err"></div><div class="nfbtns"><button type="button" class="btn ghost sm" data-cancel>Отмена</button><button class="btn sm" type="submit">Отправить</button></div>';
+        card.after(fm); fm.querySelector('textarea').focus();
+        fm.querySelector('[data-cancel]').onclick = ev => { ev.stopPropagation(); fm.remove(); };
+        fm.onclick = ev => ev.stopPropagation();
+        fm.onsubmit = async ev => {
+          ev.preventDefault();
+          const x = notifs.find(n => String(n.id) === re.dataset.re), txt = fm.querySelector('textarea').value.trim();
+          if (!x || !txt) return;
+          const btn = fm.querySelector('[type=submit]'); btn.disabled = true;
+          try {
+            await sendReply(x, txt);
+            fm.innerHTML = '<p class="muted">✓ Ответ отправлен</p>'; setTimeout(() => fm.remove(), 1800);
+          } catch (err) { fm.querySelector('.err').textContent = err.message || String(err); btn.disabled = false; }
+        };
+        return;
+      }
       const d = e.target.closest('[data-del]');
       if (d) {
         e.stopPropagation();
@@ -1965,6 +2046,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (params.get('s')) return openShared(params.get('s'), params.get('f') === '1');
   if (params.get('admin') === '1') return adminPage();
   if (params.get('all')) return allFolders(params.get('all'));
+  if (params.get('p100')) return pro100Bridge(params.get('p100'), params.get('k') || '');
   if (params.get('id')) return openSupaModel(params.get('id'));
   if (mid) return openModel(mid);
   return home();

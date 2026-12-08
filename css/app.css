@@ -895,3 +895,10 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .p100bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6d8bff, #b06dff); transition: width .2s; }
 .p100drop { border: 2px dashed rgba(127,127,127,.45); border-radius: 12px; padding: 18px; text-align: center; font-size: 13px; margin: 8px 0; }
 .p100drop.on { border-color: #6d8bff; background: rgba(109,139,255,.08); }
+/* ответ из уведомлений */
+.nf .nfre { display: inline-block; margin-top: 4px; border: 0; background: none; color: #6d8bff; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+.nf .nfre:hover { text-decoration: underline; }
+.nfform { display: flex; flex-direction: column; gap: 6px; margin: -2px 0 10px 34px; }
+.nfform textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; }
+.nfform .nfbtns { display: flex; gap: 6px; justify-content: flex-end; }
+.nfform .err { color: #e5484d; font-size: 12px; }
