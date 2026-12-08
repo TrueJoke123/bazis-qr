@@ -454,19 +454,30 @@ export class Viewer {
     const doorCand = [];
     // Рамочная дверь из покупных деталей (алюминиевый профиль MF и т.п. + стекло): петли — в профиле «под петли».
     const frameRe = /профил|стекл|уголок для сборки|фрезеровк/i;
-    const millBoxes = items.filter(o => o.part.buy && /фрезеровк/i.test(o.part.name || '')).map(o => o.box);
-    for (const it of items) {
-      if (used.has(it)) continue;
-      const nm = it.part.name || '';
-      if (it.part.buy) {
-        if (!/под\s*петл/i.test(nm) || it.box.max.y - it.box.min.y < 300) continue;
-        const g = it.box.clone().expandByScalar(3);
-        const inBox = cups.filter(c => g.containsPoint(c));
-        for (const mb of millBoxes) if (g.intersectsBox(mb)) inBox.push(mb.getCenter(new THREE.Vector3()));
-        if (!inBox.length) inBox.push(it.box.getCenter(new THREE.Vector3()));
-        doorCand.push({ it, cups: inBox, frame: true });
-        continue;
+    const boxDist = (a, b) => Math.hypot(Math.max(0, a.min.x - b.max.x, b.min.x - a.max.x), Math.max(0, a.min.y - b.max.y, b.min.y - a.max.y), Math.max(0, a.min.z - b.max.z, b.min.z - a.max.z));
+    {
+      // Одна рамочная дверь = одно стекло; каждый профиль/уголок/фрезеровка — к ближайшему стеклу (соседние рамки не склеиваются).
+      const glass = items.filter(o => o.part.buy && !used.has(o) && /стекл/i.test(o.part.name || '') && o.box.max.y - o.box.min.y > 300);
+      const mem = glass.map(() => []);
+      for (const o of items) {
+        if (!o.part.buy || used.has(o) || /стекл/i.test(o.part.name || '') || !frameRe.test(o.part.name || '')) continue;
+        let bi = -1, bd = 60;
+        glass.forEach((g, i) => { const d = boxDist(o.box, g.box); if (d < bd) { bd = d; bi = i; } });
+        if (bi >= 0) mem[bi].push(o);
       }
+      glass.forEach((g, i) => {
+        const hinge = mem[i].filter(o => /под\s*петл/i.test(o.part.name || ''));
+        if (!hinge.length) return;                                     // стекло без профиля под петли — не дверь
+        const box = g.box.clone(); mem[i].forEach(o => box.union(o.box));
+        const inBox = cups.filter(c => box.distanceToPoint(c) < 3);
+        mem[i].filter(o => /фрезеровк/i.test(o.part.name || '')).forEach(o => inBox.push(o.box.getCenter(new THREE.Vector3())));
+        if (!inBox.length) { const lng = hinge.reduce((a, b) => (b.box.max.y - b.box.min.y > a.box.max.y - a.box.min.y ? b : a)); inBox.push(lng.box.getCenter(new THREE.Vector3())); }
+        doorCand.push({ it: g, cups: inBox, frame: mem[i] });
+      });
+    }
+    for (const it of items) {
+      if (used.has(it) || it.part.buy) continue;
+      const nm = it.part.name || '';
       const n = normalOf(it);
       if (Math.abs(n.y) > 0.7) continue;
       const inBox = cups.filter(c => it.box.containsPoint(c) || it.box.distanceToPoint(c) < 2);
@@ -489,18 +500,7 @@ export class Viewer {
       const frame = [it], dbox = it.box.clone();
       let n;
       if (dc.frame) {
-        // Покупная рамка: собираем касающиеся профили/стекло/уголки, плоскость двери — по самой тонкой оси.
-        let grew = true;
-        while (grew) {
-          grew = false;
-          const g = dbox.clone().expandByScalar(1.5);
-          for (const o of items) {
-            if (used.has(o) || !o.part.buy || doorSet.has(o) || !frameRe.test(o.part.name || '') || !g.intersectsBox(o.box)) continue;
-            const t = dbox.clone().union(o.box).getSize(new THREE.Vector3());
-            if (Math.min(t.x, t.z) > 70) continue;                 // не уходим в другую плоскость (соседняя дверь под углом)
-            used.add(o); frame.push(o); dbox.union(o.box); grew = true;
-          }
-        }
+        for (const o of dc.frame) if (!used.has(o)) { used.add(o); frame.push(o); dbox.union(o.box); }
         const s = dbox.getSize(new THREE.Vector3());
         n = s.x < s.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
         facadeOutward({ box: dbox, center: dbox.getCenter(new THREE.Vector3()), part: it.part }, n);
