@@ -377,20 +377,25 @@ export class Viewer {
     // В выгрузке блоки часто сгруппированы по типу (все «Фасад» в одном блоке), поэтому центр
     // блока как ориентир не годится — определяем сторону по реальной геометрии корпуса рядом.
     const structRe = /бок|дно|полк|щит|крыш|топ|стен|хдф|задн|короб/i;   // корпусные детали
+    const doorSet = new Set();                                    // кандидаты в двери (заполняется ниже)
     const facadeOutward = (it, n) => {
       const ax = Math.abs(n.x) >= Math.abs(n.z) ? 'x' : 'z';     // ось нормали (двери горизонтальные)
       const pl = ax === 'x' ? 'z' : 'x';                          // вторая ось плоскости фасада
       const nax = n[ax], fb = it.box, c = it.center;
       let signed = 0;
+      // Стены/пол помещения не считаем (стена напротив шкафа переворачивала дверь внутрь).
+      // Тонкие боковины/полки перекрывают проём лишь на толщину — порог min(30, размер детали).
       for (const o of items) {
-        if (o === it || o.part.buy || !structRe.test(o.part.name || '')) continue;  // только корпус, не планки/профили/цоколь
+        if (o === it || o.part.buy || o.cat === 'room' || doorSet.has(o)) continue;
+        if (/стена|помещ|потолок/i.test(o.part.mat || '') || /^\s*пол(\s|$)/i.test(o.part.mat || '')) continue;
         const b = o.box;
-        if (ov(fb.min.y, fb.max.y, b.min.y, b.max.y) < 30) continue;      // перекрытие проёма по высоте
-        const w = ov(fb.min[pl], fb.max[pl], b.min[pl], b.max[pl]);
-        if (w < 30) continue;                                             // и по второй оси
+        const oy = ov(fb.min.y, fb.max.y, b.min.y, b.max.y), sy = b.max.y - b.min.y;
+        if (oy < Math.min(30, sy * 0.9)) continue;                        // перекрытие проёма по высоте
+        const w = ov(fb.min[pl], fb.max[pl], b.min[pl], b.max[pl]), sp = b.max[pl] - b.min[pl];
+        if (w < Math.min(30, sp * 0.9)) continue;                         // и по второй оси
         const d = (b.min[ax] + b.max[ax]) / 2 - c[ax];
-        if (Math.abs(d) > 700) continue;                                  // только ближний корпус
-        signed += Math.sign(d * nax) * w;                                 // >0: корпус со стороны +n
+        if (Math.abs(d) < 5 || Math.abs(d) > 700) continue;               // только ближний корпус
+        signed += Math.sign(d * nax) * (structRe.test(o.part.name || '') ? 2 : 1);   // >0: корпус со стороны +n
       }
       if (signed > 0) n.negate();          // корпус с +n стороны → наружу это -n (нормаль смотрела внутрь)
       return n;
@@ -457,6 +462,7 @@ export class Viewer {
       }
       if (inBox.length) doorCand.push({ it, cups: inBox });
     }
+    doorCand.forEach(dc => doorSet.add(dc.it));
     doorCand.sort((a, b) => b.cups.length - a.cups.length);
     for (const dc of doorCand) {
       const it = dc.it; if (used.has(it)) continue;
