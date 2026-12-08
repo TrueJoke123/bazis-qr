@@ -110,6 +110,28 @@ function dirLocal(m, d) {
   return [d[0] * m[3] + d[1] * m[4] + d[2] * m[5], d[0] * m[6] + d[1] * m[7] + d[2] * m[8], d[0] * m[9] + d[1] * m[10] + d[2] * m[11]];
 }
 
+function fitSharedMesh(p) {
+  const v = p.mesh.v, m = p.m, o = m.slice(0, 3), g = p.gab;
+  const ax = [m.slice(3, 6), m.slice(6, 9), m.slice(9, 12)];
+  const map = [];
+  let changed = false;
+  for (let a = 0; a < 3; a++) {
+    const d = ax[a], w = d.map(Math.abs).indexOf(Math.max(...d.map(Math.abs)));
+    if (Math.abs(d[w]) < 0.99) { map.push(null); continue; }        // наклонная ось — габарит её не задаёт
+    // Нужный диапазон по оси ЛСК: проекция габарита (по мировой оси w) на эту ось.
+    const e0 = (g[w] - o[w]) * d[w], e1 = (g[w + 3] - o[w]) * d[w];
+    const lo = Math.min(e0, e1), hi = Math.max(e0, e1);
+    let m0 = Infinity, m1 = -Infinity;
+    for (let i = a; i < v.length; i += 3) { m0 = Math.min(m0, v[i]); m1 = Math.max(m1, v[i]); }
+    if (!(m1 > m0) || (Math.abs(m0 - lo) < 0.5 && Math.abs(m1 - hi) < 0.5)) { map.push(null); continue; }
+    map.push([m0, (hi - lo) / (m1 - m0), lo]); changed = true;
+  }
+  if (!changed) return;
+  const nv = new Array(v.length);
+  for (let i = 0; i < v.length; i++) { const t = map[i % 3]; nv[i] = t ? t[2] + (v[i] - t[0]) * t[1] : v[i]; }
+  p.mesh = { f: p.mesh.f, v: nv };      // своя копия формы (общая остаётся у тех, кому подходит)
+}
+
 // Насколько габарит детали при выдавливании [z0, z0+d] расходится с габаритом из Базиса.
 function gabErr(part, bb, z0, d) {
   const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
@@ -199,6 +221,10 @@ export function prepare(model) {
   model.parts = model.parts.filter(p => !/^~\$\$\$/.test(p.mat || '') && !/^Габаритная рамка$/i.test(p.name || ''));
   // Общие сетки (скрипт 4.1+): одинаковые покупные детали (ножки) ссылаются на одну форму — p.mi.
   if (Array.isArray(model.meshes)) for (const p of model.parts) if (p.mi != null && !p.mesh) p.mesh = model.meshes[p.mi] || null;
+  // Скрипт склеивает в одну форму и детали с разной длиной/местом (профили MF дверей разной высоты,
+  // верхний и нижний кусок «профиля под петли»): форма первой детали. Подгоняем форму под габарит
+  // этой детали из Базиса — по каждой оси ЛСК, которая совпадает с осью мира (габарит — AABB).
+  for (const p of model.parts) if (p.mi != null && p.mesh && p.mesh.v && p.gab) fitSharedMesh(p);
   for (const p of model.parts) {
     p.loops = buildLoops(p.c || []);
     const outer = p.loops.find(l => !l.circle) || p.loops[0];

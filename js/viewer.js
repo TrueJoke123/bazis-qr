@@ -189,7 +189,9 @@ export class Viewer {
       const info = mats[p.mat];
       const map = p.buy ? null : texOf(info);
       // Правило: есть текстура — берём текстуру, нет — цвет материала из Базиса (ЛДСП, МДФ, зеркало, стекло…).
-      const mirror = (info && info.mir > 0) || /зеркал/i.test(p.mat);
+      const trv0 = info && info.tr > 0 ? Math.min(1, info.tr > 1 ? info.tr / 100 : info.tr) : 0;
+      // Зеркало — по названию или сильному отражению; у стекла в Базисе бывает лёгкое отражение (0.04) — это не зеркало.
+      const mirror = /зеркал/i.test(p.mat) || (info && info.mir >= 0.3 && !(trv0 > 0) && !/стекл/i.test(p.mat));
       // Покупное (ножки, профили, ручки) — цвет материала из Базиса, если он есть, иначе «металл».
       const col = p.buy ? ((info && info.c) || '#a7adb5') : ((info && info.c) || p.col || matColor(p.mat));
       // Прозрачность — ровно как в Базисе: непрозрачность = 1 − прозрачность (TransparentValue
