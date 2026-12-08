@@ -247,13 +247,16 @@ export class Viewer {
         const mat = new THREE.MeshStandardMaterial({ color: 0xb4bac2, metalness: 0.65, roughness: 0.35 });
         const im = new THREE.InstancedMesh(geo, mat, list.length);
         const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+        this.fastBase = [];
         list.forEach((h, i) => {
           const d = new THREE.Vector3(...h.d).normalize(), len = Math.max(h.dep, 2) * 0.97, r = h.dia * 0.9;
           q.setFromUnitVectors(up, d);
           pos.set(...h.p).addScaledVector(d, len / 2 + 0.3);
           m4.compose(pos, q, sc.set(r, len, r));
           im.setMatrixAt(i, m4);
+          this.fastBase.push(m4.clone());
         });
+        this.fastHoles = list;
         im.instanceMatrix.needsUpdate = true;
         im.computeBoundingSphere();
         this.fastMesh = im; this.fastCount = list.length;
@@ -280,12 +283,37 @@ export class Viewer {
     this.center = this.bbox.getCenter(new THREE.Vector3());
     this.setupStage();
     try { this.findMovers(); } catch (e) { console.warn('movers', e); this.movers = []; }
+    try { this.bindFasteners(); } catch (e) { console.warn('fasteners', e); }
   }
 
   // ---------------------------------------------------------------- двери и ящики
   // Дверь — деталь с чашками петель (отверстия Ø30+), сторона петель — по этим отверстиям.
   // Без петель (Tip-On и т. п.) — по названию «Фасад/Ф …», сторона — «Л/П» в названии или край блока.
   // Ящик — детали с «ЯЩ-N» в названии (или в пути «Ящик…»): выдвигаются вместе вперёд.
+  // Крепёж ящиков и дверей едет вместе с ними: отверстие крепежа, начинающееся на детали
+  // ящика/двери (точка входа внутри её габарита), запоминаем за этим ящиком/дверью.
+  bindFasteners() {
+    if (!this.fastMesh || !this.fastHoles) return;
+    const pt = new THREE.Vector3();
+    for (const m of this.movers || []) {
+      const boxes = m.items.filter(it => it.box).map(it => it.box.clone().expandByScalar(0.6));
+      m.fast = [];
+      this.fastHoles.forEach((h, i) => { pt.set(...h.p); if (boxes.some(b => b.containsPoint(pt))) m.fast.push(i); });
+      if (!m.fast.length) delete m.fast;
+    }
+  }
+  placeFasteners(m) {
+    if (!m.fast || !this.fastMesh) return;
+    const T = new THREE.Matrix4(), M = new THREE.Matrix4();
+    if (m.k > 0 && m.type === 'door') {
+      const q = new THREE.Quaternion().setFromAxisAngle(m.axis, m.angle * m.k);
+      T.makeRotationFromQuaternion(q).setPosition(m.pivot.clone().sub(m.pivot.clone().applyQuaternion(q)));
+    } else if (m.k > 0) T.makeTranslation(m.dir.x * m.dist * m.k, m.dir.y * m.dist * m.k, m.dir.z * m.dist * m.k);
+    for (const i of m.fast) this.fastMesh.setMatrixAt(i, M.multiplyMatrices(T, this.fastBase[i]));
+    this.fastMesh.instanceMatrix.needsUpdate = true;
+    this.fastMesh.computeBoundingSphere();
+  }
+
   findMovers() {
     const items = this.items, Y = new THREE.Vector3(0, 1, 0);
     const own = it => !it.part.buy;
@@ -576,7 +604,7 @@ export class Viewer {
     const from = m.k;
     this.tweens = this.tweens.filter(t => t.mover !== m);
     this.tweens.push({ mover: m, t0: performance.now() + delay, dur: m.type === 'door' ? 900 : 700, ease: easeInOut,
-      step: e => { m.k = from + (to - from) * e; for (const it of m.items) this.placeItem(it); } });
+      step: e => { m.k = from + (to - from) * e; for (const it of m.items) this.placeItem(it); this.placeFasteners(m); } });
   }
 
   // Скрыть / показать детали.
