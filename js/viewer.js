@@ -440,7 +440,9 @@ export class Viewer {
     // Дверь — только панель с петлями: чашка петли (отверстие ≥30 мм), крепёж «петля» на панели
     // или покупная петля вплотную. Нет петель — не дверь, не открываем (даже если называется «фасад»).
     const fsx = this.model.fasteners || [];
-    const cups = (this.model.holes || []).filter(h => h.dia >= 30 || (h.f >= 0 && fsx[h.f] && /петл/i.test(fsx[h.f].name || '')))
+    // Только чашка петли (≥30 мм, или ≥20 мм у крепежа «петля»): ответная планка петли крепится шурупами к боковине —
+    // по ней боковина не должна становиться дверью.
+    const cups = (this.model.holes || []).filter(h => h.dia >= 30 || (h.dia >= 20 && h.f >= 0 && fsx[h.f] && /петл/i.test(fsx[h.f].name || '')))
       .map(h => new THREE.Vector3(...h.p));
     const hingeBoxes = items.filter(o => o.part.buy && /петл/i.test(o.part.name || '')).map(o => o.box);
     const doorCand = [];
@@ -449,7 +451,7 @@ export class Viewer {
       const n = normalOf(it);
       if (Math.abs(n.y) > 0.7) continue;
       const inBox = cups.filter(c => it.box.containsPoint(c) || it.box.distanceToPoint(c) < 2);
-      if (!inBox.length) {                       // петля фурнитурой без отверстий — её центр как чашка
+      if (!inBox.length && !structRe.test(it.part.name || '')) {   // петля фурнитурой без отверстий — её центр как чашка (не у корпуса)
         const g = it.box.clone().expandByScalar(3);
         for (const hb of hingeBoxes) if (g.intersectsBox(hb)) inBox.push(hb.getCenter(new THREE.Vector3()));
       }

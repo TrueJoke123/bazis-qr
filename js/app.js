@@ -1355,7 +1355,7 @@ async function adminPage() {
       <div class="stat"><b>${models.length}${plus(newM.size)}</b><span>моделей</span></div>
     </div>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size)}</button><button data-view="models">Все модели (${models.length})${plus(newM.size)}</button><button data-view="support">Поддержка</button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size)}</button><button data-view="models">Все модели (${models.length})${plus(newM.size)}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button></div>
     <div id="admUsers">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск по логину или почте">
@@ -1375,6 +1375,7 @@ async function adminPage() {
       <div class="mlist" id="allGrid"></div>
     </div>
     <div id="admSupport" hidden></div>
+    <div id="admBlack" hidden></div>
   </div>`;
 
   const loginOf = id => (users.find(u => u.id === id) || {}).login || '—';
@@ -1393,9 +1394,21 @@ async function adminPage() {
     $('#admUsers').hidden = b.dataset.view !== 'users';
     $('#admModels').hidden = b.dataset.view !== 'models';
     $('#admSupport').hidden = b.dataset.view !== 'support';
+    $('#admBlack').hidden = b.dataset.view !== 'black';
     if (b.dataset.view === 'support') supportAdminList($('#admSupport'));
+    if (b.dataset.view === 'black') drawBlack();
   });
   if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
+  // Чёрный список: кто заблокирован — логин, почта, когда зарегистрирован, сколько моделей; разблокировать одной кнопкой.
+  const drawBlack = () => {
+    const bl = users.filter(u => u.blocked).sort((a, b) => String(a.login).localeCompare(String(b.login), 'ru'));
+    $('#admBlack').innerHTML = bl.length ? `<table class="tbl blist"><thead><tr><th>Логин</th><th>Почта</th><th>Зарегистрирован</th><th>Моделей</th><th></th></tr></thead><tbody>
+      ${bl.map(u => `<tr><td><b>${esc(u.login)}</b></td><td>${esc(u.email || '—')}</td><td>${new Date(u.created_at).toLocaleDateString('ru-RU')}</td><td>${(byOwner[u.id] || []).length}</td>
+        <td><button class="btn sm" data-act="block" data-id="${u.id}" data-v="0">Разблокировать</button></td></tr>`).join('')}</tbody></table>`
+      : '<p class="muted" style="margin:18px 0">Никто не заблокирован.</p>';
+  };
+  $('#admBlack').onclick = e => list.onclick(e);
+  if (params.get('black')) document.querySelector('.admsw [data-view=black]').click();
   const list = $('#uList');
   const saveOpt = () => store.set('bqr-admusers', { collapsed: collapsedAll, sort: sortBy });
   const drawUsers = () => {

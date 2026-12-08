@@ -869,3 +869,4 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 /* Листы сборочного печатаются альбомным A4 всегда (и по Ctrl+P) — именованная страница, другие вкладки не трогает */
 @page asm { size: A4 landscape; margin: 7mm; }
 @media print { .sc-sheet { page: asm; } }
+.tbl.blist { margin-top: 14px; } .tbl.blist td { vertical-align: middle; } .tbl.blist tr td:first-child b { color: #dc2626; }
