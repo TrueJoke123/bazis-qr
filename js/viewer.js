@@ -396,8 +396,16 @@ export class Viewer {
     for (const it of items) {
       if (inAsm.has(it)) continue;
       const t = isDrawer(it); if (!t) continue;
-      if (t === 'n') { const k = (it.part.block || '') + '#' + /ЯЩ(?:ИК)?[\s.-]*(\d+)/i.exec(it.part.name)[1]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+      if (t === 'n') { const k = 'n' + (it.part.block || '') + '#' + /ЯЩ(?:ИК)?[\s.-]*(\d+)/i.exec(it.part.name)[1]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
       else loose.push(it);
+    }
+    // Боковины «Б ящ л1 / Б ящ п1» номер ящика по имени не дают (после «ящ» стоит «л»/«п»), а стенки
+    // и дно рядом — «З ящ1», «Дно ящ1». Деталь из той же папки Базиса, что и ровно один ящик с номером, — его.
+    for (let i = loose.length - 1; i >= 0; i--) {
+      const pth = loose[i].part.path || '';
+      if (pth.split(' / ').length < 2) continue;
+      const hits = [...groups].filter(([k, l]) => k.startsWith('n') && l.some(it => it.part.path === pth));
+      if (hits.length === 1) { hits[0][1].push(loose[i]); loose.splice(i, 1); }
     }
     // Связные группы по касанию габаритов (два одинаковых ящика в одном компоненте разделяются).
     const par = loose.map((_, i) => i), root = i => par[i] === i ? i : (par[i] = root(par[i]));
