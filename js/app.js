@@ -1355,7 +1355,7 @@ async function adminPage() {
       <div class="stat"><b>${models.length}${plus(newM.size)}</b><span>моделей</span></div>
     </div>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size)}</button><button data-view="models">Все модели (${models.length})${plus(newM.size)}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size)}</button><button data-view="models">Все модели (${models.length})${plus(newM.size)}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button></div>
     <div id="admUsers">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск по логину или почте">
@@ -1376,6 +1376,7 @@ async function adminPage() {
     </div>
     <div id="admSupport" hidden></div>
     <div id="admBlack" hidden></div>
+    <div id="admUpd" hidden></div>
   </div>`;
 
   const loginOf = id => (users.find(u => u.id === id) || {}).login || '—';
@@ -1396,7 +1397,9 @@ async function adminPage() {
     $('#admSupport').hidden = b.dataset.view !== 'support';
     $('#admBlack').hidden = b.dataset.view !== 'black';
     if (b.dataset.view === 'support') supportAdminList($('#admSupport'));
+    $('#admUpd').hidden = b.dataset.view !== 'upd';
     if (b.dataset.view === 'black') drawBlack();
+    if (b.dataset.view === 'upd') drawUpd();
   });
   if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
   // Чёрный список: кто заблокирован — логин, почта, когда зарегистрирован, сколько моделей; разблокировать одной кнопкой.
@@ -1409,6 +1412,29 @@ async function adminPage() {
   };
   $('#admBlack').onclick = e => list.onclick(e);
   if (params.get('black')) document.querySelector('.admsw [data-view=black]').click();
+  // История обновлений: все записи updates.json (новые сверху), по дням, с поиском.
+  const drawUpd = async () => {
+    const box = $('#admUpd');
+    box.innerHTML = '<p class="muted" style="margin:18px 0">Загрузка…</p>';
+    let ups = [];
+    try { ups = await (await fetch('updates.json?t=' + Date.now(), { cache: 'no-store' })).json(); } catch {}
+    if (!Array.isArray(ups) || !ups.length) { box.innerHTML = '<p class="muted" style="margin:18px 0">История пуста.</p>'; return; }
+    const ver = (document.querySelector('script[src*="app.js"]')?.src.match(/v=(\d+)/) || [])[1] || '';
+    const n = ups.reduce((a, u) => a + (u.items || []).length, 0);
+    box.innerHTML = `<div class="updhead"><input id="updQ" type="search" placeholder="Поиск по изменениям">
+      <span class="muted">${ups.length} обновл. · ${n} изменений${ver ? ' · версия сайта ' + esc(ver) : ''}</span></div><div id="updList" class="updlist"></div>`;
+    const draw = q => {
+      const rows = ups.map(u => ({ u, items: (u.items || []).filter(t => !q || (t + ' ' + (u.title || '')).toLowerCase().includes(q)) })).filter(r => r.items.length);
+      let day = '';
+      $('#updList').innerHTML = rows.map(({ u, items }) => {
+        const h = u.date !== day ? `<h3 class="updday">${esc(u.date || '')}</h3>` : ''; day = u.date;
+        return h + `<div class="upditem"><b>${esc(u.title || 'Обновление')}</b><ul>${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
+      }).join('') || '<p class="muted">Ничего не найдено.</p>';
+    };
+    draw('');
+    $('#updQ').oninput = e => draw(e.target.value.trim().toLowerCase());
+  };
+  if (params.get('upd')) document.querySelector('.admsw [data-view=upd]').click();
   const list = $('#uList');
   const saveOpt = () => store.set('bqr-admusers', { collapsed: collapsedAll, sort: sortBy });
   const drawUsers = () => {

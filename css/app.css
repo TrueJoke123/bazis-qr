@@ -870,3 +870,12 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 @page asm { size: A4 landscape; margin: 7mm; }
 @media print { .sc-sheet { page: asm; } }
 .tbl.blist { margin-top: 14px; } .tbl.blist td { vertical-align: middle; } .tbl.blist tr td:first-child b { color: #dc2626; }
+
+/* Управление → История обновлений */
+.updhead { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
+.updhead input { flex: 1 1 260px; max-width: 420px; }
+.updlist { max-width: 900px; }
+.updday { margin: 18px 0 6px; font-size: 15px; color: var(--accent2); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.upditem { margin: 8px 0 12px; }
+.upditem ul { margin: 4px 0 0 18px; padding: 0; }
+.upditem li { margin: 3px 0; line-height: 1.4; }
