@@ -553,7 +553,7 @@ function startPage() {
     : `<button class="stile" id="${id}">${ic}<b>${t}</b><span>${s}</span></button>`;
   $('#home').innerHTML = `<div class="hero start">
     <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
-    <h1>Здравствуйте, <b>${esc(me.login)}</b></h1>
+    <h1>Здравствуйте, <b>${esc(me.first_name || me.display_name || me.login)}</b></h1>
     <p class="lead">Мебель из Базиса и PRO100 в 3D: ссылки и QR для клиентов, детали, чертежи, бирки и сборка для цеха.</p>
     <div class="stiles">
       ${tile('stWorks', ICON.list, 'Мои работы', 'Все ваши модели: открыть, поделиться, удалить', './?my=1')}
@@ -1455,6 +1455,9 @@ async function openModel(id, opts = {}) {
   if (!CLIENT) $('#tabs').hidden = false;
   $('#shareBtn').hidden = false;
   $('#shareBtn').onclick = () => shareDialog();
+  // «b3d» рядом с «Поделиться» — у моделей из PRO100 (для владельца и админов, не для клиента по ссылке)
+  { const b = $('#b3dBtn'), p = opts.supaId && !CLIENT && me && /^pro100-/.test(String(id));
+    b.hidden = !p; if (p) b.onclick = () => toB3d(opts.supaId, model.name, b); }
   if (CLIENT) { $('#accBtn').hidden = true; $('#bHoles').hidden = true; document.querySelector('.brand').removeAttribute('href'); }
   updateReg();
   document.title = model.name + ' — PROFI3D';
@@ -1475,11 +1478,10 @@ async function openModel(id, opts = {}) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
     viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
   }
-  // Верхние панели 3D свёрнуты в иконки: «Блоки» слева и «⋮ Виды» справа.
+  // Верхняя панель 3D «Блоки» свёрнута в иконку (виды — на крестике видов).
   const tlToggle = (box, on) => { const x = box.querySelector('.tlx'); x.hidden = on === undefined ? !x.hidden : !on; box.classList.toggle('open', !x.hidden); };
   $('#bBlocks').onclick = e => { e.stopPropagation(); tlToggle($('#tlBox')); if (!$('#tlBox .tlx').hidden) $('#blockSel').focus(); };
-  $('#bViews').onclick = e => { e.stopPropagation(); tlToggle($('#trBox')); };
-  if (!window.__tlOut) { window.__tlOut = true; document.addEventListener('pointerdown', e => { for (const id of ['#tlBox', '#trBox']) { const b = $(id); if (b && !b.contains(e.target) && b.classList.contains('open')) tlToggle(b, false); } }); }
+  if (!window.__tlOut) { window.__tlOut = true; document.addEventListener('pointerdown', e => { for (const id of ['#tlBox']) { const b = $(id); if (b && !b.contains(e.target) && b.classList.contains('open')) tlToggle(b, false); } }); }
   const blkMark = () => { const v = $('#blockSel').value; $('#bBlocksN').textContent = v ? ($('#blockSel').selectedOptions[0] || {}).textContent || '' : ''; $('#bBlocks').classList.toggle('on', !!v); };
   $('#blockSel').addEventListener('change', blkMark);
   $('#bAll').addEventListener('click', () => setTimeout(blkMark, 0));
@@ -1779,12 +1781,21 @@ async function adminPage() {
   const openSet = new Set(), closedSet = new Set();
   let online = new Set();
   const isOpen = id => collapsedAll ? openSet.has(id) : !closedSet.has(id);
+  // Анкета пользователя (видят только админы — страница «Управление» открыта лишь им)
+  const uinfo = u => [
+    ['Имя', u.first_name], ['Пол', u.gender === 'm' ? 'Мужской' : u.gender === 'f' ? 'Женский' : ''],
+    ['Страна', u.country], ['Город', u.city], ['Почта', u.email], ['Подпись для клиентов', u.display_name],
+    ['Роль', u.role === 'admin' ? 'Администратор' : 'Пользователь'],
+    ['Зарегистрирован', u.created_at ? new Date(u.created_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : ''],
+    ['Моделей', String((byOwner[u.id] || []).length)],
+  ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? esc(v) : '<span class="muted">—</span>'}</dd></div>`).join('');
   const userSection = u => {
     const mine = byOwner[u.id] || [];
     const self = u.id === me.id, on = online.has(u.id);
     return `<section class="folder ucard${isOpen(u.id) ? '' : ' shut'}${newU.has(u.id) ? ' isnew' : ''}" data-uid="${u.id}">
-      <h2 class="uhead" data-toggle="${u.id}" title="Показать или скрыть модели"><span class="chev">▾</span><i class="odot${on ? ' on' : ''}" title="${on ? 'В сети' : 'Не в сети'}"></i><b>${esc(u.login)}</b> ${badge(u)}${on ? '<span class="badge onl">в сети</span>' : ''}
+      <h2 class="uhead" data-toggle="${u.id}" title="Показать или скрыть модели"><span class="chev">▾</span><i class="odot${on ? ' on' : ''}" title="${on ? 'В сети' : 'Не в сети'}"></i><b>${esc(u.login)}</b>${u.first_name ? ` <span class="uname">${esc(u.first_name)}</span>` : ''} ${badge(u)}${on ? '<span class="badge onl">в сети</span>' : ''}
         ${newU.has(u.id) ? '<em class="plusn">новый</em>' : ''}${mine.some(m => newM.has(m.id)) ? `<em class="plusn">+${mine.filter(m => newM.has(m.id)).length} мод.</em>` : ''}${srcSum(mine)}<small>${mine.length} мод.${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
+      <dl class="uinfo">${uinfo(u)}</dl>
       <div class="uacts">${self ? '<span class="muted">это вы</span>' : `
         <button class="btn sm" data-act="block" data-id="${u.id}" data-v="${u.blocked ? 0 : 1}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>
         <button class="btn sm" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>`}</div>
@@ -1806,7 +1817,7 @@ async function adminPage() {
     <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button></div>
     <div id="admUsers">
       <div class="utools">
-        <input id="uSearch" type="search" placeholder="Поиск по логину или почте">
+        <input id="uSearch" type="search" placeholder="Поиск: логин, почта, имя, страна, город">
         <select id="uSort" title="Порядок">
           <option value="date">Новые сверху</option>
           <option value="name">По имени (А–Я)</option>
@@ -1910,7 +1921,7 @@ async function adminPage() {
       online: (a, b) => (online.has(b.id) - online.has(a.id)) || cmpName(a, b),
       models: (a, b) => ((byOwner[b.id] || []).length - (byOwner[a.id] || []).length) || cmpName(a, b),
     }[sortBy] || cmpName;
-    const rows = users.filter(u => !q || (u.login + ' ' + (u.email || '')).toLowerCase().includes(q)).sort(cmp);
+    const rows = users.filter(u => !q || [u.login, u.email, u.first_name, u.country, u.city].join(' ').toLowerCase().includes(q)).sort(cmp);
     list.innerHTML = rows.map(userSection).join('') || `<p class="muted">${users.length ? 'Никого не найдено.' : 'Пользователей пока нет.'}</p>`;
     $('#uFold').textContent = collapsedAll ? 'Развернуть всех' : 'Свернуть всех';
     const n = users.filter(u => online.has(u.id)).length;

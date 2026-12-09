@@ -604,11 +604,11 @@ button.chip:hover { border-color: var(--accent); }
 /* Расстановка кнопок (js/layout.js) */
 .lay-moved { animation: none !important; }
 .lay-top .pop { bottom: auto; top: calc(100% + 12px); }
-body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #trBox, #canvas .matlegend, #canvas canvas.viewcube) {
+body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad, #canvas .matlegend, #canvas canvas.viewcube) {
   outline: 2px dashed var(--accent, #6d8bff); outline-offset: 3px; cursor: grab; touch-action: none; user-select: none;
 }
 body.layedit .lay-drag { cursor: grabbing; outline-style: solid; box-shadow: 0 12px 30px rgba(0, 0, 0, .25); }
-body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #trBox) * { pointer-events: none; }
+body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad) * { pointer-events: none; }
 .laybar { position: fixed; z-index: 60; left: 50%; top: 70px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 8px 10px 8px 16px; border-radius: 16px; white-space: nowrap; max-width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
 .laybar span { font-weight: 700; margin-right: 4px; }
 .laybar .btn[disabled] { opacity: .45; cursor: default; }
@@ -996,3 +996,9 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 @media (max-width: 760px) { .worksbar { width: 220px; } }
 .mcard .mth { display: block; aspect-ratio: 4 / 3; margin: -2px -2px 8px; border-radius: 12px; overflow: hidden; background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
 .mcard .mth img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Анкета пользователя в «Управлении» (только админы) */
+.ucard .uname { font-weight: 500; color: var(--muted, #677187); margin-left: 6px; }
+.ucard .uinfo { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; margin: 8px 0 4px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent, #6d8bff) 6%, transparent); }
+.ucard .uinfo dt { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #677187); }
+.ucard .uinfo dd { margin: 1px 0 0; overflow-wrap: anywhere; }

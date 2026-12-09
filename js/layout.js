@@ -7,7 +7,8 @@ const ITEMS = [
   { key: 'tabs', sel: '#tabs', name: 'Вкладки' },
   { key: 'dock', sel: '#tab-3d .dock', name: 'Нижняя панель' },
   { key: 'tl', sel: '#tlBox', name: 'Блоки' },
-  { key: 'tr', sel: '#trBox', name: 'Виды' },
+  { key: 'works', sel: '#wbShow', name: 'Работы' },
+  { key: 'nav', sel: '#navPad', name: 'Виды и навигация' },
   { key: 'leg', sel: '#canvas .matlegend', name: 'ЛДСП / МДФ / ХДФ' },
   { key: 'cube', sel: '#canvas canvas.viewcube', name: 'Куб видов' },
 ];
