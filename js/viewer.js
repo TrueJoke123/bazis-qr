@@ -1823,8 +1823,69 @@ export class Viewer {
     cam.near = d / 100; cam.far = d * 20; cam.updateProjectionMatrix();
     this.controls.update(); this.render();
   }
+  // «Экскурсия»: вид от первого лица с высоты глаз человека заданного роста (мм).
+  // Мышь/палец — осмотреться, W/S/A/D или стрелки — идти, колесо — шаг вперёд/назад.
+  tour(height) {
+    const cam = this.camera, ctl = this.controls;
+    if (!height) {
+      if (!this._tour) return;
+      const t = this._tour; this._tour = null;
+      removeEventListener('keydown', t.kd); removeEventListener('keyup', t.ku); this.renderer.domElement.removeEventListener('wheel', t.wh, true);
+      cancelAnimationFrame(t.raf);
+      Object.assign(ctl, t.ctl); cam.fov = t.fov; cam.near = t.near; cam.far = t.far; cam.updateProjectionMatrix();
+      cam.position.copy(t.pos); ctl.target.copy(t.tgt); ctl.update(); this.render();
+      return;
+    }
+    const eye = height * 0.93;                          // глаза ниже макушки ≈ на 7%
+    const bb = this.bbox, c = bb.getCenter(new THREE.Vector3());
+    if (this._tour) {                                    // смена роста на ходу
+      const dy = bb.min.y + eye - cam.position.y;
+      cam.position.y += dy; ctl.target.y += dy; ctl.update(); this.render(); this._tour.h = height; return;
+    }
+    const t = this._tour = { h: height, keys: new Set(), pos: cam.position.clone(), tgt: ctl.target.clone(), fov: cam.fov, near: cam.near, far: cam.far,
+      ctl: { enableZoom: ctl.enableZoom, enablePan: ctl.enablePan, rotateSpeed: ctl.rotateSpeed, minDistance: ctl.minDistance, maxDistance: ctl.maxDistance } };
+    this.axo = false;
+    cam.fov = 65; cam.near = 5; cam.far = Math.max(60000, bb.getSize(new THREE.Vector3()).length() * 10); cam.updateProjectionMatrix();
+    const y = bb.min.y + eye, z = bb.max.z + Math.max(1200, (bb.max.y - bb.min.y) * 0.9);
+    cam.position.set(c.x, y, z);
+    ctl.target.copy(cam.position).add(c.clone().sub(cam.position).setLength(10));   // точка вращения — у самых глаз, взгляд на изделие
+    Object.assign(ctl, { enableZoom: false, enablePan: false, rotateSpeed: -0.35, minDistance: 0, maxDistance: Infinity });
+    ctl.update(); this.render();
+    const walk = (fw, side) => {
+      const dir = ctl.target.clone().sub(cam.position); dir.y = 0; if (dir.lengthSq() < 1e-6) return; dir.normalize();
+      const right = new THREE.Vector3(-dir.z, 0, dir.x);
+      const v = dir.multiplyScalar(fw).add(right.multiplyScalar(side));
+      cam.position.add(v); ctl.target.add(v); ctl.update(); this.render();
+    };
+    this._walk = walk;
+    const K = { KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1] };
+    t.kd = e => { if (K[e.code] && !/INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) { t.keys.add(e.code); e.preventDefault(); } };
+    t.ku = e => t.keys.delete(e.code);
+    t.wh = e => { e.preventDefault(); e.stopPropagation(); walk(e.deltaY < 0 ? 250 : -250, 0); };
+    addEventListener('keydown', t.kd); addEventListener('keyup', t.ku); this.renderer.domElement.addEventListener('wheel', t.wh, { capture: true, passive: false });
+    let last = performance.now();
+    const loop = now => {
+      const dt = Math.min(0.1, (now - last) / 1000); last = now;
+      if (t.keys.size) { let f = 0, s = 0; for (const k of t.keys) { f += K[k][0]; s += K[k][1]; } walk(f * 1400 * dt, s * 1000 * dt); }
+      t.raf = requestAnimationFrame(loop);
+    };
+    t.raf = requestAnimationFrame(loop);
+  }
+  get touring() { return !!this._tour; }
   // Кнопки навигации: повернуть (left/right/up/down), приблизить/отдалить (in/out), сдвинуть (pl/pr/pu/pd).
   nudge(kind) {
+    if (this._tour) {                                    // в экскурсии: вперёд/назад, поворот, шаг вбок
+      const cam = this.camera, ctl = this.controls;
+      if (kind === 'up' || kind === 'in') return this._walk(400, 0);
+      if (kind === 'down' || kind === 'out') return this._walk(-400, 0);
+      if (kind === 'pl') return this._walk(0, -300);
+      if (kind === 'pr') return this._walk(0, 300);
+      if (kind === 'left' || kind === 'right') {
+        const o = ctl.target.clone().sub(cam.position).applyAxisAngle(new THREE.Vector3(0, 1, 0), (kind === 'left' ? 1 : -1) * Math.PI / 12);
+        ctl.target.copy(cam.position).add(o); ctl.update(); this.render();
+      }
+      return;
+    }
     const cam = this.camera, tgt = this.controls.target.clone();
     const off = cam.position.clone().sub(tgt);
     const to = { pos: null, tgt };
@@ -1863,6 +1924,7 @@ export class Viewer {
   }
 
   fit(view = 'iso', box, animate = true) {
+    if (this._tour) { this.tour(0); if (this.onTourEnd) this.onTourEnd(); }
     box = box || this.visibleBox();
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
     const r = Math.max(s.length() / 2, 50);

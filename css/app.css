@@ -936,3 +936,11 @@ ol.steps { padding-left: 20px; line-height: 1.6; }
 /* боковая панель открыта — кнопки навигации не мешают */
 section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden])) .navpad { display: none; }
 .micon.b3d { width: auto; padding: 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--accent); }
+/* экскурсия */
+.tourbar { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; border-radius: 14px; font-size: 13px; white-space: nowrap; }
+.tourbar[hidden] { display: none; }
+.tourbar .hts { display: inline-flex; gap: 2px; }
+.tourbar .hts button { border: 0; background: transparent; padding: 4px 7px; border-radius: 8px; cursor: pointer; font: inherit; color: inherit; }
+.tourbar .hts button.on { background: var(--accent); color: #fff; }
+@media (max-width: 760px) { .tourbar .tip { display: none; } }
+.tourpick { flex-wrap: wrap; gap: 8px; }

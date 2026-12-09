@@ -24,7 +24,7 @@ export function bazisScript(data, title) {
     const blk = (p.path || '').split(' / ').slice(1).join(' / ') || 'Изделие';
     panels.push([ax, ...g, mi, blk, p.name || 'Деталь']);
   }
-  const blocks = [...new Set(panels.map(x => x[8]))];
+  const blocks = [...new Set(panels.map(x => x[8]))].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
   const P = panels.map(x => [x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], blocks.indexOf(x[8]), x[9]]);
   const name = (title || data.name || 'Модель PRO100').replace(/[\r\n]/g, ' ');
   return '﻿' + `// PROFI3D: «${name}» из PRO100 → Базис-Мебельщик. Создан на сайте ${new Date().toLocaleDateString('ru-RU')}.

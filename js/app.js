@@ -90,6 +90,7 @@ function helpDialog() {
       <li><b>Навигационный куб</b> справа вверху крутится вместе с моделью. Нажмите на грань куба — вид повернётся к ней.</li>
       <li><b>Спереди / Сбоку / Сверху / 3D</b> — быстрый поворот к стандартному виду.</li>
       <li><b>Кнопки навигации</b> справа: стрелки поворачивают модель, ＋/－ приближают, ⇠⇡⇣⇢ сдвигают, ⌂ показывает всё (вкл./выкл. — «Ещё» → «Кнопки навигации»).</li>
+      <li><b>Вид → Экскурсия</b> — прогулка от первого лица с высоты глаз (рост 150–190 см): мышь — осмотреться, W A S D / стрелки — идти.</li>
       <li><b>Вид → Перспектива / Аксонометрия</b> — обычный вид «как глазом» или параллельная проекция без искажений, как на чертеже.</li>
     </ul>
     <h3>Блоки и детали</h3>
@@ -1389,6 +1390,19 @@ async function openModel(id, opts = {}) {
       b.onpointerdown = e => { e.preventDefault(); act(); if (b.dataset.nav !== 'fit') { stop(); t = setInterval(act, 280); } };
       b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
     });
+  }
+  // «Экскурсия»: вид от первого лица, рост 150–190 см (запоминается).
+  { const HT = [150, 160, 170, 180, 190], bar = $('#tourBar');
+    const drawH = () => { const h = +LS.get('bqr-tourh') || 170; $('#tourH').innerHTML = HT.map(x => `<button data-h="${x}" class="${x === h ? 'on' : ''}">${x}</button>`).join(''); };
+    const start = h => { LS.set('bqr-tourh', String(h)); drawH(); viewer.tour(h * 10); bar.hidden = false; };
+    viewer.onTourEnd = () => { bar.hidden = true; };
+    $('#bTour').onclick = () => dialog(`<h2>Экскурсия</h2><p class="muted">Прогулка по модели от первого лица. Выберите рост — камера встанет на высоту глаз.</p>
+      <div class="frow tourpick">${HT.map(x => `<button class="btn${x === (+LS.get('bqr-tourh') || 170) ? ' grad' : ''}" data-h="${x}">${x} см</button>`).join('')}</div>
+      <p class="hint">Мышь или палец — осмотреться, W A S D или стрелки — идти, колесо — шаг вперёд/назад. Кнопки навигации справа тоже работают.</p>`, box => {
+      box.querySelectorAll('[data-h]').forEach(b => { b.onclick = () => { closeDialog(); start(+b.dataset.h); }; });
+    });
+    $('#tourH').onclick = e => { const b = e.target.closest('[data-h]'); if (b) start(+b.dataset.h); };
+    $('#tourExit').onclick = () => { viewer.tour(0); bar.hidden = true; };
   }
   // Восстановить скрытые элементы: кнопка видна, пока что-то скрыто.
   viewer.onVis = n => { const b = $('#bUnhide'); if (!b) return; b.hidden = !n; $('#bUnhideN').textContent = n ? String(n) : ''; };
