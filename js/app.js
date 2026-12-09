@@ -89,7 +89,8 @@ function helpDialog() {
       <li><b>Сдвинуть</b> — зажмите правую кнопку мыши или колесо (на телефоне — два пальца).</li>
       <li><b>Навигационный куб</b> справа вверху крутится вместе с моделью. Нажмите на грань куба — вид повернётся к ней.</li>
       <li><b>Спереди / Сбоку / Сверху / 3D</b> — быстрый поворот к стандартному виду.</li>
-      <li><b>Кнопки навигации</b> справа: стрелки поворачивают модель, ＋/－ приближают, ⇠⇡⇣⇢ сдвигают, ⌂ показывает всё (вкл./выкл. — «Ещё» → «Кнопки навигации»).</li>
+      <li><b>Крестик видов</b> справа: ▲ сверху, ◀ слева, 3D, ▶ справа, внизу — спереди; ＋/－ — приблизить и отдалить (вкл./выкл. — «Ещё» → «Крестик видов»).</li>
+      <li><b>Модели папки</b> слева — другие модели владельца с картинками; ‹ — свернуть, «Работы» — открыть снова.</li>
       <li><b>Вид → Экскурсия</b> — прогулка от первого лица с высоты глаз (рост 150–190 см): мышь — осмотреться, W A S D / стрелки — идти.</li>
       <li><b>Вид → Перспектива / Аксонометрия</b> — обычный вид «как глазом» или параллельная проекция без искажений, как на чертеже.</li>
     </ul>
@@ -105,7 +106,7 @@ function helpDialog() {
     <h3>Режимы и подсказки</h3>
     <ul>
       <li><b>Цвет / Рентген</b> — обычный вид или прозрачные детали с цветными контурами по материалу (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный).</li>
-      <li><b>Открыть</b> — открыть все двери и выдвинуть ящики. Одну дверь или ящик — щёлкните по ней колёсиком мыши или дважды.</li>
+      <li><b>Открыть</b> — открыть все двери и выдвинуть ящики (ящики колонны — по очереди снизу вверх; скорость — «Ещё» → «Скорость открывания»). Одну дверь или ящик — щёлкните по ней колёсиком мыши или дважды.</li>
       <li><b>Присадка</b> — отверстия. <b>Фурнитура</b> — петли, ручки и т.п. <b>Тени</b>, <b>Сетка</b> (пол), <b>Подсветка</b> (LED).</li>
     </ul>
     <h3>Размеры</h3>
@@ -516,7 +517,7 @@ const srcSum = list => {
 };
 const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" data-id="${esc(m.id)}" data-code="${esc(m.share_code || '')}" data-name="${esc(m.name)}" data-ord="${esc(m.ord || '')}">
   <a class="mcard-link" href="?id=${encodeURIComponent(m.id)}">
-    <span class="mi">${ICON.cab}</span><b>${esc(m.name)}${srcTag(m)}</b><span class="mo">${esc(m.ord || '')}</span>
+    ${m.thumb ? `<span class="mth"><img src="${esc(m.thumb)}" alt="" loading="lazy"></span>` : `<span class="mi">${ICON.cab}</span>`}<b>${esc(m.name)}${srcTag(m)}</b><span class="mo">${esc(m.ord || '')}</span>
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
@@ -1507,7 +1508,15 @@ async function openModel(id, opts = {}) {
   $('#bObj').onclick = () => openTree($('#objPanel').hidden);
   $('#objClose').onclick = () => openTree(false);
   $('#objShow').onclick = () => { viewer.showAll(); refreshTree(); };
-  document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => viewer.fit(b.dataset.view); });
+  const markX = v => document.querySelectorAll('#navPad [data-x]').forEach(x => x.classList.toggle('on', x.dataset.x === v));
+  document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => { viewer.fit(b.dataset.view); markX(b.dataset.view); }; });
+  viewer.controls.addEventListener('start', () => markX(''));   // повернули мышью — ни один вид не выбран
+  // Скорость открывания дверей и ящиков (запоминается).
+  { const sl = $('#openSpd'), v0 = +LS.get('bqr-openspd') || 1;
+    const set = v => { viewer.openSpeed = v; $('#openSpdV').textContent = (Math.round(v * 10) / 10) + '×'; };
+    sl.value = v0; set(v0);
+    sl.oninput = () => { set(+sl.value); LS.set('bqr-openspd', sl.value); };
+  }
   // Вид: аксонометрия / перспектива (выбор запоминаем).
   { const setProj = axo => {
       $('#bAxo').classList.toggle('on', axo); $('#bPersp').classList.toggle('on', !axo);
@@ -1521,7 +1530,7 @@ async function openModel(id, opts = {}) {
     const show = on => { pad.hidden = !on; bn.classList.toggle('on', on); LS.set('bqr-navpad', on ? '1' : '0'); };
     show(LS.get('bqr-navpad') !== '0');
     bn.onclick = () => show(pad.hidden);
-    pad.querySelectorAll('[data-nav]').forEach(b => {
+    pad.querySelectorAll('[data-nav]').forEach(b => {   // ＋/－ (удержание — повтор)
       let t = null;
       const act = () => { const k = b.dataset.nav; if (k === 'fit') viewer.fit('keep'); else if (viewer.nudge) viewer.nudge(k); };
       const stop = () => { clearInterval(t); t = null; };
@@ -1944,6 +1953,41 @@ async function adminPage() {
   };
 }
 
+// «Модели папки»: слева в 3D — все модели владельца с картинками; щелчок — открыть. Сворачивается.
+async function worksBar(cur) {
+  const bar = $('#worksBar'), btn = $('#wbShow'); if (!bar) return;
+  let list = [];
+  try { list = await api.listModels(cur.owner); } catch { return; }
+  if (list.length < 2) return;
+  let owner = me.id === cur.owner ? (me.first_name || me.display_name || me.login) : '';
+  if (!owner) { try { const u = (await api.listUsers()).find(x => x.id === cur.owner); owner = u ? (u.first_name || u.display_name || u.login) : 'Пользователь'; } catch { owner = 'Пользователь'; } }
+  $('#wbOwner').textContent = owner; $('#wbCount').textContent = 'Моделей: ' + list.length;
+  $('#wbList').innerHTML = list.map(x => `<a class="wbc${x.id === cur.id ? ' on' : ''}" href="?id=${encodeURIComponent(x.id)}" title="${esc(x.name)}">
+      <span class="wbp">${x.thumb ? `<img src="${esc(x.thumb)}" alt="" loading="lazy">` : ICON.cab}</span>
+      <b>${esc(x.name)}</b><small>${x.ord ? esc(x.ord) + ' · ' : ''}${new Date(x.updated_at).toLocaleDateString('ru-RU')}</small></a>`).join('');
+  const show = on => { bar.hidden = !on; btn.hidden = on; LS.set('bqr-works', on ? '1' : '0'); document.body.classList.toggle('works-open', on); if (viewer) setTimeout(() => viewer.resize(), 0); };
+  const saved = LS.get('bqr-works');
+  show(saved ? saved === '1' : innerWidth > 1100);
+  $('#wbHide').onclick = () => show(false); btn.onclick = () => show(true);
+  const on = $('#wbList .on'); if (on) on.scrollIntoView({ block: 'nearest' });
+}
+// Превью модели: снимок текущего 3D-вида (JPEG ~360 px), сохраняется в базу, если его ещё нет.
+function autoThumb(m) {
+  if (m.thumb || !viewer || !viewer.renderer) return;
+  setTimeout(async () => {
+    try {
+      viewer.render();
+      const src = viewer.renderer.domElement, w = 360, h = Math.round(w * 0.75);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.fillStyle = '#f4f2ee'; g.fillRect(0, 0, w, h);
+      const k = Math.max(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k;
+      g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      const url = c.toDataURL('image/jpeg', 0.72);
+      if (url.length < 110000) await api.setThumb(m.id, url);
+    } catch { /* нет превью — не страшно */ }
+  }, 4500);
+}
+
 // Модель из Supabase по id (владелец/админ).
 async function openSupaModel(uuid) {
   let m = null;
@@ -1955,6 +1999,7 @@ async function openSupaModel(uuid) {
   }
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
   api.brandOfModel(uuid).then(applyBrand).catch(() => {});
+  if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); }
   if (params.get('notes')) notesDialog();
 }
 

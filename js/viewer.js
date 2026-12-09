@@ -668,17 +668,33 @@ export class Viewer {
 
   moverOf(part) { const it = this.items.find(i => i.part === part); return it && it.mover || null; }
 
-  // Открыть/закрыть всё (по очереди) или одну дверь/ящик.
+  // Открыть/закрыть всё или одну дверь/ящик. Скорость — this.openSpeed (0.4…2, 1 — обычно).
+  // Двери открываются почти вместе; ящики одной колонны — по очереди: при открытии снизу вверх,
+  // при закрытии сверху вниз. Колонны идут одновременно.
+  moverDur(m) { return (m.type === 'door' ? 1500 : 1150) / (this.openSpeed || 1); }
   setOpen(on) {
     this.opened = on;
-    const list = this.movers.slice().sort((a, b) => (a.type === b.type ? 0 : a.type === 'door' ? -1 : 1));
-    list.forEach((m, i) => this.animMover(m, on ? 1 : 0, Math.min(i * 70, 900)));
+    const doors = this.movers.filter(m => m.type === 'door'), boxes = this.movers.filter(m => m.type !== 'door');
+    const cen = m => { if (!m._c) { const b = new THREE.Box3(); for (const it of m.items) b.union(it.box); m._c = b.getCenter(new THREE.Vector3()); } return m._c; };
+    const cols = new Map();
+    for (const m of boxes) {
+      const c = cen(m), key = (m.items[0].part.block || '') + '|' + Math.round(c.x / 60) + '|' + Math.round(c.z / 60);
+      if (!cols.has(key)) cols.set(key, []); cols.get(key).push(m);
+    }
+    const sp = this.openSpeed || 1;
+    // при открытии: сначала двери, потом ящики; при закрытии — наоборот
+    const dStart = on ? 0 : 0, bStart = on && doors.length ? 500 / sp : 0;
+    doors.forEach((m, i) => this.animMover(m, on ? 1 : 0, (on ? dStart : (boxes.length ? 700 / sp : 0)) + Math.min(i * 90, 900) / sp));
+    for (const col of cols.values()) {
+      col.sort((a, b) => on ? cen(a).y - cen(b).y : cen(b).y - cen(a).y);
+      col.forEach((m, i) => this.animMover(m, on ? 1 : 0, (on ? bStart : 0) + i * this.moverDur(m) * 0.55));
+    }
   }
   toggleMover(m) { if (m) this.animMover(m, m.k > 0.5 ? 0 : 1, 0); }
   animMover(m, to, delay) {
     const from = m.k;
     this.tweens = this.tweens.filter(t => t.mover !== m);
-    this.tweens.push({ mover: m, t0: performance.now() + delay, dur: m.type === 'door' ? 900 : 700, ease: easeInOut,
+    this.tweens.push({ mover: m, t0: performance.now() + delay, dur: this.moverDur(m) * Math.max(0.35, Math.abs(to - from)), ease: easeInOutSine,
       step: e => { m.k = from + (to - from) * e; for (const it of m.items) this.placeItem(it); this.placeFasteners(m); } });
   }
 
@@ -2244,4 +2260,5 @@ function disposeTree(obj) {
 
 const easeOut = k => 1 - Math.pow(1 - k, 3);
 const easeInOut = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const easeInOutSine = k => -(Math.cos(Math.PI * k) - 1) / 2;      // плавный старт и остановка (двери, ящики)
 const easeOutBack = k => { const c1 = 1.2, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };

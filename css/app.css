@@ -910,17 +910,21 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .frow { display: flex; gap: 8px; align-items: center; margin: 10px 0 4px; }
 #bUnhide .cnt { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
 #bUnhide { color: var(--accent); }
-/* кнопки навигации 3D */
-.navpad { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px; border-radius: 14px; user-select: none; touch-action: none; }
+/* крестик видов: ▲ сверху, ◀ слева, 3D, ▶ справа, снизу — спереди; ＋/－ */
+.navpad { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px; border-radius: 16px; user-select: none; touch-action: none; }
 .navpad[hidden] { display: none; }
-.navpad .nr { display: flex; gap: 3px; }
-.navpad .nz, .navpad .np { margin-top: 5px; }
-.navpad button { width: 30px; height: 30px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; font-size: 13px; line-height: 1; color: var(--ink, inherit); display: grid; place-items: center; transition: background .15s; }
-.navpad .np button { width: 22px; font-size: 14px; }
-.navpad button:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.navpad button:active { background: color-mix(in srgb, var(--accent) 28%, transparent); }
-.navpad .nfit { font-size: 15px; }
-@media (max-width: 640px) { .navpad { right: 8px; transform: translateY(-50%) scale(.9); } }
+.navpad .nr { display: flex; gap: 5px; }
+.navpad .nz { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.navpad button { width: 40px; height: 40px; padding: 0; border: 1.5px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 11px; background: var(--panel); cursor: pointer; font-size: 14px; font-weight: 800; line-height: 1; color: var(--ink, inherit); display: grid; place-items: center; transition: background .15s, color .15s, transform .12s; }
+.navpad button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.navpad button:hover { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.navpad button:active { transform: scale(.94); }
+.navpad button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.navpad .nz button { width: 32px; height: 30px; font-size: 15px; }
+@media (max-width: 640px) { .navpad { right: 8px; transform: translateY(-50%) scale(.85); } }
+.spdrow { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; }
+.spdrow input { flex: 1; min-width: 80px; accent-color: var(--accent); }
+.spdrow b { min-width: 30px; text-align: right; }
 /* стартовая страница: плитки входов; навигация в шапке */
 .hero.start h1 b { background: linear-gradient(90deg, #6d8bff, #b06dff); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .stiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; max-width: 920px; margin: 26px auto 0; text-align: left; }
@@ -965,3 +969,30 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .form textarea, .oform textarea { font: inherit; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: inherit; resize: vertical; }
 .oform select { padding: 7px 10px; }
 @media (max-width: 640px) { .oform { grid-template-columns: 1fr; } }
+/* «Модели папки» слева в 3D */
+.worksbar { position: absolute; left: 0; top: 0; bottom: 0; width: 270px; z-index: 7; display: flex; flex-direction: column; border-radius: 0 18px 18px 0; padding: 12px 10px 10px; }
+.worksbar[hidden], .wbopen[hidden] { display: none; }
+.wbh { display: flex; align-items: center; gap: 10px; padding: 0 4px 8px; }
+.wbh b { display: block; font-size: 14px; line-height: 1.2; }
+.wbh small { opacity: .65; font-size: 12px; }
+.wbi { width: 36px; height: 36px; flex: none; border-radius: 10px; background: var(--accent); color: #fff; display: grid; place-items: center; }
+.wbi svg, .wbopen svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.wbx { margin-left: auto; width: 30px; height: 30px; padding: 0; border-radius: 9px; font-size: 18px; line-height: 1; }
+.wbt { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; opacity: .6; padding: 4px 6px 8px; }
+.wbl { flex: 1; overflow-y: auto; display: grid; gap: 10px; align-content: start; padding: 2px; }
+.wbc { display: block; border: 1.5px solid var(--line); border-radius: 14px; background: var(--panel); color: inherit; text-decoration: none; overflow: hidden; transition: border-color .15s, transform .15s; }
+.wbc:hover { border-color: var(--accent); transform: translateY(-1px); }
+.wbc.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.wbp { display: grid; place-items: center; aspect-ratio: 4 / 3; background: color-mix(in srgb, var(--accent) 6%, var(--panel)); color: var(--accent); border-bottom: 1px solid var(--line); }
+.wbp img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wbp svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.wbc b { display: block; padding: 8px 10px 0; font-size: 13.5px; }
+.wbc small { display: block; padding: 2px 10px 9px; opacity: .6; font-size: 11.5px; }
+.wbopen { position: absolute; left: 12px; bottom: 90px; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
+@media (min-width: 761px) {
+  body.works-open .view3d #canvas { left: 270px; }
+  body.works-open .view3d .tools.tl, body.works-open .view3d .matlegend, body.works-open .view3d .card { left: 284px; }
+}
+@media (max-width: 760px) { .worksbar { width: 220px; } }
+.mcard .mth { display: block; aspect-ratio: 4 / 3; margin: -2px -2px 8px; border-radius: 12px; overflow: hidden; background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+.mcard .mth img { width: 100%; height: 100%; object-fit: cover; display: block; }

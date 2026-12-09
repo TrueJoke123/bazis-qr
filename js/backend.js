@@ -113,12 +113,22 @@ export async function applyNewPassword(password) {
 
 // ---------------------------------------------------------------- модели
 // Список своих моделей (или, у админа, можно передать ownerId).
+// Колонка thumb (превью) есть, только если выполнен schema6.sql — иначе выбираем без неё.
+let hasThumb = true;
 export async function listModels(ownerId) {
-  let q = sb.from('models').select('id,slug,name,ord,parts,share_code,views,updated_at').order('updated_at', { ascending: false });
-  if (ownerId) q = q.eq('owner', ownerId);
-  const { data, error } = await q;
+  const run = cols => { let q = sb.from('models').select(cols).order('updated_at', { ascending: false }); if (ownerId) q = q.eq('owner', ownerId); return q; };
+  const base = 'id,slug,name,ord,parts,share_code,views,updated_at';
+  let { data, error } = await run(hasThumb ? base + ',thumb' : base);
+  if (error && hasThumb && /thumb/.test(error.message)) { hasThumb = false; ({ data, error } = await run(base)); }
   if (error) throw new Error(error.message);
   return data || [];
+}
+// Сохранить превью модели (владелец или админ).
+export async function setThumb(id, thumb) {
+  if (!hasThumb) return false;
+  const { error } = await sb.from('models').update({ thumb }).eq('id', id);
+  if (error) { if (/thumb/.test(error.message)) hasThumb = false; return false; }
+  return true;
 }
 
 // Все модели (для админа; RLS отдаёт их только администратору).
