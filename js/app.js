@@ -421,7 +421,6 @@ function shareDialog(src) {
   const name = src ? src.name : model.name;
   const link = cl => src ? `${BASE}?s=${src.code}${cl ? '' : '&f=1'}` : modelUrl(cl);
   const pinfo = cl => src ? { name: src.name, order: src.ord, shot: null } : undefined;
-  const b3dId = CLIENT ? null : src ? (src.p100 && src.id) : (model.p100 && model.supaId);
   const draw = box => {
     const url = link(client);
     box.querySelector('.qrwrap').innerHTML = qrSvg(url);
@@ -438,13 +437,11 @@ function shareDialog(src) {
     <div class="sharebtns">
       <button class="btn big" id="shPng">${ICON.down}<span>Скачать QR</span></button>
       <button class="btn grad big" id="shSend">${ICON.share}<span>Отправить</span></button>
-      ${b3dId ? `<button class="btn big b3dfull" id="shB3d" title="Скачать b3d: скрипт для Базиса-Мебельщика построит эту модель и сам сохранит её файлом .b3d">${ICON.down}<span>Скачать b3d — открыть в Базисе</span></button>` : ''}
     </div>
     <p class="hint" id="shHint"></p>`, box => {
     draw(box);
     box.querySelectorAll('.sw button').forEach(b => { b.onclick = () => { client = b.dataset.k === 'c'; draw(box); }; });
     box.querySelector('#shLink').onclick = e => e.target.select();
-    const sb3 = box.querySelector('#shB3d'); if (sb3) sb3.onclick = () => { closeDialog(); toB3d(b3dId, name, sb3); };
     box.querySelector('#shCopy').onclick = async () => { toast(await copyText(link(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
     box.querySelector('#shPng').onclick = async () => {
       // #16: чистый QR без 3D-картинки — только название, код и ссылка.
@@ -475,7 +472,7 @@ async function modelCardAction(e, after) {
   const card = btn.closest('.mcard'); if (!card) return false;
   const { id, code, name, ord } = card.dataset;
   if (act === 'b3d') { toB3d(id, name, btn); return true; }
-  if (act === 'share') { if (!code) { toast('У модели пока нет ссылки — откройте её один раз'); return true; } shareDialog({ name, ord, code, id, p100: !!card.querySelector('[data-act=b3d]') }); return true; }
+  if (act === 'share') { if (!code) { toast('У модели пока нет ссылки — откройте её один раз'); return true; } shareDialog({ name, ord, code }); return true; }
   if (!confirm(`Удалить модель «${name}»? Отменить нельзя.`)) return true;
   btn.disabled = true;
   try { await api.deleteModel(id); toast('✓ Модель удалена'); if (after) after(); }
@@ -525,9 +522,9 @@ const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Mat
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
-    ${isP100(m) ? `<button class="micon b3d" data-act="b3d" title="Скачать b3d: скрипт для Базиса-Мебельщика построит эту модель и сам сохранит её файлом .b3d">${ICON.down}<span>b3d</span></button>` : ''}
-    <button class="micon" data-act="share" title="Поделиться">${ICON.share}</button>
-    <button class="micon del" data-act="del" title="Удалить">${ICON.trash}</button>
+    ${isP100(m) ? `<button class="mbtn b3d" data-act="b3d" title="Скачать b3d: скрипт для Базиса-Мебельщика построит эту модель и сам сохранит её файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
+    <button class="mbtn share" data-act="share" title="Ссылка и QR для клиента или цеха">${ICON.share}<span>Поделиться</span></button>
+    <button class="mbtn del" data-act="del" title="Удалить модель">${ICON.trash}<span>Удалить</span></button>
   </div>
 </div>`;
 

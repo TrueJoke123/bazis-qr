@@ -1006,7 +1006,6 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 /* «Скачать b3d» на карточке и в окне «Поделиться» */
 .micon.b3d { display: inline-flex; align-items: center; gap: 3px; }
 .micon.b3d svg { width: 14px; height: 14px; }
-.sharebtns .b3dfull { grid-column: 1 / -1; }
 
 /* «Сотрудничество» внизу главной (текст и контакты меняют админы) */
 .coop { display: flex; align-items: center; gap: 18px; max-width: 920px; margin: 34px auto 10px; padding: 18px 22px; border-radius: 18px; text-align: left; }
@@ -1053,3 +1052,14 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .rve-h .sp, .rve-acts .sp { flex: 1; }
 .rve-b { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .rve-acts { display: flex; align-items: center; gap: 8px; }
+
+/* Карточка модели: три отдельные кнопки внизу — «Скачать b3d» (PRO100), «Поделиться», «Удалить» */
+.mcard .mcard-acts { position: static; opacity: 1; transform: none; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.mbtn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: background .2s, border-color .2s, color .2s; }
+.mbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mbtn.b3d { background: linear-gradient(135deg, #6d8bff, #b06dff); border-color: transparent; color: #fff; }
+.mbtn.b3d:hover { filter: brightness(1.08); }
+.mbtn.share:hover { border-color: var(--accent, #6d8bff); color: var(--accent, #6d8bff); }
+.mbtn.del { flex: 0 1 auto; color: #d9484d; }
+.mbtn.del:hover { border-color: #e5484d; background: rgba(229, 72, 77, .1); }
+.mbtn:disabled { opacity: .5; cursor: default; }
