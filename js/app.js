@@ -593,7 +593,7 @@ async function scriptsPage() {
   let list = [], orders = [], users = [], fail = '';
   try { [list, orders, users] = await Promise.all([api.listScripts(), api.listOrders(), api.listUsers().catch(() => [])]); }
   catch (x) { fail = dbErr(x); }
-  if (fail) { $('#home').innerHTML = `<div class="doc"><h1>Скрипты</h1><p class="muted">${esc(fail)}</p><p class="hint">Нужно выполнить backend/schema5.sql в Supabase.</p></div>`; return; }
+  if (fail) { $('#home').innerHTML = `<div class="doc"><h1>Скрипты</h1><p class="muted">Раздел ещё не включён на сервере: нужно выполнить backend/schema5.sql в Supabase → SQL Editor.</p></div>`; return; }
   const who = Object.fromEntries(users.map(u => [u.id, u.first_name ? u.first_name + ' (' + u.login + ')' : u.login]));
   const free = list.filter(x => x.kind === 'free'), paid = list.filter(x => x.kind === 'paid');
   const fresh = orders.filter(o => o.status === 'new').length;
