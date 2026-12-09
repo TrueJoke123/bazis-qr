@@ -74,7 +74,7 @@ export function playReview(viewer, model, review, { canEdit, onEdit } = {}) {
     }
     const pin = $('.rvw-pin');
     const sp = st.pinAt && viewer.toScreen(st.pinAt);
-    if (sp && sp.x > 0 && sp.y > 0 && sp.x < innerWidth && sp.y < innerHeight) {
+    if (sp && sp.x > 20 && sp.y > 110 && sp.x < innerWidth - 20 && sp.y < innerHeight) {
       const r = host.getBoundingClientRect();
       pin.hidden = false; pin.style.transform = `translate(${sp.x - r.left}px, ${sp.y - r.top}px)`;
     } else pin.hidden = true;

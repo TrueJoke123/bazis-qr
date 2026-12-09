@@ -1045,7 +1045,7 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .rvw-pin::after { content: ''; position: absolute; left: -1px; top: -18px; width: 2px; height: 18px; background: #8a7bff; }
 @keyframes rvwPulse { 50% { box-shadow: 0 0 0 12px color-mix(in srgb, #6d8bff 10%, transparent); } }
 @media (max-width: 640px) { .rvw-card { left: 10px; right: 10px; width: auto; bottom: 12px; } .rvw-t { font-size: 17px; } }
-.rve-list { display: flex; flex-direction: column; gap: 10px; max-height: 52vh; overflow: auto; padding-right: 4px; }
+.rve-list { display: flex; flex-direction: column; gap: 10px; }
 .rve-row { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .rve-row.off { opacity: .55; }
 .rve-row.off .rve-b { display: none; }

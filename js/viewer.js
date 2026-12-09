@@ -704,8 +704,12 @@ export class Viewer {
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
     const r = Math.max(s.length() / 2, 300);
     const vf = THREE.MathUtils.degToRad(this.camera.fov / 2), hf = Math.atan(Math.tan(vf) * this.camera.aspect);
-    const dist = r / Math.sin(Math.min(vf, hf)) * 1.08;
-    const d0 = new THREE.Vector3(0.42 * side, 0.32, 1).normalize();
+    const dist = r / Math.sin(Math.min(vf, hf)) * 1.3;
+    // Смотрим на блок со стороны комнаты: от блока к центру изделия (угловые кухни — боковые шкафы сбоку),
+    // плюс немного спереди и сверху. Прямой ряд — просто спереди-сбоку.
+    const mc = this.bbox.getCenter(new THREE.Vector3()), h = mc.clone().sub(c); h.y = 0;
+    const d0 = h.length() > Math.max(250, r * 0.6) ? h.normalize().multiplyScalar(0.9).add(new THREE.Vector3(0, 0.38, 0.55)).normalize()
+      : new THREE.Vector3(0.42 * side, 0.32, 1).normalize();
     this.camera.near = Math.min(this.camera.near, dist / 100); this.camera.far = Math.max(this.camera.far, dist * 20); this.camera.updateProjectionMatrix();
     const fromT = this.controls.target.clone(), fromOff = this.camera.position.clone().sub(fromT);
     const r0 = fromOff.length(), dir0 = fromOff.clone().normalize();
