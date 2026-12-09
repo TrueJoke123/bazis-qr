@@ -944,3 +944,24 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .tourbar .hts button.on { background: var(--accent); color: #fff; }
 @media (max-width: 760px) { .tourbar .tip { display: none; } }
 .tourpick { flex-wrap: wrap; gap: 8px; }
+/* анкета профиля */
+.frow2 { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+.frow2[hidden] { display: none !important; }
+.form select { font: inherit; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink, inherit); }
+/* «Скрипты» */
+.slist { display: grid; gap: 12px; margin-top: 14px; }
+.scard { padding: 16px 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); }
+.scard p { margin: 8px 0; line-height: 1.45; }
+.sch { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sch b { font-size: 16px; }
+.sprice { font-weight: 800; color: var(--accent); margin-top: 4px; }
+.sacts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sacts .sp, .sch .sp { flex: 1; }
+.ost { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.ocard.st-new { border-color: var(--accent); }
+.ofiles { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.oform { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+.oform textarea, .oform .sacts { grid-column: 1 / -1; }
+.form textarea, .oform textarea { font: inherit; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: inherit; resize: vertical; }
+.oform select { padding: 7px 10px; }
+@media (max-width: 640px) { .oform { grid-template-columns: 1fr; } }

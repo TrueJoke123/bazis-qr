@@ -140,6 +140,38 @@ async function refreshMe() {
   return me;
 }
 
+// Анкета профиля: Имя, Пол, Страна, Город — обязательны (schema5.sql).
+const COUNTRIES = ['Казахстан', 'Россия', 'Узбекистан', 'Кыргызстан', 'Беларусь', 'Таджикистан', 'Азербайджан', 'Армения', 'Грузия', 'Украина', 'Молдова', 'Туркменистан', 'Монголия', 'Турция', 'Германия', 'США'];
+const infoReady = () => !!(me && 'first_name' in me);                 // в базе уже есть поля анкеты
+const infoMissing = () => infoReady() && !(me.first_name && me.gender && me.country && me.city);
+function infoFields(v = {}, cls = '') {
+  return `<label class="${cls}">Имя<input name="first_name" value="${esc(v.first_name || '')}" maxlength="60" autocomplete="given-name"></label>
+    <div class="frow2 ${cls}"><label>Пол<select name="gender"><option value="">—</option><option value="m"${v.gender === 'm' ? ' selected' : ''}>Мужской</option><option value="f"${v.gender === 'f' ? ' selected' : ''}>Женский</option></select></label>
+    <label>Страна<input name="country" value="${esc(v.country || '')}" maxlength="60" list="countryList" autocomplete="country-name"></label></div>
+    <label class="${cls}">Город<input name="city" value="${esc(v.city || '')}" maxlength="60" autocomplete="address-level2"></label>
+    <datalist id="countryList">${COUNTRIES.map(c => `<option value="${c}">`).join('')}</datalist>`;
+}
+function readInfo(f) {
+  const v = { first_name: f.first_name.value.trim(), gender: f.gender.value, country: f.country.value.trim(), city: f.city.value.trim() };
+  if (v.first_name.length < 2) throw new Error('Укажите имя');
+  if (!v.gender) throw new Error('Укажите пол');
+  if (v.country.length < 2) throw new Error('Укажите страну');
+  if (v.city.length < 2) throw new Error('Укажите город');
+  return v;
+}
+// Обязательная анкета для тех, кто зарегистрировался раньше (или через скрипт Базиса).
+function infoDialog() {
+  dialog(`<h2>Расскажите о себе</h2><p class="muted">Заполните, пожалуйста, анкету — это обязательно для всех аккаунтов PROFI3D.</p>
+    <form class="form" id="infoForm">${infoFields(me)}<div class="err"></div><button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button></form>`, box => {
+    const f = box.querySelector('#infoForm'), err = f.querySelector('.err');
+    f.onsubmit = async e => {
+      e.preventDefault(); err.textContent = '';
+      try { const v = readInfo(f); await api.setMyInfo(v); Object.assign(me, v); closeDialog(); toast('✓ Спасибо!'); }
+      catch (x) { err.textContent = dbErr(x); }
+    };
+  });
+}
+
 // Форма входа / регистрации с переключателем.
 function authForm() {
   return `<div class="authwrap">
@@ -148,6 +180,7 @@ function authForm() {
       <label>Логин<input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
       <label>Пароль<input name="pass" type="password" autocomplete="current-password" required></label>
       <label class="upOnly" hidden><span>Почта <span class="muted">(по желанию, для сброса пароля)</span></span><input name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false"></label>
+      ${infoFields({}, 'upOnly')}
       <div class="err"></div>
       <button class="btn grad big" type="submit"><span class="btxt">Войти</span></button>
       <button type="button" class="linkbtn inOnly" id="forgotBtn">Забыли пароль?</button>
@@ -178,7 +211,7 @@ function bindAuth(root, onDone) {
     const btn = form.querySelector('button[type=submit]'), err = form.querySelector('.err');
     btn.disabled = true; err.textContent = '';
     try {
-      if (form.dataset.mode === 'up') await api.signUp(form.login.value, form.pass.value, form.email.value);
+      if (form.dataset.mode === 'up') await api.signUp(form.login.value, form.pass.value, form.email.value, readInfo(form));
       else await api.signIn(form.login.value, form.pass.value);
       await refreshMe();
       if (onDone) onDone();
@@ -528,6 +561,7 @@ function startPage() {
       ${tile('stOpen', ICON.qr, 'Открыть по ссылке', 'Вставьте ссылку на модель или код из QR', '')}
       ${tile('stBrand', ICON.user, 'Профиль и бренд', 'Логотип и название — в ссылках для клиентов', '')}
       ${tile('stHelp', ICON.cube, 'Справка', 'Как пользоваться 3D-просмотрщиком', '')}
+      ${admin ? tile('stScr', ICON.down, 'Скрипты', 'Бесплатные и платные скрипты для Базиса, заказ своего (пока видят только админы)', './?scripts=1') : ''}
       ${admin ? tile('stAdm', ICON.list, 'Управление', 'Пользователи, модели, поддержка (админ)', './?admin=1') : ''}
     </div></div>`;
   $('#stBazis').onclick = () => dialog(`<h2>Загрузка из Базиса</h2>
@@ -546,6 +580,110 @@ function startPage() {
       location.href = './?' + m[1] + '=' + encodeURIComponent(m[2]);
     };
     box.querySelector('#opGo').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+  });
+}
+
+// «Скрипты»: каталог (бесплатные / платные) и «Заказать скрипт». Пока виден только администраторам.
+let scriptsTab = ['free', 'paid', 'orders'].includes(params.get('t')) ? params.get('t') : 'free';
+const ORDER_ST = { new: 'новый', quoted: 'ответ отправлен', accepted: 'клиент согласен', done: 'выполнен', declined: 'отказ' };
+async function scriptsPage() {
+  $('#home').hidden = false;
+  if (!me || me.role !== 'admin') { $('#home').innerHTML = '<div class="doc"><h1>Скрипты</h1><p class="muted">Раздел скоро откроется.</p><p><a href="./">← На главную</a></p></div>'; return; }
+  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
+  let list = [], orders = [], users = [], fail = '';
+  try { [list, orders, users] = await Promise.all([api.listScripts(), api.listOrders(), api.listUsers().catch(() => [])]); }
+  catch (x) { fail = dbErr(x); }
+  if (fail) { $('#home').innerHTML = `<div class="doc"><h1>Скрипты</h1><p class="muted">${esc(fail)}</p><p class="hint">Нужно выполнить backend/schema5.sql в Supabase.</p></div>`; return; }
+  const who = Object.fromEntries(users.map(u => [u.id, u.first_name ? u.first_name + ' (' + u.login + ')' : u.login]));
+  const free = list.filter(x => x.kind === 'free'), paid = list.filter(x => x.kind === 'paid');
+  const fresh = orders.filter(o => o.status === 'new').length;
+  const card = x => `<div class="scard" data-id="${x.id}">
+      <div class="sch"><b>${esc(x.title)}</b>${x.version ? `<span class="muted">v${esc(x.version)}</span>` : ''}<span class="sp"></span>
+        <span class="srctag ${x.visible ? 'p100' : 'bz'}" title="${x.visible ? 'Пользователи видят этот скрипт' : 'Пока видят только администраторы'}">${x.visible ? 'виден всем' : 'скрыт'}</span></div>
+      ${x.kind === 'paid' ? `<div class="sprice">${esc(x.price || 'цена по запросу')}</div>` : ''}
+      <p>${esc(x.descr || '').replace(/\n/g, '<br>')}</p>
+      <div class="sacts">${x.file_path ? `<button class="btn sm grad" data-dl="${x.id}">${ICON.down}<span>${esc(x.file_name || 'Скачать')}</span></button>` : ''}
+        ${x.video_url ? `<a class="btn sm ghost" href="${esc(x.video_url)}" target="_blank" rel="noopener">▶ Видео</a>` : ''}<span class="sp"></span>
+        <button class="btn sm ghost" data-ed="${x.id}">Изменить</button><button class="btn sm ghost" data-rm="${x.id}">Удалить</button></div></div>`;
+  const ocard = o => `<div class="scard ocard st-${o.status}" data-id="${o.id}">
+      <div class="sch"><b>${esc(o.title)}</b><span class="muted">${esc(who[o.author] || '—')} · ${new Date(o.created_at).toLocaleString('ru-RU')}</span><span class="sp"></span><span class="ost">${ORDER_ST[o.status] || o.status}</span></div>
+      <p>${esc(o.body).replace(/\n/g, '<br>')}</p>${o.contact ? `<p class="muted">Связь: ${esc(o.contact)}</p>` : ''}
+      ${(o.files || []).length ? `<div class="ofiles">${o.files.map((f, i) => `<button class="btn sm ghost" data-of="${o.id}:${i}">📎 ${esc(f.name)}</button>`).join('')}</div>` : ''}
+      <form class="oform"><input name="price" placeholder="Стоимость" value="${esc(o.price || '')}"><input name="term" placeholder="Срок" value="${esc(o.term || '')}">
+        <select name="status">${Object.entries(ORDER_ST).map(([k, v]) => `<option value="${k}"${(o.status === 'new' ? 'quoted' : o.status) === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
+        <textarea name="reply" rows="2" placeholder="Комментарий для заказчика">${esc(o.reply || '')}</textarea>
+        <div class="sacts"><button class="btn sm grad" type="submit">Отправить ответ</button><span class="sp"></span><button class="btn sm ghost" type="button" data-orm="${o.id}">Удалить</button></div></form></div>`;
+  const body = scriptsTab === 'orders' ? (orders.map(ocard).join('') || '<p class="muted">Заказов пока нет.</p>')
+    : ((scriptsTab === 'free' ? free : paid).map(card).join('') || '<p class="muted">Пока пусто. Нажмите «Добавить скрипт».</p>');
+  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>Администратор · пользователи раздел пока не видят</small><h1>Скрипты</h1></div><span class="sp"></span>
+      <button class="btn ghost sm" id="scAdd">＋ <span>Добавить скрипт</span></button><button class="btn grad sm" id="scOrder">${ICON.cube}<span>Заказать скрипт</span></button></div>
+    <div class="wtabs"><button data-t="free" class="${scriptsTab === 'free' ? 'on' : ''}">Бесплатные <i>${free.length}</i></button><button data-t="paid" class="${scriptsTab === 'paid' ? 'on' : ''}">Платные <i>${paid.length}</i></button><button data-t="orders" class="${scriptsTab === 'orders' ? 'on' : ''}">Заказы <i>${orders.length}${fresh ? ' · новых ' + fresh : ''}</i></button></div>
+    <div class="slist">${body}</div></div>`;
+  const H = $('#home');
+  H.querySelectorAll('.wtabs [data-t]').forEach(b => { b.onclick = () => { scriptsTab = b.dataset.t; scriptsPage(); }; });
+  $('#scAdd').onclick = () => scriptEdit({ kind: scriptsTab === 'paid' ? 'paid' : 'free' });
+  $('#scOrder').onclick = () => orderDialog();
+  H.querySelector('.slist').onclick = async e => {
+    const t = e.target.closest('[data-dl],[data-ed],[data-rm],[data-of],[data-orm]'); if (!t) return;
+    const byId = id => list.find(x => x.id === +id), oById = id => orders.find(x => x.id === +id);
+    try {
+      if (t.dataset.dl) location.href = await api.scriptFileUrl(byId(t.dataset.dl).file_path);
+      if (t.dataset.ed) scriptEdit(byId(t.dataset.ed));
+      if (t.dataset.rm && confirm('Удалить скрипт «' + byId(t.dataset.rm).title + '»?')) { await api.deleteScript(byId(t.dataset.rm)); toast('✓ Удалено'); scriptsPage(); }
+      if (t.dataset.of) { const [id, i] = t.dataset.of.split(':'); window.open(await api.orderFileUrl(oById(id).files[+i].path), '_blank', 'noopener'); }
+      if (t.dataset.orm && confirm('Удалить заказ вместе с файлами?')) { await api.deleteOrder(oById(t.dataset.orm)); toast('✓ Удалено'); scriptsPage(); }
+    } catch (x) { toast('Ошибка: ' + dbErr(x)); }
+  };
+  H.querySelectorAll('.oform').forEach(f => {
+    f.onsubmit = async e => {
+      e.preventDefault(); const id = +f.closest('.ocard').dataset.id;
+      try { await api.answerOrder(id, f.price.value, f.term.value, f.reply.value, f.status.value); toast('✓ Ответ отправлен — заказчик получит уведомление'); scriptsPage(); }
+      catch (x) { toast('Ошибка: ' + dbErr(x)); }
+    };
+  });
+}
+function scriptEdit(x) {
+  dialog(`<h2>${x.id ? 'Изменить скрипт' : 'Новый скрипт'}</h2><form class="form" id="scForm">
+    <div class="sw" id="scKind"><button type="button" data-k="free" class="${x.kind !== 'paid' ? 'on' : ''}">Бесплатный</button><button type="button" data-k="paid" class="${x.kind === 'paid' ? 'on' : ''}">Платный</button></div>
+    <label>Название<input name="title" value="${esc(x.title || '')}" maxlength="120" required></label>
+    <label>Описание<textarea name="descr" rows="5" maxlength="4000">${esc(x.descr || '')}</textarea></label>
+    <div class="frow2"><label>Версия<input name="version" value="${esc(x.version || '')}" maxlength="20"></label><label class="pOnly">Цена<input name="price" value="${esc(x.price || '')}" maxlength="60" placeholder="например 5 000 ₸"></label></div>
+    <label>Видео (ссылка)<input name="video_url" value="${esc(x.video_url || '')}" maxlength="300" placeholder="https://youtube.com/…"></label>
+    <label>Файл скрипта ${x.file_name ? `<span class="muted">(сейчас: ${esc(x.file_name)})</span>` : ''}<input name="file" type="file"></label>
+    <label class="chk"><input name="visible" type="checkbox"${x.visible ? ' checked' : ''}> Показывать пользователям</label>
+    <div class="err"></div><button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button></form>`, box => {
+    const f = box.querySelector('#scForm'), err = f.querySelector('.err'); let kind = x.kind === 'paid' ? 'paid' : 'free';
+    const sk = () => { box.querySelectorAll('#scKind button').forEach(b => b.classList.toggle('on', b.dataset.k === kind)); box.querySelector('.pOnly').hidden = kind !== 'paid'; };
+    box.querySelectorAll('#scKind button').forEach(b => { b.onclick = () => { kind = b.dataset.k; sk(); }; }); sk();
+    f.onsubmit = async e => {
+      e.preventDefault(); const btn = f.querySelector('[type=submit]'); btn.disabled = true; err.textContent = '';
+      try {
+        const v = /^https?:\/\//i.test(f.video_url.value.trim()) ? f.video_url.value.trim() : null;
+        await api.saveScript({ id: x.id, kind, title: f.title.value.trim(), descr: f.descr.value.trim() || null, version: f.version.value.trim() || null,
+          price: kind === 'paid' ? f.price.value.trim() || null : null, video_url: v, visible: f.visible.checked, file_path: x.file_path || null, file_name: x.file_name || null }, f.file.files[0]);
+        closeDialog(); scriptsTab = kind; toast('✓ Сохранено'); scriptsPage();
+      } catch (x2) { err.textContent = dbErr(x2); btn.disabled = false; }
+    };
+  });
+}
+function orderDialog() {
+  if (!me) { accDialog(); return; }
+  dialog(`<h2>Заказать скрипт</h2><p class="muted">Опишите, что должен делать скрипт. Приложите фото или видео — так быстрее понять задачу. Администраторы ответят стоимостью и сроком (придёт уведомление 🔔).</p>
+    <form class="form" id="orForm"><label>Что нужно<input name="title" maxlength="120" placeholder="Например: расстановка полкодержателей" required></label>
+    <label>Описание задачи<textarea name="body" rows="6" maxlength="6000" required></textarea></label>
+    <label>Как с вами связаться <span class="muted">(по желанию)</span><input name="contact" maxlength="120" placeholder="телефон, WhatsApp, Telegram"></label>
+    <label>Фото и видео <span class="muted">(до 10 файлов, до 50 МБ каждый)</span><input name="files" type="file" multiple accept="image/*,video/*,.pdf,.b3d,.js"></label>
+    <div class="err"></div><button class="btn grad big" type="submit"><span class="btxt">Отправить заказ</span></button></form>`, box => {
+    const f = box.querySelector('#orForm'), err = f.querySelector('.err');
+    f.onsubmit = async e => {
+      e.preventDefault(); const btn = f.querySelector('[type=submit]'); err.textContent = '';
+      const files = [...f.files.files];
+      if (files.length > 10) { err.textContent = 'Не больше 10 файлов'; return; }
+      const big = files.find(x => x.size > 50 * 1024 * 1024); if (big) { err.textContent = '«' + big.name + '» больше 50 МБ'; return; }
+      btn.disabled = true; f.querySelector('.btxt').textContent = files.length ? 'Загружаю файлы…' : 'Отправляю…';
+      try { await api.orderScript({ title: f.title.value.trim(), body: f.body.value.trim(), contact: f.contact.value.trim(), files }); closeDialog(); toast('✓ Заказ отправлен. Ответ придёт в уведомления', 4000); if (params.get('scripts')) { scriptsTab = 'orders'; scriptsPage(); } }
+      catch (x) { err.textContent = dbErr(x); btn.disabled = false; f.querySelector('.btxt').textContent = 'Отправить заказ'; }
+    };
   });
 }
 
@@ -1925,7 +2063,7 @@ async function sendReply(x, txt) {
   return api.sendSupport({ name: who, contact: '', body: 'Ответ на сообщение поддержки «' + String(x.body || '').slice(0, 120) + '»: ' + txt, page: location.href });
 }
 function bellDialog() {
-  const icon = k => k === 'note' ? '💬' : k === 'support' ? '🛟' : '✉️';
+  const icon = k => k === 'note' ? '💬' : k === 'support' ? '🛟' : /^order/.test(k) ? '🧩' : '✉️';
   const adm = me && me.role === 'admin';
   const del = x => adm ? `<button type="button" class="nfdel" data-del="${x.id}" title="${x.kind === 'note' && x.ref ? 'Удалить комментарий (и из модели)' : 'Удалить уведомление'}">🗑</button>` : '';
   const list = () => notifs.length ? `<div class="notifs">${notifs.map(x => `<div role="button" tabindex="0" class="nf${x.read ? '' : ' new'}" data-id="${x.id}">
@@ -1982,6 +2120,12 @@ function bellDialog() {
       const x = notifs.find(n => String(n.id) === it.dataset.id); if (!x) return;
       if (x.kind === 'note' && x.model) location.href = './?id=' + x.model + '&notes=1';
       else if (x.kind === 'support') location.href = './?admin=1&support=1';
+      else if (x.kind === 'order' && adm) location.href = './?scripts=1&t=orders';
+      else if (x.kind === 'order-reply' && x.ref) dialog(`<h2>${esc(x.title)}</h2><p>${esc(x.body || '')}</p><p class="muted">Подходят стоимость и срок?</p>
+        <div class="frow"><button class="btn grad" data-ok>Согласен</button><button class="btn ghost" data-no>Отказаться</button></div><p class="err"></p>`, b2 => {
+        const go = async ok => { try { await api.decideOrder(+x.ref, ok); closeDialog(); toast(ok ? '✓ Администратор получит ваше согласие' : 'Заказ отменён'); } catch (er) { b2.querySelector('.err').textContent = dbErr(er); } };
+        b2.querySelector('[data-ok]').onclick = () => go(true); b2.querySelector('[data-no]').onclick = () => go(false);
+      });
     };
   });
   const unread = notifs.filter(x => !x.read).map(x => x.id);
@@ -2117,7 +2261,8 @@ function brandDialog() {
   dialog(`<h2>Профиль и бренд</h2>
     <p class="muted">Название и логотип показываются в шапке вместо «PROFI3D» — у вас и у клиентов по вашим ссылкам.</p>
     <form class="form" id="brForm">
-      <label>Ваше имя<input name="display" value="${esc(me.display_name || '')}" maxlength="60" placeholder="${esc(me.login)}"></label>
+      ${infoReady() ? infoFields(me) : ''}
+      <label>Подпись для клиентов<input name="display" value="${esc(me.display_name || '')}" maxlength="60" placeholder="${esc(me.first_name || me.login)}"></label>
       <label>Название компании (бренд)<input name="brand" value="${esc(me.brand_name || '')}" maxlength="40" placeholder="Например: Мебель на заказ"></label>
       <div class="logorow"><span class="lprev" id="lPrev">${logo ? `<img src="${esc(logo)}" alt="">` : '<i>нет логотипа</i>'}</span>
         <label class="btn sm">Загрузить логотип<input type="file" accept="image/*" id="lFile" hidden></label>
@@ -2148,6 +2293,7 @@ function brandDialog() {
       e.preventDefault();
       const btn = f.querySelector('button[type=submit]'); btn.disabled = true; err.textContent = '';
       try {
+        if (infoReady()) { const v = readInfo(f); await api.setMyInfo(v); Object.assign(me, v); }
         await api.setMyBrand(f.display.value, f.brand.value, logo);
         setNeon(neon, true);
         let saved = true; try { await api.setMyNeon(neon); } catch { saved = false; }
@@ -2204,6 +2350,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
 (async function init() {
   await refreshMe();
   if (!(params.get('s') && params.get('f') !== '1') && !params.get('reset')) setTimeout(() => whatsNew(false), 1200);
+  if (infoMissing() && !params.get('s') && !params.get('reset')) setTimeout(infoDialog, 1800);
   refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) { refreshBell(); refreshAdmBadge(); } }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
   if (me && me.brand_neon && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
@@ -2211,7 +2358,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы и ссылки клиента.
   { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
-    const onStart = !['id', 's', 'my', 'admin', 'all', 'p100', 'reset', 'm'].some(k => sp.has(k));
+    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'reset', 'm'].some(k => sp.has(k));
     if (nav && !onStart && !(sp.get('s') && sp.get('f') !== '1') && !CLIENT) {
       nav.hidden = false;
       if (W) $('#navHome').href = './?w=' + W;
@@ -2225,6 +2372,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (params.get('reset')) return resetPasswordPage();
   if (params.get('s')) return openShared(params.get('s'), params.get('f') === '1');
   if (params.get('admin') === '1') return adminPage();
+  if (params.get('scripts')) return scriptsPage();
   if (params.get('all')) return allFolders(params.get('all'));
   if (params.get('p100')) return pro100Bridge(params.get('p100'), params.get('k') || '');
   if (params.get('id')) return openSupaModel(params.get('id'));

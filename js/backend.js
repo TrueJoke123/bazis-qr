@@ -30,7 +30,7 @@ function authError(e) {
 
 // ---------------------------------------------------------------- аккаунт
 // Регистрация: логин + пароль, почта по желанию (нужна только для восстановления).
-export async function signUp(login, password, email) {
+export async function signUp(login, password, email, info) {
   login = normLogin(login);
   if (!validLogin(login)) throw new Error('Логин: латинские буквы, цифры, «-» или «_», 3–32 символа');
   if (!password || password.length < 6) throw new Error('Пароль не короче 6 символов');
@@ -39,7 +39,7 @@ export async function signUp(login, password, email) {
   const { data, error } = await sb.auth.signUp({
     email: authEmail,
     password,
-    options: { data: { login, real_email: email } }
+    options: { data: { login, real_email: email, ...(info || {}) } }
   });
   if (error) throw new Error(authError(error));
   return data;
@@ -318,4 +318,83 @@ export async function listSupport() {
 export async function answerSupport(id, reply) {
   const { error } = await sb.rpc('answer_support', { p_id: id, p_reply: reply });
   if (error) throw new Error(error.message);
+}
+
+// ---------------------------------------------------------------- анкета профиля (schema5.sql)
+export async function setMyInfo({ first_name, gender, country, city }) {
+  const { error } = await sb.rpc('set_my_info', { p_name: first_name || '', p_gender: gender || '', p_country: country || '', p_city: city || '' });
+  if (error) throw new Error(error.message);
+}
+
+// ---------------------------------------------------------------- каталог «Скрипты» и заказы (schema5.sql)
+export async function listScripts() {
+  const { data, error } = await sb.from('scripts').select('*').order('sort').order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+export async function saveScript(row, file) {
+  row = { ...row, updated_at: new Date().toISOString() };
+  if (file) {
+    const ext = ((file.name.match(/\.([a-z0-9]{1,8})$/i) || [])[1] || 'bin').toLowerCase();
+    const path = 'files/' + crypto.randomUUID() + '.' + ext;
+    const { error } = await sb.storage.from('scripts').upload(path, file, { contentType: file.type || 'application/octet-stream' });
+    if (error) throw new Error('Файл не загрузился: ' + error.message);
+    if (row.file_path) await sb.storage.from('scripts').remove([row.file_path]);
+    row.file_path = path; row.file_name = file.name.slice(0, 120);
+  }
+  const id = row.id; delete row.id; delete row.created_at;
+  const q = id ? sb.from('scripts').update(row).eq('id', id) : sb.from('scripts').insert(row);
+  const { error } = await q;
+  if (error) throw new Error(error.message);
+}
+export async function deleteScript(row) {
+  if (row.file_path) await sb.storage.from('scripts').remove([row.file_path]);
+  const { error } = await sb.from('scripts').delete().eq('id', row.id);
+  if (error) throw new Error(error.message);
+}
+export async function scriptFileUrl(path) {
+  const { data, error } = await sb.storage.from('scripts').createSignedUrl(path, 600);
+  if (error) throw new Error(error.message);
+  return data.signedUrl;
+}
+export async function orderScript({ title, body, contact, files }) {
+  const list = [];
+  if (files && files.length) {
+    const dir = 'in/' + crypto.randomUUID() + '/';
+    let i = 0;
+    for (const f of files) {
+      const ext = ((f.name.match(/\.([a-z0-9]{1,8})$/i) || [])[1] || 'bin').toLowerCase();
+      const path = dir + (++i) + '.' + ext;
+      const { error } = await sb.storage.from('orders').upload(path, f, { contentType: f.type || 'application/octet-stream', upsert: false });
+      if (error) throw new Error('Файл «' + f.name + '» не загрузился: ' + error.message);
+      list.push({ path, name: f.name.slice(0, 120), size: f.size, type: f.type || '' });
+    }
+  }
+  const { data, error } = await sb.rpc('order_script', { p_title: title, p_body: body, p_contact: contact || '', p_files: list });
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function listOrders() {
+  const { data, error } = await sb.from('script_orders').select('*').order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+export async function answerOrder(id, price, term, reply, status) {
+  const { error } = await sb.rpc('answer_order', { p_id: id, p_price: price || '', p_term: term || '', p_reply: reply || '', p_status: status || 'quoted' });
+  if (error) throw new Error(error.message);
+}
+export async function decideOrder(id, accept) {
+  const { error } = await sb.rpc('decide_order', { p_id: id, p_accept: !!accept });
+  if (error) throw new Error(error.message);
+}
+export async function deleteOrder(row) {
+  const paths = (row.files || []).map(f => f.path).filter(Boolean);
+  if (paths.length) await sb.storage.from('orders').remove(paths);
+  const { error } = await sb.rpc('delete_order', { p_id: row.id });
+  if (error) throw new Error(error.message);
+}
+export async function orderFileUrl(path) {
+  const { data, error } = await sb.storage.from('orders').createSignedUrl(path, 600);
+  if (error) throw new Error(error.message);
+  return data.signedUrl;
 }
