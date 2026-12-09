@@ -484,17 +484,32 @@ async function modelCardAction(e, after) {
 // Сайт кладёт в буфер обмена «PROFI3D:b3d:<id>»; PROFI3D, запущенный в новой модели Базиса, видит это,
 // скачивает модель из аккаунта, строит её и сохраняет готовый .b3d в «Документы → PROFI3D».
 async function toB3d(id, name) {
-  const tag = 'PROFI3D:b3d:' + id;
+  const tag = 'PROFI3D:b3d:' + id + ':' + Date.now();   // время — чтобы скрипт не брал старый выбор
   const ok = await copyText(tag);
   dialog(`<h2>Скачать b3d</h2><p class="muted">${esc(name || '')}</p>
     <p>${ok ? '✓ Модель выбрана для Базиса (скопирована в буфер обмена).' : 'Не удалось записать в буфер обмена — в Базисе PROFI3D покажет список ваших моделей PRO100.'}</p>
-    <ol class="steps"><li>Откройте Базис-Мебельщик и создайте <b>новую модель</b> («Файл → Новый»).</li>
-      <li>Запустите скрипт <b>PROFI3D</b> — тот же, которым выгружаете модели на сайт.</li>
+    <ol class="steps"><li>Откройте Базис-Мебельщик и создайте <b>новую модель</b> («Файл → Создать → Модель»).</li>
+      <li>Запустите скрипт <b>PROFI3D</b> из меню «Скрипты» — тот же, которым выгружаете модели на сайт. В списке будет выделена «${esc(name || '')}» — нажмите «Построить».</li>
       <li>Выберите материалы и нажмите «Построить и сохранить .b3d». Готовый файл <b>.b3d</b> появится в папке «Документы → PROFI3D» — папка откроется сама.</li></ol>
-    <p class="muted">Нужен скрипт PROFI3D версии 4.9 или новее: старый скрипт сам предложит обновиться. Ещё нет скрипта — скачайте его:</p>
+    <p class="muted">Скачивать для этого ничего не нужно. Нужен скрипт PROFI3D версии 4.9 или новее: старый скрипт сам предложит обновиться. Ещё нет скрипта — скачайте его:</p>
     <div class="sharebtns"><a class="btn big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скрипт PROFI3D</span></a>
       <button class="btn grad big" data-ok>Понятно</button></div>`, box => { box.querySelector('[data-ok]').onclick = closeDialog; });
 }
+
+// Сайт обновился, а вкладка открыта давно — предлагаем перезагрузить (иначе работает старый код).
+const SITE_VER = (import.meta.url.match(/[?&]v=(\d+)/) || [])[1] || '';
+let verAsked = 0;
+async function checkSiteVer() {
+  if (!SITE_VER || Date.now() - verAsked < 10 * 60000) return;
+  let v = '';
+  try { v = ((await (await fetch('index.html?t=' + Date.now(), { cache: 'no-store' })).text()).match(/app\.js\?v=(\d+)/) || [])[1] || ''; } catch {}
+  if (!v || v === SITE_VER) return;
+  verAsked = Date.now();
+  toast('Сайт обновился — <u id="verReload">обновить страницу</u>', 15000);
+  const a = document.getElementById('verReload'); if (a) a.onclick = e => { e.preventDefault(); location.reload(); };
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSiteVer(); });
+setInterval(checkSiteVer, 30 * 60000);
 
 // ------------------------------------------------------------ главная
 const mcard = (w, m, i) => `<a class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" href="?${w ? 'w=' + w + '&' : ''}m=${encodeURIComponent(m.id)}">
