@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#efe9e1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236d8bff'/%3E%3Cstop offset='1' stop-color='%23b06dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M16 2 29 9v14l-13 7-13-7V9z' fill='url(%23g)'/%3E%3Cpath d='M16 16 29 9M16 16 3 9M16 16v14' stroke='%23fff' stroke-opacity='.55' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/gost_a.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/app.css?v=202612081824">
+<link rel="stylesheet" href="css/app.css?v=202612091008">
 <script>try { var L = localStorage, t = L.getItem('bqr-theme'), n = L.getItem('bqr-neon'), d = document.documentElement;
   if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   var no = L.getItem('bqr-neon-' + t), ui = L.getItem('bqr-ui');
@@ -17,20 +17,20 @@
   if (/^#[0-9a-f]{6}$/i.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612081824",
-  "./js/assembly.js": "./js/assembly.js?v=202612081824",
-  "./js/build3d.js": "./js/build3d.js?v=202612081824",
-  "./js/backend.js": "./js/backend.js?v=202612081824",
-  "./js/drawing.js": "./js/drawing.js?v=202612081824",
-  "./js/i18n.js": "./js/i18n.js?v=202612081824",
-  "./js/labels.js": "./js/labels.js?v=202612081824",
-  "./js/layout.js": "./js/layout.js?v=202612081824",
-  "./js/model.js": "./js/model.js?v=202612081824",
-  "./js/smeta.js": "./js/smeta.js?v=202612081824",
-  "./js/photo.js": "./js/photo.js?v=202612081824",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612081824",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612081824",
-  "./js/viewer.js": "./js/viewer.js?v=202612081824",
+  "./js/app.js": "./js/app.js?v=202612091008",
+  "./js/assembly.js": "./js/assembly.js?v=202612091008",
+  "./js/build3d.js": "./js/build3d.js?v=202612091008",
+  "./js/backend.js": "./js/backend.js?v=202612091008",
+  "./js/drawing.js": "./js/drawing.js?v=202612091008",
+  "./js/i18n.js": "./js/i18n.js?v=202612091008",
+  "./js/labels.js": "./js/labels.js?v=202612091008",
+  "./js/layout.js": "./js/layout.js?v=202612091008",
+  "./js/model.js": "./js/model.js?v=202612091008",
+  "./js/smeta.js": "./js/smeta.js?v=202612091008",
+  "./js/photo.js": "./js/photo.js?v=202612091008",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612091008",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612091008",
+  "./js/viewer.js": "./js/viewer.js?v=202612091008",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
@@ -59,6 +59,7 @@
   </nav>
   <div class="actions">
     <button id="shareBtn" class="btn grad" hidden><svg viewBox="0 0 24 24"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg><span>Поделиться</span></button>
+    <button id="regBtn" class="btn grad" title="Создать аккаунт PROFI3D — бесплатно: свои модели из Базиса и PRO100, ссылки и QR для клиентов" hidden><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21c1.4-3.8 4-5.8 7-5.8"/><path d="M18 14v6M15 17h6"/></svg><span>Регистрация</span></button>
     <button id="accBtn" class="btn ghost" title="Аккаунт"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span id="accName">Войти</span></button>
     <button id="bellBtn" class="btn ghost icon bell" title="Уведомления" hidden><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><i class="bdg" id="bellCnt" hidden></i></button>
     <button id="supBtn" class="btn ghost icon" title="Поддержка — написать нам"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></button>
@@ -91,9 +92,13 @@
       <button id="bMore" class="tg more" title="Все инструменты: показать / спрятать" aria-label="Ещё инструменты">⋮</button>
       <button id="bOpen" class="tg" title="Открыть двери и выдвинуть ящики. Одну дверь или ящик — нажмите на неё колёсиком мыши или дважды щёлкните" hidden><i class="ic"><svg viewBox="0 0 24 24"><path d="M5 3h10v18H5z"/><path d="M15 5l4 1.5v11L15 19"/><circle cx="12" cy="12" r=".9"/></svg></i><span class="tx">Открыть</span></button>
       <button id="bObj" class="tg" title="Скрыть или показать блоки и детали"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></i><span class="tx">Объекты</span></button>
+      <button id="bUnhide" class="tg" hidden title="Восстановить скрытые элементы: снова показать все скрытые детали и блоки"><i class="ic"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l3 3"/></svg></i><span class="tx">Вернуть скрытые</span><b class="cnt" id="bUnhideN"></b></button>
+      <button id="bFind" title="Найти деталь по номеру позиции"><i class="ic"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg></i><span class="tx">Найти</span></button>
       <div class="grp">
         <button class="gbtn" title="Что показывать: присадка, фурнитура, тени, сетка, подсветка, стены"><i class="ic"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></i><span class="tx">Вид</span><b class="car">▾</b></button>
         <div class="pop glass">
+          <button id="bPersp" class="tg on" data-proj="persp" title="Перспектива: как видит глаз — дальнее меньше ближнего">Перспектива</button>
+          <button id="bAxo" class="tg" data-proj="axo" title="Аксонометрия: параллельная проекция без перспективных искажений, как на чертеже">Аксонометрия</button>
           <button id="bHoles" class="tg" title="Показать отверстия">Присадка</button>
           <button id="bFurn" class="tg on" title="Показать фурнитуру">Фурнитура</button>
           <button id="bShadow" class="tg" title="Тени от направленного света">Тени</button>
@@ -179,6 +184,6 @@
 </div>
 <div id="tip" class="tip" hidden></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612081824"></script>
+<script type="module" src="js/app.js?v=202612091008"></script>
 </body>
 </html>

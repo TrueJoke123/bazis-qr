@@ -208,7 +208,16 @@ export class Viewer {
         envMapIntensity: mirror ? (1.0 + mir01) : 0.4,
         transparent: true, opacity: glass ? glassOp : 1,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-      const mesh = new THREE.Mesh(geo, mat);
+      // Направление текстуры детали из Базиса: 1 — горизонтальное (ось X картинки вдоль X детали),
+      // 2 — вертикальное (картинка повёрнута на 90°: волокно вдоль высоты детали).
+      let mgeo = geo;
+      if (map && p.grain === 2 && mgeo.attributes.uv) {
+        mgeo = geo.clone();
+        const uv = mgeo.attributes.uv;
+        for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i), -u); }
+        uv.needsUpdate = true;
+      }
+      const mesh = new THREE.Mesh(mgeo, mat);
       mesh.castShadow = true; mesh.receiveShadow = true;
       if (!edges) {
         edges = new THREE.EdgesGeometry(geo, 25);
@@ -1575,6 +1584,15 @@ export class Viewer {
       const own = this.items.filter(it => !it.part.buy && !room.has(it.part) && it.obj.visible && it.box);
       const box = new THREE.Box3(); own.forEach(it => box.union(it.box));
       if (box.isEmpty()) { if (pod) pod.visible = podV; return { block: b, empty: true }; }
+      // Ноги и опоры — на чертеже всегда (даже на листе блока, где фурнитура скрыта): под изделием в его плане.
+      const legRe = /нож|опор|подпят|колес|колёс/i;
+      for (const it of this.items) {
+        if (!it.part.buy || !it.box || it.box.isEmpty() || !legRe.test((it.part.name || '') + ' ' + (it.part.path || ''))) continue;
+        const c = it.box.getCenter(new THREE.Vector3());
+        if (c.x < box.min.x - 30 || c.x > box.max.x + 30 || c.z < box.min.z - 30 || c.z > box.max.z + 30) continue;
+        if (it.box.min.y > box.min.y + 30) continue;
+        it.obj.visible = true; box.union(it.box);
+      }
       this.fit('iso', box, false); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
       if (pod) pod.visible = podV; if (this.grid) this.grid.visible = gr;
@@ -1792,6 +1810,28 @@ export class Viewer {
     return b.isEmpty() ? this.bbox.clone() : b;
   }
 
+  // Аксонометрия (параллельная проекция, без искажения перспективы) / перспектива.
+  // Камеру не меняем: узкий угол обзора (3°) с дальнего расстояния — на вид это аксонометрия,
+  // а вращение, зум, выбор деталей и размеры работают как прежде.
+  setProjection(axo) {
+    const cam = this.camera, tgt = this.controls.target, newF = axo ? 3 : 40;
+    this.axo = !!axo;
+    if (Math.abs(cam.fov - newF) < 0.01) return;
+    const k = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(newF / 2));
+    const off = cam.position.clone().sub(tgt).multiplyScalar(k), d = off.length();
+    cam.fov = newF; cam.position.copy(tgt).add(off);
+    cam.near = d / 100; cam.far = d * 20; cam.updateProjectionMatrix();
+    this.controls.update(); this.render();
+  }
+  // Показать деталь крупно (поиск по номеру).
+  focusPart(p) {
+    const it = this.items.find(x => x.part === p); if (!it || !it.box || it.box.isEmpty()) return false;
+    const b = it.box.clone(), s = b.getSize(new THREE.Vector3());
+    b.expandByScalar(Math.max(60, Math.max(s.x, s.y, s.z) * 0.12));
+    this.fit('keep', b);
+    return true;
+  }
+
   fit(view = 'iso', box, animate = true) {
     box = box || this.visibleBox();
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
@@ -1805,7 +1845,9 @@ export class Viewer {
       top: [0, 1, 0.0001], bottom: [0, -1, 0.0001],
       iso: [0.55, 0.45, 1]
     };
-    const d = new THREE.Vector3(...(dirs[view] || dirs.iso)).normalize();
+    // 'keep' — смотреть с той же стороны, что и сейчас (поиск детали).
+    const d = view === 'keep' ? this.camera.position.clone().sub(this.controls.target).normalize()
+      : new THREE.Vector3(...(dirs[view] || dirs.iso)).normalize();
     const toPos = c.clone().addScaledVector(d, dist);
     this.camera.near = Math.min(this.camera.near, dist / 100); this.camera.far = Math.max(this.camera.far, dist * 20);
     this.camera.updateProjectionMatrix();
@@ -1841,6 +1883,7 @@ export class Viewer {
   }
 
   applyVisibility() {
+    if (this.onVis) Promise.resolve().then(() => this.onVis(this.hidden.size));   // кнопка «Вернуть скрытые»
     if (!this.glowStrips && this.items && this.items.length) this.buildGlowStrips();
     for (const it of this.items) {
       const p = it.part;

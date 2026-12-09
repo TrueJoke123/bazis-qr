@@ -906,3 +906,7 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .srctag { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 600; letter-spacing: .02em; line-height: 16px; white-space: nowrap; }
 .srctag.bz { background: rgba(109,139,255,.14); color: #4d6bff; }
 .srctag.p100 { background: rgba(255,149,0,.16); color: #c76a00; }
+/* поиск детали, «Вернуть скрытые» */
+.frow { display: flex; gap: 8px; align-items: center; margin: 10px 0 4px; }
+#bUnhide .cnt { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+#bUnhide { color: var(--accent); }

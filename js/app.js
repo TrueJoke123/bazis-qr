@@ -89,11 +89,14 @@ function helpDialog() {
       <li><b>Сдвинуть</b> — зажмите правую кнопку мыши или колесо (на телефоне — два пальца).</li>
       <li><b>Навигационный куб</b> справа вверху крутится вместе с моделью. Нажмите на грань куба — вид повернётся к ней.</li>
       <li><b>Спереди / Сбоку / Сверху / 3D</b> — быстрый поворот к стандартному виду.</li>
+      <li><b>Вид → Перспектива / Аксонометрия</b> — обычный вид «как глазом» или параллельная проекция без искажений, как на чертеже.</li>
     </ul>
     <h3>Блоки и детали</h3>
     <ul>
       <li><b>Блок</b> (список слева вверху) — показать только один шкаф/тумбу. <b>Все</b> — вернуть всё и сбросить вид.</li>
       <li><b>Объекты</b> — дерево блоков и деталей: можно скрывать и показывать по отдельности.</li>
+      <li><b>Вернуть скрытые</b> — появляется, когда что-то скрыто: одним нажатием снова показывает все скрытые детали и блоки.</li>
+      <li><b>Найти</b> — введите номер позиции детали (как на бирке) или обозначение: деталь выделится и камера покажет её крупно.</li>
       <li>Нажмите на деталь — откроется карточка с названием, размером и материалом.</li>
       <li><b>Разнести</b> — ползунок разносит детали в стороны, чтобы увидеть внутреннее устройство.</li>
     </ul>
@@ -304,6 +307,22 @@ async function refreshAdmBadge() {
 function updateAcc() {
   const el = $('#accName'); if (el) el.textContent = me ? me.login : 'Войти';
   const btn = $('#accBtn'); if (btn) btn.onclick = accDialog;
+  updateReg();
+}
+// «Регистрация» — для тех, кто смотрит модель без аккаунта (в том числе по ссылке клиента).
+// После регистрации остаёмся на этой же модели.
+function updateReg() {
+  const b = $('#regBtn'); if (!b) return;
+  b.hidden = !!me || !model;
+  b.onclick = () => {
+    dialog(`<h2 class="authttl" data-in="Вход в PROFI3D" data-up="Регистрация в PROFI3D">Регистрация в PROFI3D</h2>${authForm()}
+      <p class="hint">Бесплатно. Свои модели из Базиса и PRO100, ссылки и QR-коды для клиентов.</p>`,
+      box => {
+        bindAuth(box, () => { closeDialog(); location.reload(); });
+        const up = box.querySelector('.authsw [data-m=up]'); if (up) up.click();
+        const i = box.querySelector('input'); if (i) i.focus();
+      });
+  };
 }
 
 // ------------------------------------------------------------ QR и «поделиться»
@@ -1232,6 +1251,7 @@ async function openModel(id, opts = {}) {
   $('#shareBtn').hidden = false;
   $('#shareBtn').onclick = () => shareDialog();
   if (CLIENT) { $('#accBtn').hidden = true; $('#bHoles').hidden = true; document.querySelector('.brand').removeAttribute('href'); }
+  updateReg();
   document.title = model.name + ' — PROFI3D';
   $('#title').textContent = model.name + (model.order ? ' · ' + model.order : '');
   blockOptions($('#blockSel')); blockOptions($('#pBlock'));
@@ -1284,6 +1304,38 @@ async function openModel(id, opts = {}) {
   $('#objClose').onclick = () => openTree(false);
   $('#objShow').onclick = () => { viewer.showAll(); refreshTree(); };
   document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => viewer.fit(b.dataset.view); });
+  // Вид: аксонометрия / перспектива (выбор запоминаем).
+  { const setProj = axo => {
+      $('#bAxo').classList.toggle('on', axo); $('#bPersp').classList.toggle('on', !axo);
+      if (viewer.setProjection) viewer.setProjection(axo); LS.set('bqr-proj', axo ? 'axo' : 'persp');
+    };
+    $('#bAxo').onclick = () => setProj(true); $('#bPersp').onclick = () => setProj(false);
+    if (LS.get('bqr-proj') === 'axo') setProj(true);
+  }
+  // Восстановить скрытые элементы: кнопка видна, пока что-то скрыто.
+  viewer.onVis = n => { const b = $('#bUnhide'); if (!b) return; b.hidden = !n; $('#bUnhideN').textContent = n ? String(n) : ''; };
+  $('#bUnhide').onclick = () => { viewer.showAll(); refreshTree(); toast('Скрытые элементы снова показаны', 2200); };
+  // Найти деталь по номеру позиции (номер на бирке / в списке деталей), также по обозначению.
+  $('#bFind').onclick = () => {
+    dialog(`<h3>Найти деталь</h3><p class="muted">Номер позиции детали (как на бирке), или обозначение.</p>
+      <div class="frow"><input id="fdN" type="search" inputmode="numeric" placeholder="Например: 12" autocomplete="off" style="flex:1"><button class="btn grad" id="fdGo">Найти</button></div>
+      <p id="fdMsg" class="muted"></p>`, box => {
+      const inp = box.querySelector('#fdN'); setTimeout(() => inp.focus(), 30);
+      const go = () => {
+        const q = inp.value.trim(); if (!q) return;
+        const own = model.own || [], low = q.toLowerCase();
+        const p = (model.byN && model.byN.get(+q)) || own.find(x => String(x.pos || '').trim().toLowerCase() === low)
+          || own.find(x => String(x.des || '').trim().toLowerCase() === low) || own.find(x => String(x.des || '').toLowerCase().includes(low));
+        if (!p) { box.querySelector('#fdMsg').textContent = 'Деталь «' + q + '» не найдена. Всего деталей: ' + own.length + '.'; return; }
+        closeDialog();
+        if (viewer.hidden && viewer.hidden.has(p)) viewer.setHidden([p], false);
+        if (viewer.block && p.block !== viewer.block) { $('#blockSel').value = ''; viewer.setBlock(''); }
+        pick(p); if (viewer.focusPart) viewer.focusPart(p);
+      };
+      box.querySelector('#fdGo').onclick = go;
+      inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+    });
+  };
   const setMode = m => {
     document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
     viewer.setMode(m); store.set('bqr-mode', m); moveSegInd();
