@@ -61,7 +61,8 @@ export class Viewer {
     pmrem.dispose();
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
-    this.controls.addEventListener('change', () => this.render());
+    // Внутри кадра (tick) рисуем один раз в конце — иначе кадр рисуется дважды и камера «дрожит».
+    this.controls.addEventListener('change', () => { if (!this._inTick) this.render(); });
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.0); this.scene.add(this.hemi);
     const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(1, 1.6, 1.2);
@@ -86,7 +87,9 @@ export class Viewer {
     if (this.autoRoom) this.updateRoomOcclusion();
     const tick = now => {
       if (this._dead) return;
+      this._inTick = true;
       let dirty = this.controls.update();
+      this._inTick = false;
       if (this.tweens.length) {
         dirty = true;
         this.tweens = this.tweens.filter(t => {
@@ -94,6 +97,8 @@ export class Viewer {
           t.step(t.ease ? t.ease(k) : k);
           return k < 1;
         });
+        // анимация сдвинула камеру — сразу повернуть её на цель (иначе в кадре взгляд с прошлого кадра)
+        if (!this._tour) this.camera.lookAt(this.controls.target);
       }
       if (dirty) { if (this.autoRoom) this.updateRoomOcclusion(); this.render(); if (this.viewcube) this.viewcube.update(); }
       requestAnimationFrame(tick);
