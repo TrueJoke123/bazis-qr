@@ -334,7 +334,47 @@ export class Viewer {
     this.fastMesh.computeBoundingSphere();
   }
 
+  // Анимация из Базиса (скрипт 4.12+, model.animV): двигается ТОЛЬКО то, у чего в Базисе задан тип анимации
+  // блока (AnimType), и так, как он задан. Нет анимации в Базисе — нет и на сайте. Ось Z блока смотрит наружу
+  // (у ящика и двери фасад — с края Z max), X — вправо, если смотреть на фасад снаружи.
+  moversFromBazis() {
+    const A = this.model.anims || [], groups = new Map();
+    for (const it of this.items) {
+      const a = it.part.an;
+      if (a == null || !A[a]) continue;
+      if (!groups.has(a)) groups.set(a, []);
+      groups.get(a).push(it);
+    }
+    const V = (a, i) => new THREE.Vector3(a[i], a[i + 1], a[i + 2]);
+    for (const [i, list] of groups) {
+      const a = A[i], m = a.m, L = a.l, t = a.t;
+      if (!m || !L) continue;
+      const o = V(m, 0), X = V(m, 3).normalize(), Yl = V(m, 6).normalize(), Z = V(m, 9).normalize();
+      const P = (x, y, z) => o.clone().addScaledVector(X, x).addScaledVector(Yl, y).addScaledVector(Z, z);
+      const c = P((L[0] + L[3]) / 2, (L[1] + L[4]) / 2, (L[2] + L[5]) / 2);
+      if (t >= 2 && t <= 5) {
+        // 2 — дверь левая (петли слева, X min), 3 — правая (X max), 4 — откидная (петли снизу, Y min),
+        // 5 — подъёмная (петли сверху, Y max). Поворот у наружной плоскости (Z max), свободный край — наружу (+Z).
+        const pivot = t === 2 ? P(L[0], 0, L[5]) : t === 3 ? P(L[3], 0, L[5]) : t === 4 ? P(0, L[1], L[5]) : P(0, L[4], L[5]);
+        const axis = (t <= 3 ? Yl : X).clone();
+        const q = new THREE.Quaternion().setFromAxisAngle(axis, 0.2);
+        const sign = c.clone().sub(pivot).applyQuaternion(q).add(pivot).sub(c).dot(Z) >= 0 ? 1 : -1;
+        const ang = THREE.MathUtils.degToRad(t <= 3 ? 100 : 90);
+        this.movers.push({ type: 'door', items: list, pivot, axis, angle: ang * sign, k: 0, bazis: t });
+      } else if (t === 6 || t === 7) {
+        // Купе: левая едет вправо, правая — влево, на 90% ширины.
+        this.movers.push({ type: 'slide', items: list, dir: X.clone().multiplyScalar(t === 6 ? 1 : -1), dist: (L[3] - L[0]) * 0.9, k: 0, bazis: t });
+      } else if (t === 8) {
+        // Ящик: вперёд по Z блока на 3/4 глубины.
+        this.movers.push({ type: 'drawer', items: list, dir: Z.clone(), dist: Math.min(Math.max((L[5] - L[2]) * 0.75, 150), 600), k: 0, bazis: t });
+      }
+    }
+    for (const m of this.movers) for (const it of m.items) it.mover = m;
+  }
+
   findMovers() {
+    this.movers = [];
+    if (this.model.animV) { this.moversFromBazis(); return; }
     const items = this.items, Y = new THREE.Vector3(0, 1, 0);
     const own = it => !it.part.buy;
     const blockBox = new Map();
