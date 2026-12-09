@@ -29,7 +29,7 @@ export function bazisScript(data, title) {
   const name = (title || data.name || 'Модель PRO100').replace(/[\r\n]/g, ' ');
   return '﻿' + `// PROFI3D: «${name}» из PRO100 → Базис-Мебельщик. Создан на сайте ${new Date().toLocaleDateString('ru-RU')}.
 // Запуск: Базис → новая (пустая) модель → «Выполнить скрипт» → выберите материалы → «Построить».
-// Затем «Файл → Сохранить как…» → файл .b3d.
+// Затем скрипт сам сохранит модель файлом .b3d в «Документы → PROFI3D» (иначе — «Файл → Сохранить как…»).
 // Детали строятся прямоугольными панелями по габаритам из PRO100. Фурнитура и фигурные детали
 // (ручки, опоры, мойки, техника, скосы) не переносятся — их список покажется после построения.
 var NAME = ${js(name)};
@@ -81,13 +81,30 @@ function build() {
   EndBlock();
   log.unshift('Построено панелей: ' + n + ' из ' + PANELS.length + (bad ? ' (ошибок: ' + bad + ')' : ''));
   if (SKIPPED) log.push('Не перенесено (фурнитура, техника, фигурные детали): ' + SKIPPED + ' шт.' + (SKIPNAMES.length ? '\\n  ' + SKIPNAMES.join(', ') : ''));
-  log.push('', 'Сохраните модель: «Файл → Сохранить как…» → .b3d');
+}
+// Сохранить построенную модель файлом .b3d: Документы\\PROFI3D\\<имя>.b3d
+function saveB3d() {
+  var fs = null, os = null, home = '';
+  try { fs = require('fs'); } catch (e) {}
+  try { os = require('os'); } catch (e) {}
+  try { home = String(process.env.USERPROFILE || ''); } catch (e) {}
+  if (!home) try { home = String(os.homedir()); } catch (e) {}
+  if (!home || typeof Action.SaveModel !== 'function') { log.push('', 'Сохраните модель: «Файл → Сохранить как…» → .b3d'); return; }
+  var dir = home + '\\\\Documents\\\\PROFI3D';
+  try { if (fs && !fs.existsSync(dir)) fs.mkdirSync(dir); } catch (e) {}
+  var fn = dir + '\\\\' + (NAME.replace(/[\\\\/:*?"<>|]+/g, ' ').replace(/\\s+/g, ' ').trim() || 'Модель PRO100') + '.b3d';
+  try {
+    Action.SaveModel(fn);
+    var ok = true; try { if (fs) ok = fs.existsSync(fn); } catch (e) {}
+    log.push('', ok ? 'Модель сохранена файлом .b3d:\\n  ' + fn : 'Сохраните модель: «Файл → Сохранить как…» → .b3d');
+  } catch (e) { log.push('', 'Не удалось сохранить .b3d (' + e + '). Сохраните: «Файл → Сохранить как…» → .b3d'); }
 }
 btn.OnClick = function () {
   var busy = Model.Count > 1 || (Model.Count === 1 && Model.Objects[0].Count > 0);
   if (busy && !confirm('В модели уже есть объекты. Строить рядом с ними?')) return;
   try { build(); } catch (e) { log.push('ОШИБКА: ' + e); }
   try { Action.Commit(); } catch (e) { log.push('Commit: ' + e); }
+  saveB3d();
   alert(log.join('\\n'));
   try { Action.Finish(); } catch (e) {}
 };

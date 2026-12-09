@@ -1847,6 +1847,8 @@ export class Viewer {
       if (!this._tour) return;
       const t = this._tour; this._tour = null;
       removeEventListener('keydown', t.kd); removeEventListener('keyup', t.ku); this.renderer.domElement.removeEventListener('wheel', t.wh, true);
+      const el = this.renderer.domElement; el.removeEventListener('pointermove', t.pm); el.removeEventListener('pointerleave', t.pl); el.removeEventListener('pointerdown', t.pd);
+      el.style.cursor = '';
       cancelAnimationFrame(t.raf);
       Object.assign(ctl, t.ctl); cam.fov = t.fov; cam.near = t.near; cam.far = t.far; cam.updateProjectionMatrix();
       cam.position.copy(t.pos); ctl.target.copy(t.tgt); ctl.update(); this.render();
@@ -1859,13 +1861,14 @@ export class Viewer {
       cam.position.y += dy; ctl.target.y += dy; ctl.update(); this.render(); this._tour.h = height; return;
     }
     const t = this._tour = { h: height, keys: new Set(), pos: cam.position.clone(), tgt: ctl.target.clone(), fov: cam.fov, near: cam.near, far: cam.far,
-      ctl: { enableZoom: ctl.enableZoom, enablePan: ctl.enablePan, rotateSpeed: ctl.rotateSpeed, minDistance: ctl.minDistance, maxDistance: ctl.maxDistance } };
+      ctl: { enableZoom: ctl.enableZoom, enablePan: ctl.enablePan, enableRotate: ctl.enableRotate, rotateSpeed: ctl.rotateSpeed, minDistance: ctl.minDistance, maxDistance: ctl.maxDistance } };
     this.axo = false;
     cam.fov = 65; cam.near = 5; cam.far = Math.max(60000, bb.getSize(new THREE.Vector3()).length() * 10); cam.updateProjectionMatrix();
     const y = bb.min.y + eye, z = bb.max.z + Math.max(1200, (bb.max.y - bb.min.y) * 0.9);
     cam.position.set(c.x, y, z);
     ctl.target.copy(cam.position).add(c.clone().sub(cam.position).setLength(10));   // точка вращения — у самых глаз, взгляд на изделие
-    Object.assign(ctl, { enableZoom: false, enablePan: false, rotateSpeed: -0.35, minDistance: 0, maxDistance: Infinity });
+    // Взгляд ведёт сама мышь (без нажатия): камера поворачивается за курсором, у края экрана — продолжает поворот.
+    Object.assign(ctl, { enableZoom: false, enablePan: false, enableRotate: false, rotateSpeed: -0.35, minDistance: 0, maxDistance: Infinity });
     ctl.update(); this.render();
     const walk = (fw, side) => {
       const dir = ctl.target.clone().sub(cam.position); dir.y = 0; if (dir.lengthSq() < 1e-6) return; dir.normalize();
@@ -1874,6 +1877,30 @@ export class Viewer {
       cam.position.add(v); ctl.target.add(v); ctl.update(); this.render();
     };
     this._walk = walk;
+    const look = (yaw, pitch) => {
+      const d = ctl.target.clone().sub(cam.position), L = d.length() || 10;
+      const h = Math.hypot(d.x, d.z);
+      let a = Math.atan2(d.x, d.z) + yaw, b = Math.atan2(d.y, h) + pitch;
+      b = Math.max(-1.35, Math.min(1.35, b));
+      d.set(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)).multiplyScalar(L);
+      ctl.target.copy(cam.position).add(d); ctl.update(); this.render();
+    };
+    const el = this.renderer.domElement, SENS = 0.0032;
+    t.edge = 0; t.drag = null;
+    t.pm = e => {
+      const r = el.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
+      if (e.pointerType === 'mouse') {
+        // у левого/правого края (12%) — плавный поворот, пока курсор там
+        t.edge = fx < 0.12 ? (0.12 - fx) / 0.12 : fx > 0.88 ? -(fx - 0.88) / 0.12 : 0;
+        if (e.movementX || e.movementY) look(-e.movementX * SENS, -e.movementY * SENS);
+      } else if (t.drag) {                               // палец: тянуть — осмотреться
+        look(-(e.clientX - t.drag[0]) * SENS * 1.4, -(e.clientY - t.drag[1]) * SENS * 1.4); t.drag = [e.clientX, e.clientY];
+      }
+    };
+    t.pd = e => { if (e.pointerType !== 'mouse') { t.drag = [e.clientX, e.clientY]; const up = () => { t.drag = null; removeEventListener('pointerup', up); }; addEventListener('pointerup', up); } };
+    t.pl = () => { t.edge = 0; };
+    el.addEventListener('pointermove', t.pm); el.addEventListener('pointerleave', t.pl); el.addEventListener('pointerdown', t.pd);
+    el.style.cursor = 'crosshair';
     const K = { KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1] };
     t.kd = e => { if (K[e.code] && !/INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) { t.keys.add(e.code); e.preventDefault(); } };
     t.ku = e => t.keys.delete(e.code);
@@ -1883,6 +1910,7 @@ export class Viewer {
     const loop = now => {
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
       if (t.keys.size) { let f = 0, s = 0; for (const k of t.keys) { f += K[k][0]; s += K[k][1]; } walk(f * 1400 * dt, s * 1000 * dt); }
+      if (t.edge) look(t.edge * 1.6 * dt, 0);
       t.raf = requestAnimationFrame(loop);
     };
     t.raf = requestAnimationFrame(loop);

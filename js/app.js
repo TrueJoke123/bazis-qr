@@ -421,6 +421,7 @@ function shareDialog(src) {
   const name = src ? src.name : model.name;
   const link = cl => src ? `${BASE}?s=${src.code}${cl ? '' : '&f=1'}` : modelUrl(cl);
   const pinfo = cl => src ? { name: src.name, order: src.ord, shot: null } : undefined;
+  const b3dId = CLIENT ? null : src ? (src.p100 && src.id) : (model.p100 && model.supaId);
   const draw = box => {
     const url = link(client);
     box.querySelector('.qrwrap').innerHTML = qrSvg(url);
@@ -437,11 +438,13 @@ function shareDialog(src) {
     <div class="sharebtns">
       <button class="btn big" id="shPng">${ICON.down}<span>Скачать QR</span></button>
       <button class="btn grad big" id="shSend">${ICON.share}<span>Отправить</span></button>
+      ${b3dId ? `<button class="btn big b3dfull" id="shB3d" title="Скачать b3d: скрипт для Базиса-Мебельщика построит эту модель и сам сохранит её файлом .b3d">${ICON.down}<span>Скачать b3d — открыть в Базисе</span></button>` : ''}
     </div>
     <p class="hint" id="shHint"></p>`, box => {
     draw(box);
     box.querySelectorAll('.sw button').forEach(b => { b.onclick = () => { client = b.dataset.k === 'c'; draw(box); }; });
     box.querySelector('#shLink').onclick = e => e.target.select();
+    const sb3 = box.querySelector('#shB3d'); if (sb3) sb3.onclick = () => { closeDialog(); toB3d(b3dId, name, sb3); };
     box.querySelector('#shCopy').onclick = async () => { toast(await copyText(link(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
     box.querySelector('#shPng').onclick = async () => {
       // #16: чистый QR без 3D-картинки — только название, код и ссылка.
@@ -472,7 +475,7 @@ async function modelCardAction(e, after) {
   const card = btn.closest('.mcard'); if (!card) return false;
   const { id, code, name, ord } = card.dataset;
   if (act === 'b3d') { toB3d(id, name, btn); return true; }
-  if (act === 'share') { if (!code) { toast('У модели пока нет ссылки — откройте её один раз'); return true; } shareDialog({ name, ord, code }); return true; }
+  if (act === 'share') { if (!code) { toast('У модели пока нет ссылки — откройте её один раз'); return true; } shareDialog({ name, ord, code, id, p100: !!card.querySelector('[data-act=b3d]') }); return true; }
   if (!confirm(`Удалить модель «${name}»? Отменить нельзя.`)) return true;
   btn.disabled = true;
   try { await api.deleteModel(id); toast('✓ Модель удалена'); if (after) after(); }
@@ -494,8 +497,9 @@ async function toB3d(id, name, btn) {
     a.href = URL.createObjectURL(new Blob([txt], { type: 'text/javascript;charset=utf-8' })); a.download = fn;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     const np = data.parts.filter(p => !p.buy && p.k === 'p').length, nb = data.parts.length - np;
-    dialog(`<h2>Конвертировать в b3d</h2><p>Скачан скрипт <b>${esc(fn)}</b> — ${np} панелей${nb ? `, ${nb} элементов фурнитуры/техники не переносятся` : ''}.</p>
-      <ol class="steps"><li>В Базисе-Мебельщике создайте новую модель.</li><li>«Выполнить скрипт» → выберите скачанный файл.</li><li>В окне скрипта для каждого материала PRO100 выберите материал из базы Базиса и нажмите «Построить».</li><li>«Файл → Сохранить как…» → файл <b>.b3d</b>.</li></ol>
+    dialog(`<h2>Скачать b3d</h2><p>Скачан файл <b>${esc(fn)}</b> — ${np} панелей${nb ? `, ${nb} элементов фурнитуры/техники не переносятся` : ''}.</p>
+      <p class="muted">Файл .b3d — закрытый формат Базиса, браузер не может собрать его сам. Поэтому скачивается скрипт: Базис строит по нему модель и сохраняет её в .b3d.</p>
+      <ol class="steps"><li>В Базисе-Мебельщике создайте новую модель.</li><li>«Выполнить скрипт» → выберите скачанный файл.</li><li>В окне скрипта выберите материалы из базы Базиса и нажмите «Построить».</li><li>Скрипт сам сохранит модель файлом <b>.b3d</b> в «Документы\\PROFI3D» и покажет путь. Если не получится — «Файл → Сохранить как…».</li></ol>
       <p class="muted">Детали строятся прямоугольными панелями по габаритам из PRO100, по блокам-шкафам. Кромку, присадку и фурнитуру добавьте в Базисе.</p>
       <p><button class="primary" data-ok>Понятно</button></p>`, box => { box.querySelector('[data-ok]').onclick = closeDialog; });
   } catch (x) { toast('Не удалось: ' + (x.message || x)); }
@@ -521,11 +525,113 @@ const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Mat
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
-    ${isP100(m) ? `<button class="micon b3d" data-act="b3d" title="Конвертировать в b3d: скрипт для Базиса построит эту модель, затем «Сохранить как» → .b3d">b3d</button>` : ''}
+    ${isP100(m) ? `<button class="micon b3d" data-act="b3d" title="Скачать b3d: скрипт для Базиса-Мебельщика построит эту модель и сам сохранит её файлом .b3d">${ICON.down}<span>b3d</span></button>` : ''}
     <button class="micon" data-act="share" title="Поделиться">${ICON.share}</button>
     <button class="micon del" data-act="del" title="Удалить">${ICON.trash}</button>
   </div>
 </div>`;
+
+// ---------------------------------------------------------------- «Сотрудничество» внизу главной (текст и контакты меняют админы, schema7.sql)
+const COOP_DEF = { title: 'Сотрудничество', text: 'Хотите работать с нами, разместить свои программы или заказать доработку? Напишите — ответим.', button: 'Обратиться', name: '', email: '', phone: '' };
+let coopVal = null;
+const COOP_HTML = `<div class="coop glass" id="coopBox"><div><b id="coopT">${COOP_DEF.title}</b><span id="coopX">${COOP_DEF.text}</span></div><button class="btn grad big" id="coopBtn">${COOP_DEF.button}</button></div>`;
+async function coopInit() {
+  const box = $('#coopBox'); if (!box) return;
+  $('#coopBtn').onclick = () => coopDialog();
+  try { coopVal = { ...COOP_DEF, ...(await api.getSetting('coop') || {}) }; } catch { coopVal = { ...COOP_DEF }; }
+  $('#coopT').textContent = coopVal.title || COOP_DEF.title;
+  $('#coopX').textContent = coopVal.text || '';
+  $('#coopBtn').textContent = coopVal.button || COOP_DEF.button;
+}
+function coopDialog() {
+  const v = coopVal || COOP_DEF, admin = me && me.role === 'admin';
+  const tel = String(v.phone || '').replace(/[^\d+]/g, '');
+  const row = (k, val, href) => val ? `<div class="crow"><span>${k}</span>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(val)}</a>` : `<b>${esc(val)}</b>`}</div>` : '';
+  const none = !v.name && !v.email && !v.phone;
+  dialog(`<h2>${esc(v.title || COOP_DEF.title)}</h2><p>${esc(v.text || '').replace(/\n/g, '<br>')}</p>
+    <div class="coopcard">${row('Контакт', v.name)}${row('Почта', v.email, v.email ? 'mailto:' + v.email : '')}${row('Телефон', v.phone, tel ? 'tel:' + tel : '')}
+      ${tel ? row('WhatsApp', 'Написать в WhatsApp', 'https://wa.me/' + tel.replace(/^\+/, '')) : ''}
+      ${none ? `<p class="muted">${admin ? 'Контакты ещё не заполнены — нажмите «Изменить».' : 'Контакты скоро появятся.'}</p>` : ''}</div>
+    ${v.email ? `<p><a class="btn grad big" href="mailto:${esc(v.email)}?subject=${encodeURIComponent('PROFI3D: сотрудничество')}">${ICON.share}<span>Написать письмо</span></a></p>` : ''}
+    ${admin ? '<p><button class="btn ghost" id="coopEd">✎ Изменить (видят только админы)</button></p>' : ''}`, box => {
+    const ed = box.querySelector('#coopEd'); if (ed) ed.onclick = () => coopEdit();
+  });
+}
+function coopEdit() {
+  const v = coopVal || COOP_DEF;
+  dialog(`<h2>Сотрудничество — изменить</h2><form class="form" id="coForm">
+    <label>Заголовок<input name="title" value="${esc(v.title || '')}" maxlength="80"></label>
+    <label>Текст<textarea name="text" rows="4" maxlength="1000">${esc(v.text || '')}</textarea></label>
+    <label>Надпись на кнопке<input name="button" value="${esc(v.button || '')}" maxlength="40"></label>
+    <div class="frow2"><label>Имя<input name="name" value="${esc(v.name || '')}" maxlength="80"></label><label>Почта<input name="email" type="email" value="${esc(v.email || '')}" maxlength="120"></label></div>
+    <label>Телефон / WhatsApp <span class="muted">(по желанию)</span><input name="phone" value="${esc(v.phone || '')}" maxlength="40"></label>
+    <div class="err"></div><button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button></form>`, box => {
+    const f = box.querySelector('#coForm'), err = f.querySelector('.err');
+    f.onsubmit = async e => {
+      e.preventDefault(); const btn = f.querySelector('[type=submit]'); btn.disabled = true; err.textContent = '';
+      const nv = Object.fromEntries(['title', 'text', 'button', 'name', 'email', 'phone'].map(k => [k, f[k].value.trim()]));
+      try { await api.setSetting('coop', nv); coopVal = { ...COOP_DEF, ...nv }; closeDialog(); toast('✓ Сохранено'); coopInit(); }
+      catch (x) { err.textContent = dbErr(x) || String(x.message || x); btn.disabled = false; }
+    };
+  });
+}
+
+// ---------------------------------------------------------------- «Скачать программы»: добавляют админы, скачивают все (schema7.sql)
+const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
+async function programsPage() {
+  $('#home').hidden = false; START_PAGE = false;
+  const admin = me && me.role === 'admin';
+  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
+  let list = [], fail = '';
+  try { list = await api.listPrograms(); } catch (x) { fail = dbErr(x) || String(x.message || x); }
+  if (fail) { $('#home').innerHTML = `<div class="doc"><h1>Скачать программы</h1><p class="muted">${admin ? 'Раздел ещё не включён на сервере: нужно выполнить backend/schema7.sql в Supabase → SQL Editor.' : 'Раздел скоро откроется.'}</p><p><a href="./">← На главную</a></p></div>`; return; }
+  const card = x => `<div class="scard" data-id="${x.id}">
+      <div class="sch"><b>${esc(x.title)}</b>${x.version ? `<span class="muted">v${esc(x.version)}</span>` : ''}<span class="sp"></span>
+        ${admin ? `<span class="srctag ${x.visible ? 'p100' : 'bz'}">${x.visible ? 'видна всем' : 'скрыта'}</span>` : ''}</div>
+      <p>${esc(x.descr || '').replace(/\n/g, '<br>')}</p>
+      <div class="sacts">${x.file_path ? `<button class="btn sm grad" data-dl="${x.id}">${ICON.down}<span>Скачать${x.file_size ? ' · ' + fmtSize(x.file_size) : ''}</span></button>` : ''}
+        ${x.url ? `<a class="btn sm ${x.file_path ? 'ghost' : 'grad'}" href="${esc(x.url)}" target="_blank" rel="noopener">${ICON.down}<span>${x.file_path ? 'Другая ссылка' : 'Скачать'}</span></a>` : ''}<span class="sp"></span>
+        ${admin ? `<button class="btn sm ghost" data-ed="${x.id}">Изменить</button><button class="btn sm ghost" data-rm="${x.id}">Удалить</button>` : ''}</div></div>`;
+  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${admin ? 'Добавляют и меняют только администраторы' : 'PROFI3D'}</small><h1>Скачать программы</h1></div><span class="sp"></span>
+      ${admin ? `<button class="btn grad sm" id="prAdd">＋ <span>Добавить программу</span></button>` : ''}</div>
+    <div class="slist">${list.map(card).join('') || '<p class="muted">Пока пусто.</p>'}</div></div>`;
+  if (admin) $('#prAdd').onclick = () => programEdit({ visible: true });
+  $('#home').querySelector('.slist').onclick = async e => {
+    const t = e.target.closest('[data-dl],[data-ed],[data-rm]'); if (!t) return;
+    const byId = id => list.find(x => x.id === +id);
+    try {
+      if (t.dataset.dl) { location.href = await api.programFileUrl(byId(t.dataset.dl)); }
+      if (t.dataset.ed) programEdit(byId(t.dataset.ed));
+      if (t.dataset.rm && confirm('Удалить «' + byId(t.dataset.rm).title + '» вместе с файлом?')) { await api.deleteProgram(byId(t.dataset.rm)); toast('✓ Удалено'); programsPage(); }
+    } catch (x) { toast('Ошибка: ' + (dbErr(x) || x.message || x)); }
+  };
+}
+function programEdit(x) {
+  dialog(`<h2>${x.id ? 'Изменить программу' : 'Новая программа'}</h2><form class="form" id="prForm">
+    <label>Название<input name="title" value="${esc(x.title || '')}" maxlength="120" required></label>
+    <label>Описание<textarea name="descr" rows="5" maxlength="4000">${esc(x.descr || '')}</textarea></label>
+    <label>Версия<input name="version" value="${esc(x.version || '')}" maxlength="30"></label>
+    <label>Файл <span class="muted">(до 50 МБ${x.file_name ? '; сейчас: ' + esc(x.file_name) : ''})</span><input name="file" type="file"></label>
+    <label>Или ссылка на скачивание <span class="muted">(для больших файлов: Яндекс Диск, Google Drive…)</span><input name="url" value="${esc(x.url || '')}" maxlength="400" placeholder="https://…"></label>
+    <label class="chk"><input name="visible" type="checkbox"${x.visible ? ' checked' : ''}> Показывать пользователям</label>
+    <div class="err"></div><button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button></form>`, box => {
+    const f = box.querySelector('#prForm'), err = f.querySelector('.err');
+    f.onsubmit = async e => {
+      e.preventDefault(); err.textContent = '';
+      const file = f.file.files[0], url = f.url.value.trim();
+      if (file && file.size > 50 * 1024 * 1024) { err.textContent = 'Файл больше 50 МБ — загрузите его на Яндекс Диск или Google Drive и вставьте ссылку.'; return; }
+      if (url && !/^https?:\/\//i.test(url)) { err.textContent = 'Ссылка должна начинаться с https://'; return; }
+      if (!file && !x.file_path && !url) { err.textContent = 'Выберите файл или вставьте ссылку'; return; }
+      const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+      try {
+        await api.saveProgram({ id: x.id, title: f.title.value.trim(), descr: f.descr.value.trim() || null, version: f.version.value.trim() || null,
+          url: url || null, visible: f.visible.checked, file_path: x.file_path || null, file_name: x.file_name || null, file_size: x.file_size || null }, file,
+          () => { f.querySelector('.btxt').textContent = 'Загружаю файл…'; });
+        closeDialog(); toast('✓ Сохранено'); programsPage();
+      } catch (x2) { err.textContent = dbErr(x2) || String(x2.message || x2); btn.disabled = false; f.querySelector('.btxt').textContent = 'Сохранить'; }
+    };
+  });
+}
 
 function landing() {
   START_PAGE = true; applyStyle();
@@ -540,8 +646,9 @@ function landing() {
       <div class="feat" style="animation-delay:.2s"><span class="ic">${ICON.cube}</span><b>3D как в Базисе</b><span>Текстуры и цвета материалов, выборки на фасадах, зеркала, режим «Рентген».</span></div>
       <div class="feat" style="animation-delay:.28s"><span class="ic">${ICON.share}</span><b>Ссылка для клиента</b><span>QR-картинка и ссылка: клиент крутит модель на телефоне без лишних деталей.</span></div>
       <div class="feat" style="animation-delay:.36s"><span class="ic">${ICON.qr}</span><b>Бирки и чек-лист</b><span>QR на каждую деталь, чертёж с присадкой, сборка по сканеру.</span></div>
-    </div></div>`;
+    </div>${COOP_HTML}</div>`;
   bindAuth($('#home'), () => { location.href = './'; });
+  coopInit();
 }
 
 // Стартовая страница (для вошедших): приветствие и входы во все разделы. Логотип и «Домой» ведут сюда.
@@ -562,9 +669,11 @@ function startPage() {
       ${tile('stOpen', ICON.qr, 'Открыть по ссылке', 'Вставьте ссылку на модель или код из QR', '')}
       ${tile('stBrand', ICON.user, 'Профиль и бренд', 'Логотип и название — в ссылках для клиентов', '')}
       ${tile('stHelp', ICON.cube, 'Справка', 'Как пользоваться 3D-просмотрщиком', '')}
+      ${tile('stProg', ICON.down, 'Скачать программы', 'Программы и дополнения для работы — скачать бесплатно', './?programs=1')}
       ${admin ? tile('stScr', ICON.down, 'Скрипты', 'Бесплатные и платные скрипты для Базиса, заказ своего (пока видят только админы)', './?scripts=1') : ''}
       ${admin ? tile('stAdm', ICON.list, 'Управление', 'Пользователи, модели, поддержка (админ)', './?admin=1') : ''}
-    </div></div>`;
+    </div>${COOP_HTML}</div>`;
+  coopInit();
   $('#stBazis').onclick = () => dialog(`<h2>Загрузка из Базиса</h2>
     <ol class="steps"><li>Скачайте скрипт и положите его в папку скриптов Базиса.</li><li>Откройте модель в Базисе и запустите скрипт «PROFI3D_Выгрузка».</li><li>Войдите в аккаунт — модель появится в «Мои работы». Новые версии скрипт ставит сам.</li></ol>
     <p><a class="btn grad big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
@@ -1456,7 +1565,8 @@ async function openModel(id, opts = {}) {
   $('#shareBtn').hidden = false;
   $('#shareBtn').onclick = () => shareDialog();
   // «b3d» рядом с «Поделиться» — у моделей из PRO100 (для владельца и админов, не для клиента по ссылке)
-  { const b = $('#b3dBtn'), p = opts.supaId && !CLIENT && me && /^pro100-/.test(String(id));
+  model.p100 = /^pro100-/.test(String(id));
+  { const b = $('#b3dBtn'), p = opts.supaId && !CLIENT && me && model.p100;
     b.hidden = !p; if (p) b.onclick = () => toB3d(opts.supaId, model.name, b); }
   if (CLIENT) { $('#accBtn').hidden = true; $('#bHoles').hidden = true; document.querySelector('.brand').removeAttribute('href'); }
   updateReg();
@@ -2429,6 +2539,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (params.get('s')) return openShared(params.get('s'), params.get('f') === '1');
   if (params.get('admin') === '1') return adminPage();
   if (params.get('scripts')) return scriptsPage();
+  if (params.get('programs')) return programsPage();
   if (params.get('all')) return allFolders(params.get('all'));
   if (params.get('p100')) return pro100Bridge(params.get('p100'), params.get('k') || '');
   if (params.get('id')) return openSupaModel(params.get('id'));

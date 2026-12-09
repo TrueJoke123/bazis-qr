@@ -408,3 +408,45 @@ export async function orderFileUrl(path) {
   if (error) throw new Error(error.message);
   return data.signedUrl;
 }
+
+// ---------------------------------------------------------------- «Скачать программы» и настройки сайта (schema7.sql)
+export async function listPrograms() {
+  const { data, error } = await sb.from('programs').select('*').order('sort').order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+export async function saveProgram(row, file, onProgress) {
+  row = { ...row, updated_at: new Date().toISOString() };
+  if (file) {
+    const ext = ((file.name.match(/\.([a-z0-9]{1,8})$/i) || [])[1] || 'bin').toLowerCase();
+    const path = 'files/' + crypto.randomUUID() + '.' + ext;
+    if (onProgress) onProgress();
+    const { error } = await sb.storage.from('programs').upload(path, file, { contentType: file.type || 'application/octet-stream' });
+    if (error) throw new Error('Файл не загрузился: ' + error.message);
+    if (row.file_path) await sb.storage.from('programs').remove([row.file_path]);
+    row.file_path = path; row.file_name = file.name.slice(0, 160); row.file_size = file.size;
+  }
+  const id = row.id; delete row.id; delete row.created_at;
+  const q = id ? sb.from('programs').update(row).eq('id', id) : sb.from('programs').insert(row);
+  const { error } = await q;
+  if (error) throw new Error(error.message);
+}
+export async function deleteProgram(row) {
+  if (row.file_path) await sb.storage.from('programs').remove([row.file_path]);
+  const { error } = await sb.from('programs').delete().eq('id', row.id);
+  if (error) throw new Error(error.message);
+}
+export async function programFileUrl(row) {
+  const { data, error } = await sb.storage.from('programs').createSignedUrl(row.file_path, 600, { download: row.file_name || true });
+  if (error) throw new Error(error.message);
+  return data.signedUrl;
+}
+export async function getSetting(key) {
+  const { data, error } = await sb.from('site_settings').select('value').eq('key', key).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? data.value : null;
+}
+export async function setSetting(key, value) {
+  const { error } = await sb.from('site_settings').upsert({ key, value, updated_at: new Date().toISOString() });
+  if (error) throw new Error(error.message);
+}

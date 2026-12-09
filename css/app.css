@@ -1002,3 +1002,20 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .ucard .uinfo { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; margin: 8px 0 4px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent, #6d8bff) 6%, transparent); }
 .ucard .uinfo dt { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #677187); }
 .ucard .uinfo dd { margin: 1px 0 0; overflow-wrap: anywhere; }
+
+/* «Скачать b3d» на карточке и в окне «Поделиться» */
+.micon.b3d { display: inline-flex; align-items: center; gap: 3px; }
+.micon.b3d svg { width: 14px; height: 14px; }
+.sharebtns .b3dfull { grid-column: 1 / -1; }
+
+/* «Сотрудничество» внизу главной (текст и контакты меняют админы) */
+.coop { display: flex; align-items: center; gap: 18px; max-width: 920px; margin: 34px auto 10px; padding: 18px 22px; border-radius: 18px; text-align: left; }
+.coop > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.coop b { font-size: 17px; }
+.coop span { opacity: .75; font-size: 13.5px; line-height: 1.4; }
+.coop .btn { flex: none; }
+@media (max-width: 640px) { .coop { flex-direction: column; align-items: stretch; text-align: center; } }
+.coopcard { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); margin: 10px 0; }
+.coopcard .crow { display: flex; gap: 12px; align-items: baseline; }
+.coopcard .crow span { width: 90px; flex: none; font-size: 12px; color: var(--muted); }
+.coopcard .crow a { color: var(--accent); overflow-wrap: anywhere; }
