@@ -383,7 +383,8 @@ export class Viewer {
         if (fr.part.buy || !/ящик|ящ\./i.test(nm) || !/^ф[\s.-]|фасад/i.test(nm)) continue;
         const segs = segsOf(fr), idx = segs.findIndex(s => /ящик|ящ\./i.test(s));
         const pre = (idx < 0 ? segs : segs.slice(0, idx)).join(' / ');
-        if (!pre || pre.split(' / ').length < 2) continue;
+        // Сборка-ящик может лежать прямо в корне выгрузки («НСМ Blum Tip-On 550мм - 2 / Фасад ящика»).
+        if (!pre || (pre.split(' / ').length < 2 && !/ящ|нсм|blum|tandem|метабокс|legrabox|hettich|направл/i.test(pre))) continue;
         let mem = items.filter(it => !inAsm.has(it) && ((it.part.path || '') === pre || (it.part.path || '').startsWith(pre + ' / ')));
         if (mem.length < 2 || mem.length > 40) continue;
         // Несколько ящиков в одной сборке с одинаковым путём (три ящика консоли рядом): делим по фасадам —
@@ -450,8 +451,11 @@ export class Viewer {
         const w = ov(fb.min[pl], fb.max[pl], b.min[pl], b.max[pl]), sp = b.max[pl] - b.min[pl];
         if (w < Math.min(30, sp * 0.9)) continue;                         // и по второй оси
         const d = (b.min[ax] + b.max[ax]) / 2 - c[ax];
-        if (Math.abs(d) < 5 || Math.abs(d) > 700) continue;               // только ближний корпус
-        signed += Math.sign(d * nax) * (structRe.test(o.part.name || '') ? 2 : 1);   // >0: корпус со стороны +n
+        if (Math.abs(d) < 25 || Math.abs(d) > 700) continue;              // ближний корпус; в плоскости фасада (рамка, соседний фасад) — не в счёт
+        // Вес — по близости: свой корпус примыкает к фасаду вплотную, а шкаф у противоположной стены
+        // (в 600 мм напротив, с кучей полок) не должен перевешивать и разворачивать дверь внутрь.
+        const gap = Math.max(0, d > 0 ? b.min[ax] - fb.max[ax] : fb.min[ax] - b.max[ax]);
+        signed += Math.sign(d * nax) * (structRe.test(o.part.name || '') ? 2 : 1) / (1 + gap / 40);   // >0: корпус со стороны +n
       }
       if (signed > 0) n.negate();          // корпус с +n стороны → наружу это -n (нормаль смотрела внутрь)
       return n;
@@ -476,8 +480,13 @@ export class Viewer {
       }
       return best;
     };
+    // Группа только из покупных деталей (направляющие Blum внутри «Ящик …») — не отдельный ящик:
+    // она едет с ящиком, в чьей сборке лежит (общий путь до сегмента «Ящик…»).
+    const buyOnly = [];
+    const asmKey = it => { const segs = (it.part.path || '').split(' / '), i = segs.findIndex(x => /ящик/i.test(x)); return i < 0 ? '' : segs.slice(0, i + 1).join(' / '); };
     for (const [, list0] of groups) {
       let list = list0;
+      if (list.length && list.every(it => it.part.buy)) { buyOnly.push(...list); continue; }
       if (list.length < 2) continue;
       let front = list.find(isFacadeName) || null;
       const body = new THREE.Box3(); list.filter(it => it !== front).forEach(it => body.union(it.box));
@@ -495,6 +504,16 @@ export class Viewer {
       extra.forEach(it => used.add(it));
       const [d0, d1] = range(body, dir);
       this.movers.push({ type: 'drawer', items: list.concat(extra), dir, dist: Math.min(Math.max((d1 - d0) * 0.7, 150), 600), k: 0 });
+    }
+    for (const it of buyOnly) {
+      const key = asmKey(it); if (!key) continue;
+      let best = null, bd = 80;                                     // ближайший ящик той же сборки (их бывает несколько с одним путём)
+      for (const mv of this.movers) {
+        if (mv.type !== 'drawer' || !mv.items.some(o => asmKey(o) === key)) continue;
+        const bb = new THREE.Box3(); mv.items.forEach(o => bb.union(o.box));
+        const dd = bb.distanceToPoint(it.box.getCenter(new THREE.Vector3())); if (dd < bd) { bd = dd; best = mv; }
+      }
+      if (best && !used.has(it)) { best.items.push(it); used.add(it); }
     }
 
     // Модели из PRO100: ни петель-отверстий, ни «ящик» в названиях фасадов. Выдвижное (ящики, бутылочница,
@@ -542,7 +561,9 @@ export class Viewer {
         const cp = chain(1), cn = chain(-1);
         const best = cp.ok && (!cn.ok || cp.depth >= cn.depth) ? cp : cn.ok ? cn : null;
         const pullOut = !!best, side = best ? best.side : [], depth = best ? best.depth : 0;
-        const plainDrawer = !pullOut && !cp.any && !cn.any && s[pl] >= s.y * 1.5;
+        // Без ничего позади — ящик, только если похож на фасад ящика: не ниже 90 мм и не под потолком
+        // (карниз/фриз 100 мм на высоте 2,4 м и мелкие планки «Фасад» из PRO100 — не ящики).
+        const plainDrawer = !pullOut && !cp.any && !cn.any && s[pl] >= s.y * 1.5 && s.y >= 90 && fb.min.y < 1900;
         if (!pullOut && !plainDrawer) continue;
         const out = new THREE.Vector3(); out[ax] = 1;
         if (pullOut) out[ax] = best === cp ? -1 : 1;                     // наружу — от содержимого
@@ -602,7 +623,8 @@ export class Viewer {
       }
       if (inBox.length) doorCand.push({ it, cups: inBox });
       // Петель в выгрузке нет, но деталь названа фасадом/дверью — тоже дверь (сторона петель — по «Л/П» в названии или краю блока).
-      else if (/фасад|двер|^ф[\s.-]/i.test(nm) && !/ящик|яшик|ящ\.|выдв/i.test(nm) && !structRe.test(nm)) {
+      // «ПН» — накладная панель (декор сбоку, радиусный торец): не дверь.
+      else if (/фасад|двер|^ф[\s.-]/i.test(nm) && !/ящик|яшик|ящ\.|выдв/i.test(nm) && !structRe.test(nm) && !/(^|[\s.-])ПН([\s.-]|$)/.test(nm)) {
         const sz = it.box.getSize(new THREE.Vector3());
         if (sz.y > 150 && Math.max(sz.x, sz.z) > 150) doorCand.push({ it, cups: [], byName: true });
       }
