@@ -213,10 +213,14 @@ export class Viewer {
         envMapIntensity: mirror ? (1.0 + mir01) : 0.4,
         transparent: true, opacity: glass ? glassOp : 1,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-      // Направление текстуры детали из Базиса: 1 — горизонтальное (ось X картинки вдоль X детали),
-      // 2 — вертикальное (картинка повёрнута на 90°: волокно вдоль высоты детали).
+      // Направление текстуры детали из Базиса (TextureOrientation): 1 — горизонтальное, 2 — вертикальное.
+      // Волокно — вдоль длинной стороны материала (у Egger 2800 мм — высота картинки). Как в Базисе:
+      // вертикальное — волокно вдоль высоты детали (Y контура), горизонтальное — вдоль ширины (X контура).
+      // Картинка без поворота кладёт свою высоту вдоль Y контура; поворачиваем, когда нужно иначе.
       let mgeo = geo;
-      if (map && p.grain === 2 && mgeo.attributes.uv) {
+      const tallTex = ((info && (info.th || info.ph)) || 0) >= ((info && (info.tw || info.pw)) || 0);
+      const rotTex = p.grain === 1 ? tallTex : p.grain === 2 ? !tallTex : false;
+      if (map && rotTex && mgeo.attributes.uv) {
         mgeo = geo.clone();
         const uv = mgeo.attributes.uv;
         for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i), -u); }
@@ -611,11 +615,12 @@ export class Viewer {
         doorCand.push({ it: g, cups: inBox, frame: mem[i] });
       });
     }
+    const lidCand = [];
     for (const it of items) {
       if (used.has(it) || it.part.buy) continue;
       const nm = it.part.name || '';
       const n = normalOf(it);
-      if (Math.abs(n.y) > 0.7) continue;
+      if (Math.abs(n.y) > 0.7) { lidCand.push(it); continue; }   // горизонтальные — откидные крышки/двери (ниже)
       const inBox = cups.filter(c => it.box.containsPoint(c) || it.box.distanceToPoint(c) < 2);
       if (!inBox.length && !structRe.test(nm)) {   // петля фурнитурой без отверстий — её центр как чашка (не у корпуса)
         const g = it.box.clone().expandByScalar(3);
@@ -688,6 +693,57 @@ export class Viewer {
       const dmid = dbox.getCenter(new THREE.Vector3());
       const moved = dmid.clone().sub(pivot).applyQuaternion(q).add(pivot);
       const sign = moved.sub(dmid).dot(n) >= 0 ? 1 : -1;
+      this.movers.push({ type: 'door', items: [it].concat(extra), pivot, axis, angle: ang * sign, k: 0 });
+    }
+
+    // Откидные: горизонтальный фасад с чашками петель, или «Фасад/Дверь/Крышка», лежащий в сборке «Дверь…»
+    // (крышка скамьи, откидная дверь шкафа, нарисованного лёжа). Петли — у края с чашками, без них — у заднего края.
+    for (const it of lidCand) {
+      if (used.has(it)) continue;
+      const nm = it.part.name || '', path = it.part.path || '';
+      const inBox = cups.filter(c => it.box.distanceToPoint(c) < 2);
+      if (!inBox.length && !(/фасад|двер|крышк/i.test(nm) && /двер|крышк|откид/i.test(path + ' ' + nm))) continue;
+      if (structRe.test(nm) && !inBox.length) continue;
+      const b = it.box, sz = b.getSize(new THREE.Vector3());
+      if (sz.x < 150 || sz.z < 150 || sz.y > 60) continue;
+      // Наружу (вверх/вниз) — сторона без корпуса; вес детали — по близости к фасаду.
+      let signed = 0;
+      for (const o of items) {
+        if (o === it || o.part.buy || o.cat === 'room' || used.has(o)) continue;
+        const ob = o.box;
+        if (ov(b.min.x, b.max.x, ob.min.x, ob.max.x) < 30 || ov(b.min.z, b.max.z, ob.min.z, ob.max.z) < 30) continue;
+        const d = (ob.min.y + ob.max.y) / 2 - (b.min.y + b.max.y) / 2;
+        if (Math.abs(d) < 25 || Math.abs(d) > 700) continue;
+        const gap = Math.max(0, d > 0 ? ob.min.y - b.max.y : b.min.y - ob.max.y);
+        signed += Math.sign(d) / (1 + gap / 40);
+      }
+      const up = signed > 0 ? -1 : 1;                           // корпус сверху → открывается вниз
+      used.add(it);
+      // Вместе с фасадом: детали той же сборки «Дверь…», касающиеся его (вставка ХДФ, планка).
+      const segs = path.split(' / '), di = segs.findIndex(x => /двер|крышк/i.test(x));
+      const pre = di >= 0 ? segs.slice(0, di).join(' / ') : '';
+      const g = b.clone().expandByScalar(70), extra = [];
+      for (const o of items) {
+        if (used.has(o) || o === it || o.part.buy || !pre) continue;
+        if (!(o.part.path || '').startsWith(pre) || !g.containsBox(o.box)) continue;
+        extra.push(o); used.add(o);
+      }
+      // Край петель: по чашкам, иначе задний (меньший Z — у стены).
+      let edge;
+      if (inBox.length) {
+        const m = new THREE.Vector3(); inBox.forEach(p => m.add(p)); m.multiplyScalar(1 / inBox.length);
+        const d = { x0: m.x - b.min.x, x1: b.max.x - m.x, z0: m.z - b.min.z, z1: b.max.z - m.z };
+        edge = Object.keys(d).reduce((a, k) => d[k] < d[a] ? k : a, 'x0');
+      } else edge = sz.x >= sz.z ? 'z0' : 'x0';
+      const yF = up > 0 ? b.max.y : b.min.y;
+      const pivot = new THREE.Vector3((b.min.x + b.max.x) / 2, yF, (b.min.z + b.max.z) / 2);
+      let axis;
+      if (edge[0] === 'x') { pivot.x = edge === 'x0' ? b.min.x : b.max.x; axis = new THREE.Vector3(0, 0, 1); }
+      else { pivot.z = edge === 'z0' ? b.min.z : b.max.z; axis = new THREE.Vector3(1, 0, 0); }
+      const ang = THREE.MathUtils.degToRad(95);
+      const c = b.getCenter(new THREE.Vector3());
+      const q = new THREE.Quaternion().setFromAxisAngle(axis, 0.2);
+      const sign = (c.clone().sub(pivot).applyQuaternion(q).add(pivot).y - c.y) * up >= 0 ? 1 : -1;
       this.movers.push({ type: 'door', items: [it].concat(extra), pivot, axis, angle: ang * sign, k: 0 });
     }
     for (const m of this.movers) for (const it of m.items) it.mover = m;
