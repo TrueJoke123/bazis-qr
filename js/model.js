@@ -113,6 +113,9 @@ function dirLocal(m, d) {
 function fitSharedMesh(p) {
   const v = p.mesh.v, m = p.m, o = m.slice(0, 3), g = p.gab;
   const ax = [m.slice(3, 6), m.slice(6, 9), m.slice(9, 12)];
+  // Деталь повёрнута не на кратный 90° угол (труба под наклоном 6°): габарит — AABB повёрнутого тела,
+  // по нему форму не подогнать (сдвигало трубу на 70 мм). Оставляем форму как есть.
+  if (ax.some(d => { const s = d.map(Math.abs).sort((x, y) => y - x); return s[1] > 0.01; })) return;
   const map = [];
   let changed = false;
   for (let a = 0; a < 3; a++) {
@@ -124,12 +127,20 @@ function fitSharedMesh(p) {
     let m0 = Infinity, m1 = -Infinity;
     for (let i = a; i < v.length; i += 3) { m0 = Math.min(m0, v[i]); m1 = Math.max(m1, v[i]); }
     if (!(m1 > m0) || (Math.abs(m0 - lo) < 0.5 && Math.abs(m1 - hi) < 0.5)) { map.push(null); continue; }
+    // Зеркальная копия (подвеска штанги слева/справа): нужный диапазон — отражение формы, [-m1, -m0].
+    // Скрипт до 4.11 склеивал её с обычной в одну форму — отражаем по этой оси, а не сдвигаем.
+    const tol = Math.max(0.6, (m1 - m0) * 0.01);
+    if (Math.abs(lo + m1) < tol && Math.abs(hi + m0) < tol) { map.push([m1, -(hi - lo) / (m1 - m0), lo]); changed = true; continue; }
     map.push([m0, (hi - lo) / (m1 - m0), lo]); changed = true;
   }
   if (!changed) return;
   const nv = new Array(v.length);
   for (let i = 0; i < v.length; i++) { const t = map[i % 3]; nv[i] = t ? t[2] + (v[i] - t[0]) * t[1] : v[i]; }
-  p.mesh = { f: p.mesh.f, v: nv };      // своя копия формы (общая остаётся у тех, кому подходит)
+  // Нечётное число отражений выворачивает треугольники — меняем порядок вершин, чтобы нормали смотрели наружу.
+  const flips = map.filter(t => t && t[1] < 0).length;
+  let f = p.mesh.f;
+  if (flips % 2) { f = f.slice(); for (let i = 0; i + 2 < f.length; i += 3) { const t = f[i + 1]; f[i + 1] = f[i + 2]; f[i + 2] = t; } }
+  p.mesh = { f, v: nv };      // своя копия формы (общая остаётся у тех, кому подходит)
 }
 
 // Насколько габарит детали при выдавливании [z0, z0+d] расходится с габаритом из Базиса.
