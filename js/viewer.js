@@ -1885,7 +1885,7 @@ export class Viewer {
       d.set(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)).multiplyScalar(L);
       ctl.target.copy(cam.position).add(d); ctl.update(); this.render();
     };
-    const el = this.renderer.domElement, SENS = 0.0032;
+    const el = this.renderer.domElement, SENS = 0.0022;
     t.edge = 0; t.drag = null;
     t.pm = e => {
       const r = el.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
