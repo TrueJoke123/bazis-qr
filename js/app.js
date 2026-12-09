@@ -471,7 +471,7 @@ async function modelCardAction(e, after) {
   if (act !== 'share' && act !== 'del' && act !== 'b3d') return false;
   const card = btn.closest('.mcard'); if (!card) return false;
   const { id, code, name, ord } = card.dataset;
-  if (act === 'b3d') { toB3d(id, name, btn); return true; }
+  if (act === 'b3d') { toB3d(id, name); return true; }
   if (act === 'share') { if (!code) { toast('У модели пока нет ссылки — откройте её один раз'); return true; } shareDialog({ name, ord, code }); return true; }
   if (!confirm(`Удалить модель «${name}»? Отменить нельзя.`)) return true;
   btn.disabled = true;
@@ -480,27 +480,20 @@ async function modelCardAction(e, after) {
   return true;
 }
 
-// «Конвертировать в b3d» (модели из PRO100): скачать скрипт, который построит модель в Базисе.
-async function toB3d(id, name, btn) {
-  btn.disabled = true;
-  try {
-    const row = await api.getModel(id);
-    const data = row && (typeof row.data === 'string' ? JSON.parse(row.data) : row.data);
-    if (!data || !data.parts) throw new Error('нет данных модели');
-    const { bazisScript } = await import('./tobazis.js');
-    const txt = bazisScript(data, name);
-    const fn = (name || 'Модель').replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' — в Базис.js';
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([txt], { type: 'text/javascript;charset=utf-8' })); a.download = fn;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    const np = data.parts.filter(p => !p.buy && p.k === 'p').length, nb = data.parts.length - np;
-    dialog(`<h2>Скачать b3d</h2><p>Скачан файл <b>${esc(fn)}</b> — ${np} панелей${nb ? `, ${nb} элементов фурнитуры/техники не переносятся` : ''}.</p>
-      <p class="muted">Файл .b3d — закрытый формат Базиса, браузер не может собрать его сам. Поэтому скачивается скрипт: Базис строит по нему модель и сохраняет её в .b3d.</p>
-      <ol class="steps"><li>В Базисе-Мебельщике создайте новую модель.</li><li>«Выполнить скрипт» → выберите скачанный файл.</li><li>В окне скрипта выберите материалы из базы Базиса и нажмите «Построить».</li><li>Скрипт сам сохранит модель файлом <b>.b3d</b> в «Документы\\PROFI3D» и покажет путь. Если не получится — «Файл → Сохранить как…».</li></ol>
-      <p class="muted">Детали строятся прямоугольными панелями по габаритам из PRO100, по блокам-шкафам. Кромку, присадку и фурнитуру добавьте в Базисе.</p>
-      <p><button class="primary" data-ok>Понятно</button></p>`, box => { box.querySelector('[data-ok]').onclick = closeDialog; });
-  } catch (x) { toast('Не удалось: ' + (x.message || x)); }
-  btn.disabled = false;
+// «Скачать b3d» (модели из PRO100): файл .b3d создаёт сам Базис скриптом PROFI3D (с 4.9).
+// Сайт кладёт в буфер обмена «PROFI3D:b3d:<id>»; PROFI3D, запущенный в новой модели Базиса, видит это,
+// скачивает модель из аккаунта, строит её и сохраняет готовый .b3d в «Документы\PROFI3D».
+async function toB3d(id, name) {
+  const tag = 'PROFI3D:b3d:' + id;
+  const ok = await copyText(tag);
+  dialog(`<h2>Скачать b3d</h2><p class="muted">${esc(name || '')}</p>
+    <p>${ok ? '✓ Модель выбрана для Базиса (скопирована в буфер обмена).' : 'Не удалось записать в буфер обмена — в Базисе PROFI3D покажет список ваших моделей PRO100.'}</p>
+    <ol class="steps"><li>Откройте Базис-Мебельщик и создайте <b>новую модель</b> («Файл → Новый»).</li>
+      <li>Запустите скрипт <b>PROFI3D</b> — тот же, которым выгружаете модели на сайт.</li>
+      <li>Выберите материалы и нажмите «Построить и сохранить .b3d». Готовый файл <b>.b3d</b> появится в папке «Документы\PROFI3D» — папка откроется сама.</li></ol>
+    <p class="muted">Нужен скрипт PROFI3D версии 4.9 или новее: старый скрипт сам предложит обновиться. Ещё нет скрипта — скачайте его:</p>
+    <div class="sharebtns"><a class="btn big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скрипт PROFI3D</span></a>
+      <button class="btn grad big" data-ok>Понятно</button></div>`, box => { box.querySelector('[data-ok]').onclick = closeDialog; });
 }
 
 // ------------------------------------------------------------ главная
@@ -522,7 +515,7 @@ const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Mat
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
-    ${isP100(m) ? `<button class="mbtn mb3d" data-act="b3d" title="Скачать b3d: скрипт для Базиса-Мебельщика построит эту модель и сам сохранит её файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
+    ${isP100(m) ? `<button class="mbtn mb3d" data-act="b3d" title="Скачать b3d: Базис построит эту модель скриптом PROFI3D и сохранит файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
     <button class="mbtn share" data-act="share" title="Ссылка и QR для клиента или цеха">${ICON.share}<span>Поделиться</span></button>
     <button class="mbtn del" data-act="del" title="Удалить модель">${ICON.trash}<span>Удалить</span></button>
   </div>
@@ -1564,7 +1557,7 @@ async function openModel(id, opts = {}) {
   // «b3d» рядом с «Поделиться» — у моделей из PRO100 (для владельца и админов, не для клиента по ссылке)
   model.p100 = /^pro100-/.test(String(id));
   { const b = $('#b3dBtn'), p = opts.supaId && !CLIENT && me && model.p100;
-    b.hidden = !p; if (p) b.onclick = () => toB3d(opts.supaId, model.name, b); }
+    b.hidden = !p; if (p) b.onclick = () => toB3d(opts.supaId, model.name); }
   if (CLIENT) { $('#accBtn').hidden = true; $('#bHoles').hidden = true; document.querySelector('.brand').removeAttribute('href'); }
   updateReg();
   document.title = model.name + ' — PROFI3D';
