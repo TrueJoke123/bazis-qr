@@ -1063,3 +1063,7 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .mbtn.del { flex: 0 1 auto; color: #d9484d; }
 .mbtn.del:hover { border-color: #e5484d; background: rgba(229, 72, 77, .1); }
 .mbtn:disabled { opacity: .5; cursor: default; }
+/* три кнопки в один ряд: значок сверху, подпись снизу */
+.mcard .mcard-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; flex-wrap: nowrap; }
+.mbtn { flex-direction: column; gap: 3px; min-height: 48px; padding: 6px 4px; font-size: 11px; line-height: 1.1; white-space: normal; text-align: center; }
+.mbtn svg { width: 17px; height: 17px; }
