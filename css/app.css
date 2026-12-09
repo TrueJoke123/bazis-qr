@@ -1057,8 +1057,8 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .mcard .mcard-acts { position: static; opacity: 1; transform: none; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .mbtn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: background .2s, border-color .2s, color .2s; }
 .mbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.mbtn.b3d { background: linear-gradient(135deg, #6d8bff, #b06dff); border-color: transparent; color: #fff; }
-.mbtn.b3d:hover { filter: brightness(1.08); }
+.mbtn.mb3d { background: linear-gradient(135deg, #6d8bff, #b06dff); border-color: transparent; color: #fff; }
+.mbtn.mb3d:hover { filter: brightness(1.08); }
 .mbtn.share:hover { border-color: var(--accent, #6d8bff); color: var(--accent, #6d8bff); }
 .mbtn.del { flex: 0 1 auto; color: #d9484d; }
 .mbtn.del:hover { border-color: #e5484d; background: rgba(229, 72, 77, .1); }

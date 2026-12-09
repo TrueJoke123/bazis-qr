@@ -522,7 +522,7 @@ const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Mat
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
-    ${isP100(m) ? `<button class="mbtn b3d" data-act="b3d" title="Скачать b3d: скрипт для Базиса-Мебельщика построит эту модель и сам сохранит её файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
+    ${isP100(m) ? `<button class="mbtn mb3d" data-act="b3d" title="Скачать b3d: скрипт для Базиса-Мебельщика построит эту модель и сам сохранит её файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
     <button class="mbtn share" data-act="share" title="Ссылка и QR для клиента или цеха">${ICON.share}<span>Поделиться</span></button>
     <button class="mbtn del" data-act="del" title="Удалить модель">${ICON.trash}<span>Удалить</span></button>
   </div>
