@@ -910,3 +910,29 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .frow { display: flex; gap: 8px; align-items: center; margin: 10px 0 4px; }
 #bUnhide .cnt { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
 #bUnhide { color: var(--accent); }
+/* кнопки навигации 3D */
+.navpad { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px; border-radius: 14px; user-select: none; touch-action: none; }
+.navpad[hidden] { display: none; }
+.navpad .nr { display: flex; gap: 3px; }
+.navpad .nz, .navpad .np { margin-top: 5px; }
+.navpad button { width: 30px; height: 30px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; font-size: 13px; line-height: 1; color: var(--ink, inherit); display: grid; place-items: center; transition: background .15s; }
+.navpad .np button { width: 22px; font-size: 14px; }
+.navpad button:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.navpad button:active { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.navpad .nfit { font-size: 15px; }
+@media (max-width: 640px) { .navpad { right: 8px; transform: translateY(-50%) scale(.9); } }
+/* стартовая страница: плитки входов; навигация в шапке */
+.hero.start h1 b { background: linear-gradient(90deg, #6d8bff, #b06dff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.stiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; max-width: 920px; margin: 26px auto 0; text-align: left; }
+.stile { display: flex; flex-direction: column; gap: 6px; padding: 18px 18px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); color: inherit; text-decoration: none; cursor: pointer; font: inherit; text-align: left; transition: transform .18s, box-shadow .18s, border-color .18s; }
+.stile:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: 0 10px 28px -14px color-mix(in srgb, var(--accent) 60%, transparent); }
+.stile svg { width: 26px; height: 26px; fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.stile b { font-size: 15px; }
+.stile span { font-size: 12.5px; opacity: .7; line-height: 1.35; }
+ol.steps { padding-left: 20px; line-height: 1.6; }
+.sitenav { display: inline-flex; gap: 2px; margin-left: 4px; }
+.sitenav[hidden] { display: none; }
+.sitenav svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* боковая панель открыта — кнопки навигации не мешают */
+section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden])) .navpad { display: none; }
+.micon.b3d { width: auto; padding: 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--accent); }

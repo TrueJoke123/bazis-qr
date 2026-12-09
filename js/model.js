@@ -214,6 +214,18 @@ function assignBlocks(parts) {
 
 const r1 = v => Math.round(v * 10) / 10;
 export const fmt = v => String(r1(v)).replace('.', ',');
+// Единицы длины: мм или дюймы с точностью 1/16 (223 1/2"). Выбор хранится на устройстве.
+let UNIT = (() => { try { return localStorage.getItem('bqr-unit') === 'in' ? 'in' : 'mm'; } catch { return 'mm'; } })();
+export const getUnit = () => UNIT;
+export function setUnit(u) { UNIT = u === 'in' ? 'in' : 'mm'; try { localStorage.setItem('bqr-unit', UNIT); } catch {} }
+export function inch(mm) {
+  const s = Math.round(mm / 25.4 * 16), a = Math.abs(s), w = Math.floor(a / 16);
+  let f = a % 16, d = 16; while (f && f % 2 === 0) { f /= 2; d /= 2; }
+  return (s < 0 ? '-' : '') + (w ? String(w) : '') + (w && f ? ' ' : '') + (f ? f + '/' + d : (w ? '' : '0')) + '"';
+}
+export const fmtL = v => UNIT === 'in' ? inch(v) : fmt(v);       // длина в выбранных единицах
+export const rL = v => UNIT === 'in' ? inch(v) : String(Math.round(v));   // целые мм / дюймы
+export const uSfx = () => UNIT === 'in' ? '' : ' мм';
 
 export function prepare(model) {
   // Служебные объекты Базиса (габаритная рамка модели, материал «~$$$ModelLimits») — не изделие:

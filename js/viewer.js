@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { matColor } from './model.js';
+import { matColor, rL } from './model.js';
 import { ViewCube } from './viewcube.js';
 
 // Раскраска по материалам (режим «Рентген»).
@@ -1823,6 +1823,36 @@ export class Viewer {
     cam.near = d / 100; cam.far = d * 20; cam.updateProjectionMatrix();
     this.controls.update(); this.render();
   }
+  // Кнопки навигации: повернуть (left/right/up/down), приблизить/отдалить (in/out), сдвинуть (pl/pr/pu/pd).
+  nudge(kind) {
+    const cam = this.camera, tgt = this.controls.target.clone();
+    const off = cam.position.clone().sub(tgt);
+    const to = { pos: null, tgt };
+    if (kind === 'left' || kind === 'right') {
+      off.applyAxisAngle(new THREE.Vector3(0, 1, 0), (kind === 'left' ? -1 : 1) * Math.PI / 12);
+    } else if (kind === 'up' || kind === 'down') {
+      const sph = new THREE.Spherical().setFromVector3(off);
+      sph.phi = Math.min(Math.PI - 0.05, Math.max(0.05, sph.phi + (kind === 'up' ? -1 : 1) * Math.PI / 14));
+      off.setFromSpherical(sph);
+    } else if (kind === 'in' || kind === 'out') {
+      off.multiplyScalar(kind === 'in' ? 0.8 : 1.25);
+    } else {
+      // сдвиг на 15% видимой ширины вдоль экранных осей
+      const d = off.length() * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * 0.3;
+      const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+      const v = kind === 'pl' ? right.multiplyScalar(-d) : kind === 'pr' ? right.multiplyScalar(d) : kind === 'pu' ? up.multiplyScalar(d) : up.multiplyScalar(-d);
+      to.tgt = tgt.clone().add(v);
+    }
+    const p0 = cam.position.clone(), t0 = this.controls.target.clone(), p1 = to.tgt.clone().add(off), t1 = to.tgt;
+    const o0 = p0.clone().sub(t0);
+    this.tween(260, k => {
+      const t = t0.clone().lerp(t1, k);
+      // поворот — по дуге (через нормализованное смещение), зум — по длине
+      const o = o0.clone().lerp(off, k).setLength(o0.length() + (off.length() - o0.length()) * k);
+      this.controls.target.copy(t); cam.position.copy(t).add(o);
+      if (k === 1) { const dd = o.length(); cam.near = Math.min(cam.near, dd / 100); cam.far = Math.max(cam.far, dd * 20); cam.updateProjectionMatrix(); }
+    }, 'cam', easeInOut);
+  }
   // Показать деталь крупно (поиск по номеру).
   focusPart(p) {
     const it = this.items.find(x => x.part === p); if (!it || !it.box || it.box.isEmpty()) return false;
@@ -2083,7 +2113,7 @@ export class Viewer {
   }
 }
 
-const rmm = v => String(Math.round(v));
+const rmm = v => rL(v);
 function rrect(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
   ctx.beginPath();

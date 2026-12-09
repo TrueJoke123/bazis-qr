@@ -2,7 +2,7 @@
 // Лист 1 — общий вид: спецификация сборочных единиц, материалы, фурнитура и крепёж, кромка + изометрия
 // с выносками на блоки и QR всей модели. Дальше — по листу на блок: спецификация деталей по материалам
 // (кромка, габарит), фурнитура блока + изометрия с выносками на детали и QR на 3D-сборку этого блока.
-import { edgesOf, fmt, esc } from './model.js';
+import { edgesOf, fmt, fmtL, rL, esc } from './model.js';
 
 const rmm = v => String(Math.round(v || 0));
 const f1 = v => (Math.round((v || 0) * 10) / 10).toLocaleString('ru-RU');
@@ -157,7 +157,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     for (const [mat, list] of byMat) {
       const a = list.reduce((x, p) => x + partArea(p), 0);
       rows.push(`<tr class="grp"><td colspan="5">${esc(mat)} — всего: ${list.length} шт. (площадь ${f2(a)} м²)</td></tr>`);
-      for (const p of list) rows.push(`<tr><td>${p.n ?? ''}</td><td>${esc(p.name || p.label || '')}</td><td>${edgeCode(p)}</td><td>${rmm(p.L)} x ${rmm(p.W)} x ${fmt(p.t)}</td><td>1</td></tr>`);
+      for (const p of list) rows.push(`<tr><td>${p.n ?? ''}</td><td>${esc(p.name || p.label || '')}</td><td>${edgeCode(p)}</td><td>${rL(p.L)} x ${rL(p.W)} x ${fmtL(p.t)}</td><td>1</td></tr>`);
       const em = [...new Set(list.flatMap(p => edgesOf(p).map(e => e.mat)).filter(Boolean))];
       if (em.length) rows.push(`<tr class="enote"><td colspan="5">${em.map(m => `${edgeShort(m) ? edgeShort(m) + ' — ' : ''}${esc(m)}`).join(' · ')}</td></tr>`);
     }

@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#efe9e1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236d8bff'/%3E%3Cstop offset='1' stop-color='%23b06dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M16 2 29 9v14l-13 7-13-7V9z' fill='url(%23g)'/%3E%3Cpath d='M16 16 29 9M16 16 3 9M16 16v14' stroke='%23fff' stroke-opacity='.55' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/gost_a.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/app.css?v=202612091008">
+<link rel="stylesheet" href="css/app.css?v=202612091016">
 <script>try { var L = localStorage, t = L.getItem('bqr-theme'), n = L.getItem('bqr-neon'), d = document.documentElement;
   if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   var no = L.getItem('bqr-neon-' + t), ui = L.getItem('bqr-ui');
@@ -17,20 +17,20 @@
   if (/^#[0-9a-f]{6}$/i.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612091008",
-  "./js/assembly.js": "./js/assembly.js?v=202612091008",
-  "./js/build3d.js": "./js/build3d.js?v=202612091008",
-  "./js/backend.js": "./js/backend.js?v=202612091008",
-  "./js/drawing.js": "./js/drawing.js?v=202612091008",
-  "./js/i18n.js": "./js/i18n.js?v=202612091008",
-  "./js/labels.js": "./js/labels.js?v=202612091008",
-  "./js/layout.js": "./js/layout.js?v=202612091008",
-  "./js/model.js": "./js/model.js?v=202612091008",
-  "./js/smeta.js": "./js/smeta.js?v=202612091008",
-  "./js/photo.js": "./js/photo.js?v=202612091008",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612091008",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612091008",
-  "./js/viewer.js": "./js/viewer.js?v=202612091008",
+  "./js/app.js": "./js/app.js?v=202612091016",
+  "./js/assembly.js": "./js/assembly.js?v=202612091016",
+  "./js/build3d.js": "./js/build3d.js?v=202612091016",
+  "./js/backend.js": "./js/backend.js?v=202612091016",
+  "./js/drawing.js": "./js/drawing.js?v=202612091016",
+  "./js/i18n.js": "./js/i18n.js?v=202612091016",
+  "./js/labels.js": "./js/labels.js?v=202612091016",
+  "./js/layout.js": "./js/layout.js?v=202612091016",
+  "./js/model.js": "./js/model.js?v=202612091016",
+  "./js/smeta.js": "./js/smeta.js?v=202612091016",
+  "./js/photo.js": "./js/photo.js?v=202612091016",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612091016",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612091016",
+  "./js/viewer.js": "./js/viewer.js?v=202612091016",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
@@ -46,6 +46,7 @@
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d8bff"/><stop offset="1" stop-color="#b06dff"/></linearGradient></defs><path d="M16 2 29 9v14l-13 7-13-7V9z" fill="url(#lg)"/><path d="M16 16 29 9M16 16 3 9M16 16v14" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" fill="none"/></svg>
     <span>PROFI<b>3D</b></span>
   </a>
+  <span class="sitenav" id="siteNav" hidden><button id="navBack" class="btn ghost icon" title="Назад"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><a id="navHome" class="btn ghost icon" href="./" title="На стартовую страницу"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></a></span>
   <div class="title" id="title"></div>
   <nav class="tabs" id="tabs" hidden>
     <span class="tabind" id="tabInd"></span>
@@ -86,6 +87,13 @@
       <span class="tlx" hidden><button data-view="front" title="Вид спереди"><i class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/><path d="M12 5v14"/></svg></i><span class="tx">Спереди</span></button><button data-view="side" title="Вид сбоку"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 7l6-3v16l-6-3z"/><path d="M10 4h10v16H10"/></svg></i><span class="tx">Сбоку</span></button><button data-view="top" title="Вид сверху"><i class="ic"><svg viewBox="0 0 24 24"><path d="M3 10l9-5 9 5-9 5z"/><path d="M3 10v4l9 5 9-5v-4" opacity=".4"/></svg></i><span class="tx">Сверху</span></button><button data-view="iso" title="3D-вид"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></i><span class="tx">3D</span></button></span>
       <button id="bViews" class="ico" title="Виды: спереди, сбоку, сверху, 3D" aria-label="Виды">⋮</button>
     </div>
+    <div class="navpad glass" id="navPad" title="Кнопки навигации">
+      <button data-nav="up" title="Повернуть вверх">▲</button>
+      <div class="nr"><button data-nav="left" title="Повернуть влево">◀</button><button data-nav="fit" title="Показать всё" class="nfit">⌂</button><button data-nav="right" title="Повернуть вправо">▶</button></div>
+      <button data-nav="down" title="Повернуть вниз">▼</button>
+      <div class="nr nz"><button data-nav="in" title="Приблизить">＋</button><button data-nav="out" title="Отдалить">－</button></div>
+      <div class="nr np"><button data-nav="pl" title="Сдвинуть влево">⇠</button><button data-nav="pu" title="Сдвинуть вверх">⇡</button><button data-nav="pd" title="Сдвинуть вниз">⇣</button><button data-nav="pr" title="Сдвинуть вправо">⇢</button></div>
+    </div>
     <div class="dock glass">
       <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.8 2-1.8 0-1.3-1.2-1.6-1.2-2.7 0-.9.8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></svg></i><span class="tx">Цвет</span></button><button data-mode="xray" title="Рентген: детали прозрачные, контуры окрашены по материалам (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный), паз подсветки светится"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M12 7 7.5 9.5v5L12 17l4.5-2.5v-5z" stroke-dasharray="2 2"/></svg></i><span class="tx">Рентген</span></button></span>
       <a class="dl" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скачать скрипт выгрузки моделей из Базиса на сайт"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg></i><span class="tx">Скрипт</span></a>
@@ -99,6 +107,7 @@
         <div class="pop glass">
           <button id="bPersp" class="tg on" data-proj="persp" title="Перспектива: как видит глаз — дальнее меньше ближнего">Перспектива</button>
           <button id="bAxo" class="tg" data-proj="axo" title="Аксонометрия: параллельная проекция без перспективных искажений, как на чертеже">Аксонометрия</button>
+          <button id="bNav" class="tg on" title="Кнопки навигации на экране: повернуть, приблизить, сдвинуть">Кнопки навигации</button>
           <button id="bHoles" class="tg" title="Показать отверстия">Присадка</button>
           <button id="bFurn" class="tg on" title="Показать фурнитуру">Фурнитура</button>
           <button id="bShadow" class="tg" title="Тени от направленного света">Тени</button>
@@ -130,6 +139,8 @@
         <button id="dBlocks" class="sw sub on" title="Габариты каждого шкафа на его лицевой стороне"><span>По шкафам</span><i></i></button>
         <button id="bFacade" class="sw" title="Скрыть фасады: прячет двери и фасады, показывает синие размеры между полками и штангами, внутренние размеры ящиков; съёмные полки подписаны «Съёмная полка»"><span>Скрыть фасады</span><i></i></button>
         <button id="bFit" class="sw" title="Посадка на замер: зелёные размеры отступов изделия от стен, пола и потолка"><span>Посадка на замер</span><i></i></button>
+        <div class="dsec"><span>Единицы</span></div>
+        <div class="ckind" id="dUnit"><button data-u="mm" title="Миллиметры">мм</button><button data-u="in" title="Дюймы с точностью 1/16 (223 1/2&quot;)">дюймы</button></div>
         <div class="dsec"><span>Размер цифр</span><b id="dScaleV">100%</b></div>
         <input id="dScale" type="range" min="50" max="250" step="10" value="100" title="Размер цифр и линий">
         <div class="dsec"><span>Цвет размеров</span></div>
@@ -184,6 +195,6 @@
 </div>
 <div id="tip" class="tip" hidden></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612091008"></script>
+<script type="module" src="js/app.js?v=202612091016"></script>
 </body>
 </html>

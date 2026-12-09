@@ -1,5 +1,5 @@
 // QR-бирки для печати.
-import { edgesOf, fmt, esc } from './model.js';
+import { edgesOf, fmt, fmtL, esc } from './model.js';
 
 export const SIZES = {
   '58x40': { w: 58, h: 40, name: 'Термо 58×40' },
@@ -39,7 +39,7 @@ export function labelHTML(model, p, url, size) {
     <div class="lt">
       <div class="ln">${p.n}</div>
       <div class="lname">${esc(p.label)}</div>
-      <div class="ldim">${fmt(p.L)} × ${fmt(p.W)} × ${fmt(p.t)}</div>
+      <div class="ldim">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}</div>
       <div class="lmat">${esc(p.mat)}</div>
       <div class="ledge">${edgeScheme(p)}<span>${esc(emat || 'без кромки')}</span></div>
       <div class="lfoot">${esc(model.name)}${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''}${p.holes.length ? ' · отв. ' + p.holes.length : ''}</div>

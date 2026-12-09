@@ -1,4 +1,4 @@
-import { prepare, edgesOf, fmt, esc } from './model.js';
+import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc } from './model.js';
 import { drawingSVG, holeTable, edgeTable } from './drawing.js';
 import { SIZES, labelHTML } from './labels.js';
 import { renderAssembly } from './assembly.js';
@@ -89,6 +89,7 @@ function helpDialog() {
       <li><b>Сдвинуть</b> — зажмите правую кнопку мыши или колесо (на телефоне — два пальца).</li>
       <li><b>Навигационный куб</b> справа вверху крутится вместе с моделью. Нажмите на грань куба — вид повернётся к ней.</li>
       <li><b>Спереди / Сбоку / Сверху / 3D</b> — быстрый поворот к стандартному виду.</li>
+      <li><b>Кнопки навигации</b> справа: стрелки поворачивают модель, ＋/－ приближают, ⇠⇡⇣⇢ сдвигают, ⌂ показывает всё (вкл./выкл. — «Ещё» → «Кнопки навигации»).</li>
       <li><b>Вид → Перспектива / Аксонометрия</b> — обычный вид «как глазом» или параллельная проекция без искажений, как на чертеже.</li>
     </ul>
     <h3>Блоки и детали</h3>
@@ -112,6 +113,7 @@ function helpDialog() {
       <li><b>Скрыть фасады</b> — прячет двери/фасады и показывает синие внутренние размеры; съёмные полки подписаны «Съёмная полка».</li>
       <li><b>Посадка на замер</b> — зелёные отступы изделия от стен, пола и потолка.</li>
       <li><b>Панель «Размеры»</b> (кнопка внизу) — общие габариты и размеры по шкафам отдельно, ползунок размера цифр, палитра цвета размеров и <b>линейка</b>: щёлкните две точки на модели — появится размер между ними (точка прилипает к углам деталей, Esc — отмена).</li>
+      <li><b>Единицы</b> (в панели «Размеры») — миллиметры или дюймы с точностью 1/16.</li>
       <li><b>Прятать стены</b> — автоматически убирает стены/пол/потолок, когда они закрывают обзор.</li>
     </ul>
     <h3>Ещё</h3>
@@ -193,7 +195,7 @@ function accDialog() {
     dialog(`<h2>${esc(me.login)}</h2>
       <p class="muted">${adm ? 'Администратор. ' : ''}Вы вошли — работы открываются на любом устройстве.</p>
       <div class="form">
-        <a class="btn grad big" href="./" style="justify-content:center;text-decoration:none">${ICON.list}<span>Мои работы</span></a>
+        <a class="btn grad big" href="./?my=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Мои работы</span></a>
         ${adm ? `<a class="btn big" href="./?admin=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Управление</span><em class="plusn" id="admPlus"></em></a>` : ''}
         <button class="btn big" id="brandBtn">${ICON.user}<span>Профиль и бренд</span></button>
         <button class="btn big" id="pwBtn">${ICON.key}<span>Сменить пароль</span></button>
@@ -431,15 +433,38 @@ function shareDialog(src) {
 async function modelCardAction(e, after) {
   const btn = e.target.closest('button[data-act]'); if (!btn) return false;
   const act = btn.dataset.act;
-  if (act !== 'share' && act !== 'del') return false;
+  if (act !== 'share' && act !== 'del' && act !== 'b3d') return false;
   const card = btn.closest('.mcard'); if (!card) return false;
   const { id, code, name, ord } = card.dataset;
+  if (act === 'b3d') { toB3d(id, name, btn); return true; }
   if (act === 'share') { if (!code) { toast('У модели пока нет ссылки — откройте её один раз'); return true; } shareDialog({ name, ord, code }); return true; }
   if (!confirm(`Удалить модель «${name}»? Отменить нельзя.`)) return true;
   btn.disabled = true;
   try { await api.deleteModel(id); toast('✓ Модель удалена'); if (after) after(); }
   catch (x) { toast('Ошибка: ' + (x.message || x)); btn.disabled = false; }
   return true;
+}
+
+// «Конвертировать в b3d» (модели из PRO100): скачать скрипт, который построит модель в Базисе.
+async function toB3d(id, name, btn) {
+  btn.disabled = true;
+  try {
+    const row = await api.getModel(id);
+    const data = row && (typeof row.data === 'string' ? JSON.parse(row.data) : row.data);
+    if (!data || !data.parts) throw new Error('нет данных модели');
+    const { bazisScript } = await import('./tobazis.js');
+    const txt = bazisScript(data, name);
+    const fn = (name || 'Модель').replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' — в Базис.js';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([txt], { type: 'text/javascript;charset=utf-8' })); a.download = fn;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    const np = data.parts.filter(p => !p.buy && p.k === 'p').length, nb = data.parts.length - np;
+    dialog(`<h2>Конвертировать в b3d</h2><p>Скачан скрипт <b>${esc(fn)}</b> — ${np} панелей${nb ? `, ${nb} элементов фурнитуры/техники не переносятся` : ''}.</p>
+      <ol class="steps"><li>В Базисе-Мебельщике создайте новую модель.</li><li>«Выполнить скрипт» → выберите скачанный файл.</li><li>В окне скрипта для каждого материала PRO100 выберите материал из базы Базиса и нажмите «Построить».</li><li>«Файл → Сохранить как…» → файл <b>.b3d</b>.</li></ol>
+      <p class="muted">Детали строятся прямоугольными панелями по габаритам из PRO100, по блокам-шкафам. Кромку, присадку и фурнитуру добавьте в Базисе.</p>
+      <p><button class="primary" data-ok>Понятно</button></p>`, box => { box.querySelector('[data-ok]').onclick = closeDialog; });
+  } catch (x) { toast('Не удалось: ' + (x.message || x)); }
+  btn.disabled = false;
 }
 
 // ------------------------------------------------------------ главная
@@ -461,6 +486,7 @@ const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Mat
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
+    ${isP100(m) ? `<button class="micon b3d" data-act="b3d" title="Конвертировать в b3d: скрипт для Базиса построит эту модель, затем «Сохранить как» → .b3d">b3d</button>` : ''}
     <button class="micon" data-act="share" title="Поделиться">${ICON.share}</button>
     <button class="micon del" data-act="del" title="Удалить">${ICON.trash}</button>
   </div>
@@ -481,6 +507,45 @@ function landing() {
       <div class="feat" style="animation-delay:.36s"><span class="ic">${ICON.qr}</span><b>Бирки и чек-лист</b><span>QR на каждую деталь, чертёж с присадкой, сборка по сканеру.</span></div>
     </div></div>`;
   bindAuth($('#home'), () => { location.href = './'; });
+}
+
+// Стартовая страница (для вошедших): приветствие и входы во все разделы. Логотип и «Домой» ведут сюда.
+function startPage() {
+  START_PAGE = true; applyStyle();
+  const admin = me.role === 'admin';
+  const tile = (id, ic, t, s, href) => href
+    ? `<a class="stile" href="${href}" id="${id}">${ic}<b>${t}</b><span>${s}</span></a>`
+    : `<button class="stile" id="${id}">${ic}<b>${t}</b><span>${s}</span></button>`;
+  $('#home').innerHTML = `<div class="hero start">
+    <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
+    <h1>Здравствуйте, <b>${esc(me.login)}</b></h1>
+    <p class="lead">Мебель из Базиса и PRO100 в 3D: ссылки и QR для клиентов, детали, чертежи, бирки и сборка для цеха.</p>
+    <div class="stiles">
+      ${tile('stWorks', ICON.list, 'Мои работы', 'Все ваши модели: открыть, поделиться, удалить', './?my=1')}
+      ${tile('stBazis', ICON.down, 'Загрузить из Базиса', 'Скачать скрипт PROFI3D и выгрузить модель одним запуском', '')}
+      ${tile('stP100', ICON.cube, 'Загрузить из PRO100', 'Перетащите экспорт OBJ или запустите помощник', '')}
+      ${tile('stOpen', ICON.qr, 'Открыть по ссылке', 'Вставьте ссылку на модель или код из QR', '')}
+      ${tile('stBrand', ICON.user, 'Профиль и бренд', 'Логотип и название — в ссылках для клиентов', '')}
+      ${tile('stHelp', ICON.cube, 'Справка', 'Как пользоваться 3D-просмотрщиком', '')}
+      ${admin ? tile('stAdm', ICON.list, 'Управление', 'Пользователи, модели, поддержка (админ)', './?admin=1') : ''}
+    </div></div>`;
+  $('#stBazis').onclick = () => dialog(`<h2>Загрузка из Базиса</h2>
+    <ol class="steps"><li>Скачайте скрипт и положите его в папку скриптов Базиса.</li><li>Откройте модель в Базисе и запустите скрипт «PROFI3D_Выгрузка».</li><li>Войдите в аккаунт — модель появится в «Мои работы». Новые версии скрипт ставит сам.</li></ol>
+    <p><a class="btn grad big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
+  $('#stP100').onclick = pro100Dialog;
+  $('#stBrand').onclick = () => brandDialog();
+  $('#stHelp').onclick = () => helpDialog();
+  $('#stOpen').onclick = () => dialog(`<h2>Открыть модель</h2><p class="muted">Ссылка на модель PROFI3D (…?id=… или …?s=…) или код из QR.</p>
+    <div class="frow"><input id="opL" type="search" placeholder="Вставьте ссылку" style="flex:1"><button class="btn grad" id="opGo">Открыть</button></div><p id="opMsg" class="muted"></p>`, box => {
+    const inp = box.querySelector('#opL'); setTimeout(() => inp.focus(), 30);
+    const go = () => {
+      const v = inp.value.trim(); if (!v) return;
+      const m = v.match(/[?&](id|s)=([\w-]+)/) || (/^[0-9a-f-]{36}$/i.test(v) ? [0, 'id', v] : /^[0-9a-f]{12,20}$/i.test(v) ? [0, 's', v] : null);
+      if (!m) { box.querySelector('#opMsg').textContent = 'Не похоже на ссылку PROFI3D.'; return; }
+      location.href = './?' + m[1] + '=' + encodeURIComponent(m[2]);
+    };
+    box.querySelector('#opGo').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+  });
 }
 
 // «Мои работы» — модели владельца из Supabase. У администратора RLS отдаёт ВСЕ модели,
@@ -623,7 +688,7 @@ function pro100Dialog() {
 async function home() {
   $('#home').hidden = false;
   if (!W) {
-    if (me) return myWorks();
+    if (me) return params.get('my') ? myWorks() : startPage();
     landing(); return;
   }
   $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
@@ -870,7 +935,7 @@ function partCard(p) {
   const sw = m => { const i = (model.mats || {})[m]; return i ? `<i style="background:${i.tex ? `url(${i.tex})` : i.c || '#ccc'};background-size:cover"></i>` : '<i></i>'; };
   if (CLIENT && !p.buy) {
     card.innerHTML = `<div class="ch"><b>${esc(p.name || p.label)}</b><button class="x" data-act="close">✕</button></div>
-      <div class="cd">${fmt(p.L)} × ${fmt(p.W)} × ${fmt(p.t)} мм</div>
+      <div class="cd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
       <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>`;
   } else if (p.buy) {
@@ -879,7 +944,7 @@ function partCard(p) {
   } else {
     card.innerHTML = `<div class="ch"><span class="num">${p.n}</span><b>${esc(p.label)}</b>${chk[p.n] ? '<span class="ok">✓ есть</span>' : ''}<button class="x" data-act="close">✕</button></div>
       ${p.des && p.name && p.des !== p.name ? `<div class="cm">${esc(p.name)}</div>` : ''}
-      <div class="cd">${fmt(p.L)} × ${fmt(p.W)} × ${fmt(p.t)} мм</div>
+      <div class="cd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
       <div class="cm">Блок: ${esc(p.block)}${p.group && p.group !== p.block ? ' / ' + esc(p.group) : ''} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
@@ -976,10 +1041,10 @@ function pick(p, opts) {
 
 // ------------------------------------------------------------ чертёж
 function openDrawing(p, mirror = false) {
-  $('#mTitle').textContent = `№${p.n} · ${p.label} · ${fmt(p.L)}×${fmt(p.W)}×${fmt(p.t)}`;
+  $('#mTitle').textContent = `№${p.n} · ${p.label} · ${fmtL(p.L)}×${fmtL(p.W)}×${fmtL(p.t)}`;
   $('#mTools').innerHTML = `<button id="mMir">${mirror ? 'Сторона A' : 'Сторона B'}</button><button id="mPrint">Печать</button>`;
   $('#mBody').innerHTML = `<div class="dwrap">${drawingSVG(p, { mirror })}</div>
-    <div class="dinfo"><div>${esc(p.mat)} · ${fmt(p.t)} мм${p.block !== '—' ? ' · ' + esc(p.block) : ''}</div>${edgeTable(p)}
+    <div class="dinfo"><div>${esc(p.mat)} · ${fmtL(p.t)}${uSfx()}${p.block !== '—' ? ' · ' + esc(p.block) : ''}</div>${edgeTable(p)}
     ${p.cuts ? `<p>Пазы: ${p.cuts.map(esc).join(', ')}</p>` : ''}
     <h3>Отверстия</h3>${holeTable(p, mirror)}
     <p class="muted">X, Y — от левого нижнего угла на виде. Сплошные — на видимой пласти, пунктир — на обратной, жёлтые — в торец.</p></div>`;
@@ -999,7 +1064,7 @@ function renderParts() {
   $('#pList').innerHTML = rows.map(p => `<div class="prow" data-n="${p.n}">
       <span class="num">${p.n}</span>
       <div class="pm"><b>${esc(p.label)}</b><small>${esc(p.mat)}${p.block !== '—' ? ' · ' + esc(p.block) : ''}</small></div>
-      <div class="pd">${fmt(p.L)}×${fmt(p.W)}×${fmt(p.t)}<small>${p.holes.length ? 'отв. ' + p.holes.length : ''}${chk[p.n] ? ' <span class="ok">✓</span>' : ''}</small></div>
+      <div class="pd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}<small>${p.holes.length ? 'отв. ' + p.holes.length : ''}${chk[p.n] ? ' <span class="ok">✓</span>' : ''}</small></div>
       <button data-act="draw" title="Чертёж">📐</button><button data-act="3d" title="Показать в 3D">3D</button></div>`).join('') || '<p class="muted">Ничего не найдено.</p>';
 }
 $('#pSearch').oninput = renderParts;
@@ -1016,7 +1081,7 @@ function renderSpec() {
   const groups = new Map();
   for (const p of model.own) {
     const g = groups.get(p.mat) || { mat: p.mat, rows: new Map(), area: 0, n: 0 };
-    const key = [p.des, p.name, fmt(p.L), fmt(p.W), fmt(p.t), edgesOf(p).map(e => e.side + e.mat).sort().join()].join('|');
+    const key = [p.des, p.name, fmtL(p.L), fmtL(p.W), fmtL(p.t), edgesOf(p).map(e => e.side + e.mat).sort().join()].join('|');
     const r = g.rows.get(key) || { p, ns: [], q: 0 };
     r.ns.push(p.n); r.q++; g.rows.set(key, r);
     g.area += Math.abs(p.outer.length ? polyArea2(p.outer) : p.L * p.W) / 1e6; g.n++;
@@ -1054,7 +1119,7 @@ function renderSpec() {
     for (const r of g.rows.values()) {
       const em = [...new Set(edgesOf(r.p).map(e => e.mat))].join(', ');
       const sides = edgesOf(r.p).length;
-      h += `<tr><td>${r.ns.join(', ')}</td><td>${esc(r.p.des)}</td><td>${esc(r.p.name)}</td><td>${fmt(r.p.L)}</td><td>${fmt(r.p.W)}</td><td>${fmt(r.p.t)}</td><td>${r.q}</td><td>${sides ? sides + ' ст. · ' + esc(em) : '—'}</td></tr>`;
+      h += `<tr><td>${r.ns.join(', ')}</td><td>${esc(r.p.des)}</td><td>${esc(r.p.name)}</td><td>${fmtL(r.p.L)}</td><td>${fmtL(r.p.W)}</td><td>${fmtL(r.p.t)}</td><td>${r.q}</td><td>${sides ? sides + ' ст. · ' + esc(em) : '—'}</td></tr>`;
     }
     h += '</tbody></table>';
   }
@@ -1122,7 +1187,7 @@ function refreshCheck() {
   const done = list.filter(p => c[p.n]).length;
   const pct = list.length ? Math.round(done / list.length * 100) : 0;
   $('#ckProg').innerHTML = `<div style="width:${pct}%"></div><span>${done} / ${list.length} деталей${done === list.length && list.length ? ' — всё на месте ✓' : ''}</span>`;
-  $('#ckList').innerHTML = list.filter(p => !onlyMissing || !c[p.n]).map(p => `<div class="ckrow${c[p.n] ? ' done' : ''}" data-n="${p.n}"><span class="num">${p.n}</span><div class="pm"><b>${esc(p.label)}</b><small>${fmt(p.L)}×${fmt(p.W)}×${fmt(p.t)} · ${esc(p.mat)}</small></div><span class="st">${c[p.n] ? '✓' : ''}</span></div>`).join('');
+  $('#ckList').innerHTML = list.filter(p => !onlyMissing || !c[p.n]).map(p => `<div class="ckrow${c[p.n] ? ' done' : ''}" data-n="${p.n}"><span class="num">${p.n}</span><div class="pm"><b>${esc(p.label)}</b><small>${fmtL(p.L)}×${fmtL(p.W)}×${fmtL(p.t)} · ${esc(p.mat)}</small></div><span class="st">${c[p.n] ? '✓' : ''}</span></div>`).join('');
 }
 
 function renderCheck() {
@@ -1312,6 +1377,19 @@ async function openModel(id, opts = {}) {
     $('#bAxo').onclick = () => setProj(true); $('#bPersp').onclick = () => setProj(false);
     if (LS.get('bqr-proj') === 'axo') setProj(true);
   }
+  // Кнопки навигации 3D (повернуть / приблизить / сдвинуть). Удержание — повтор.
+  { const pad = $('#navPad'), bn = $('#bNav');
+    const show = on => { pad.hidden = !on; bn.classList.toggle('on', on); LS.set('bqr-navpad', on ? '1' : '0'); };
+    show(LS.get('bqr-navpad') !== '0');
+    bn.onclick = () => show(pad.hidden);
+    pad.querySelectorAll('[data-nav]').forEach(b => {
+      let t = null;
+      const act = () => { const k = b.dataset.nav; if (k === 'fit') viewer.fit('keep'); else if (viewer.nudge) viewer.nudge(k); };
+      const stop = () => { clearInterval(t); t = null; };
+      b.onpointerdown = e => { e.preventDefault(); act(); if (b.dataset.nav !== 'fit') { stop(); t = setInterval(act, 280); } };
+      b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+    });
+  }
   // Восстановить скрытые элементы: кнопка видна, пока что-то скрыто.
   viewer.onVis = n => { const b = $('#bUnhide'); if (!b) return; b.hidden = !n; $('#bUnhideN').textContent = n ? String(n) : ''; };
   $('#bUnhide').onclick = () => { viewer.showAll(); refreshTree(); toast('Скрытые элементы снова показаны', 2200); };
@@ -1401,6 +1479,15 @@ async function openModel(id, opts = {}) {
     $('#dOverall').onclick = () => { opts.overall = !opts.overall; viewer.setDimOpts({ overall: opts.overall }); if (opts.overall) turnDimsOn(); save(); sync(); };
     $('#dBlocks').onclick = () => { opts.blocks = !opts.blocks; viewer.setDimOpts({ blocks: opts.blocks }); if (opts.blocks) turnDimsOn(); save(); sync(); };
     for (const id of ['#bDims', '#bFacade', '#bFit']) $(id).addEventListener('click', () => setTimeout(sync, 0));
+    // мм ↔ дюймы (1/16): размеры в 3D, карточка, списки, бирки, чертежи
+    const drawUnit = () => $('#dUnit').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.u === getUnit()));
+    drawUnit();
+    $('#dUnit').onclick = e => {
+      const b = e.target.closest('button[data-u]'); if (!b || b.dataset.u === getUnit()) return;
+      setUnit(b.dataset.u); drawUnit(); viewer.setDimOpts({});
+      if (viewer.selected && !$('#card').hidden) partCard(viewer.selected.part);
+      toast(getUnit() === 'in' ? 'Размеры в дюймах (точность 1/16)' : 'Размеры в миллиметрах');
+    };
     const sc = $('#dScale');
     sc.value = Math.round(opts.scale * 100); $('#dScaleV').textContent = sc.value + '%';
     sc.oninput = () => { $('#dScaleV').textContent = sc.value + '%'; };
@@ -1545,7 +1632,7 @@ async function adminPage() {
   };
 
   $('#home').innerHTML = `<div class="doc">
-    <div class="homehead"><div><small>Администратор</small><h1>Управление</h1></div><span class="sp"></span><a class="btn" href="./" style="text-decoration:none">${ICON.list}<span>Мои работы</span></a></div>
+    <div class="homehead"><div><small>Администратор</small><h1>Управление</h1></div><span class="sp"></span><a class="btn" href="./?my=1" style="text-decoration:none">${ICON.list}<span>Мои работы</span></a></div>
     <div class="statrow">
       <div class="stat"><b>${totalVisits}</b><span>всего заходов</span></div>
       <div class="stat"><b>${todayRow ? num(todayRow.total) : 0}</b><span>сегодня</span></div>
@@ -1711,7 +1798,7 @@ async function openSupaModel(uuid) {
   try { m = await api.getModel(uuid); } catch { /* нет доступа / нет сети */ }
   if (!m) {
     document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
-    $('#home').innerHTML = `<div class="doc empty"><h1>Модель не найдена</h1><p class="muted">Возможно, нужно войти.</p><p><a href="./">← Мои работы</a></p></div>`;
+    $('#home').innerHTML = `<div class="doc empty"><h1>Модель не найдена</h1><p class="muted">Возможно, нужно войти.</p><p><a href="./?my=1">← Мои работы</a></p></div>`;
     return;
   }
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
@@ -2108,6 +2195,19 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (me && me.brand_neon && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
   if (me && !params.get('s') && !params.get('id')) applyBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
+  // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы и ссылки клиента.
+  { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
+    const onStart = !['id', 's', 'my', 'admin', 'all', 'p100', 'reset', 'm'].some(k => sp.has(k));
+    if (nav && !onStart && !(sp.get('s') && sp.get('f') !== '1') && !CLIENT) {
+      nav.hidden = false;
+      if (W) $('#navHome').href = './?w=' + W;
+      $('#navBack').onclick = () => {
+        const same = document.referrer && new URL(document.referrer).origin === location.origin;
+        if (same && history.length > 1) history.back();
+        else location.href = me ? './?my=1' : './';
+      };
+    }
+  }
   if (params.get('reset')) return resetPasswordPage();
   if (params.get('s')) return openShared(params.get('s'), params.get('f') === '1');
   if (params.get('admin') === '1') return adminPage();

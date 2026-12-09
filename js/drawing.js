@@ -1,5 +1,5 @@
 // Чертёж детали: контур, кромки, присадка, ординатные размеры, таблица отверстий.
-import { elemPoints, edgesOf, fmt, esc } from './model.js';
+import { elemPoints, edgesOf, fmt, fmtL, esc } from './model.js';
 
 const EDGE_COLORS = ['#e8590c', '#1c7ed6', '#2f9e44', '#ae3ec9', '#f08c00', '#0ca678'];
 
@@ -77,21 +77,21 @@ export function drawingSVG(p, { mirror = false } = {}) {
   const yBase = H + f * 1.2;
   for (const x of xs) {
     out.push(`<path d="M${x} ${H}V${yBase}" stroke="#868e96" stroke-width="${tick}" stroke-dasharray="${f * 0.2} ${f * 0.15}"/>`);
-    out.push(`<text transform="translate(${x + f * 0.3} ${yBase + f * 0.3}) rotate(90)" font-size="${f * 0.8}" fill="#343a40">${fmt(x)}</text>`);
+    out.push(`<text transform="translate(${x + f * 0.3} ${yBase + f * 0.3}) rotate(90)" font-size="${f * 0.8}" fill="#343a40">${fmtL(x)}</text>`);
   }
   const xBase = -f * 1.2;
   for (const y of ys) {
     out.push(`<path d="M0 ${y}H${xBase}" stroke="#868e96" stroke-width="${tick}" stroke-dasharray="${f * 0.2} ${f * 0.15}"/>`);
-    out.push(`<text x="${xBase - f * 0.3}" y="${y + f * 0.3}" font-size="${f * 0.8}" text-anchor="end" fill="#343a40">${fmt(H - y)}</text>`);
+    out.push(`<text x="${xBase - f * 0.3}" y="${y + f * 0.3}" font-size="${f * 0.8}" text-anchor="end" fill="#343a40">${fmtL(H - y)}</text>`);
   }
 
   // Габаритные размеры
   const yd = H + f * 5.3, xd = -f * 5.5, a = f * 0.6;
   out.push(`<path d="M0 ${H}V${yd + f * 0.5}M${W} ${H}V${yd + f * 0.5}M${-f * 0.1} ${0}H${xd - f * 0.5}M${-f * 0.1} ${H}H${xd - f * 0.5}" stroke="#495057" stroke-width="${tick}"/>`);
   out.push(`<path d="M0 ${yd}H${W}" stroke="#212529" stroke-width="${tick * 1.4}"/><path d="M0 ${yd}l${a} ${-a / 3}v${a * 2 / 3}zM${W} ${yd}l${-a} ${-a / 3}v${a * 2 / 3}z" fill="#212529"/>`);
-  out.push(`<text x="${W / 2}" y="${yd - f * 0.35}" font-size="${f * 1.1}" text-anchor="middle" font-weight="bold">${fmt(W)}</text>`);
+  out.push(`<text x="${W / 2}" y="${yd - f * 0.35}" font-size="${f * 1.1}" text-anchor="middle" font-weight="bold">${fmtL(W)}</text>`);
   out.push(`<path d="M${xd} 0V${H}" stroke="#212529" stroke-width="${tick * 1.4}"/><path d="M${xd} 0l${-a / 3} ${a}h${a * 2 / 3}zM${xd} ${H}l${-a / 3} ${-a}h${a * 2 / 3}z" fill="#212529"/>`);
-  out.push(`<text transform="translate(${xd - f * 0.35} ${H / 2}) rotate(-90)" font-size="${f * 1.1}" text-anchor="middle" font-weight="bold">${fmt(H)}</text>`);
+  out.push(`<text transform="translate(${xd - f * 0.35} ${H / 2}) rotate(-90)" font-size="${f * 1.1}" text-anchor="middle" font-weight="bold">${fmtL(H)}</text>`);
   out.push(`<text x="${W - f * 0.3}" y="${-f * 0.8}" font-size="${f * 0.9}" text-anchor="end" fill="#495057">Вид со стороны ${viewSide}</text>`);
   out.push('</svg>');
   return out.join('');
@@ -103,7 +103,7 @@ export function holeTable(p, mirror = false) {
   const vm = viewMap(p, mirror);
   const rows = p.holes.map((h, i) => {
     const [u, v] = vm.uv(h.lx, h.ly);
-    return `<tr><td>${i + 1}</td><td>${sideName[h.side]}${h.through ? ', сквоз.' : ''}</td><td>${fmt(u)}</td><td>${fmt(v)}</td><td>${h.side === 'E' ? fmt(h.z) : ''}</td><td>${fmt(h.dia)}</td><td>${fmt(h.dep)}</td><td class="muted">${esc(h.f)}</td></tr>`;
+    return `<tr><td>${i + 1}</td><td>${sideName[h.side]}${h.through ? ', сквоз.' : ''}</td><td>${fmtL(u)}</td><td>${fmtL(v)}</td><td>${h.side === 'E' ? fmtL(h.z) : ''}</td><td>${fmt(h.dia)}</td><td>${fmt(h.dep)}</td><td class="muted">${esc(h.f)}</td></tr>`;
   }).join('');
   return `<table class="tbl"><thead><tr><th>№</th><th>Где</th><th>X</th><th>Y</th><th title="Для торцевых: от пласти B">Z</th><th>Ø</th><th>Глуб.</th><th>Крепёж</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
