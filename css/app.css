@@ -1019,3 +1019,37 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .coopcard .crow { display: flex; gap: 12px; align-items: baseline; }
 .coopcard .crow span { width: 90px; flex: none; font-size: 12px; color: var(--muted); }
 .coopcard .crow a { color: var(--accent); overflow-wrap: anywhere; }
+
+/* «Обзор» модели (js/review.js) */
+.rvbtn.empty { opacity: .6; }
+.rvw { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+.rvw > * { pointer-events: auto; }
+.rvw-on .dock, .rvw-on .navpad, .rvw-on #tlBox, .rvw-on .wbopen, .rvw-on .worksbar { opacity: 0; pointer-events: none; transition: opacity .3s; }
+.rvw-bar { position: absolute; left: 16px; right: 16px; top: 12px; display: flex; gap: 4px; }
+.rvw-bar i { flex: 1; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--text, #222) 18%, transparent); overflow: hidden; }
+.rvw-bar b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6d8bff, #b06dff); }
+.rvw-card { position: absolute; left: 20px; bottom: 22px; width: min(400px, calc(100% - 40px)); padding: 16px 18px 12px; border-radius: 18px; box-shadow: 0 18px 50px rgba(0, 0, 0, .18); }
+.rvw-card.in { animation: rvwIn .45s var(--ease, ease) both; }
+@keyframes rvwIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.rvw-n { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #677187); }
+.rvw-t { margin: 2px 0 8px; font-size: 20px; }
+.rvw-sec { margin: 6px 0; }
+.rvw-sec em { font-style: normal; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--accent, #6d8bff); }
+.rvw-sec p { margin: 2px 0 0; line-height: 1.45; font-size: 14px; }
+.rvw-ctl { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+.rvw-ctl .sp { flex: 1; }
+.rvw-ctl button { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: inherit; cursor: pointer; font-size: 14px; }
+.rvw-ctl button.go { background: linear-gradient(135deg, #6d8bff, #b06dff); color: #fff; border: 0; }
+.rvw-pin { position: absolute; left: 0; top: 0; pointer-events: none; }
+.rvw-pin span { position: absolute; left: -17px; top: -52px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; background: linear-gradient(135deg, #6d8bff, #b06dff); box-shadow: 0 0 0 6px color-mix(in srgb, #6d8bff 25%, transparent); animation: rvwPulse 1.6s ease-in-out infinite; }
+.rvw-pin::after { content: ''; position: absolute; left: -1px; top: -18px; width: 2px; height: 18px; background: #8a7bff; }
+@keyframes rvwPulse { 50% { box-shadow: 0 0 0 12px color-mix(in srgb, #6d8bff 10%, transparent); } }
+@media (max-width: 640px) { .rvw-card { left: 10px; right: 10px; width: auto; bottom: 12px; } .rvw-t { font-size: 17px; } }
+.rve-list { display: flex; flex-direction: column; gap: 10px; max-height: 52vh; overflow: auto; padding-right: 4px; }
+.rve-row { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.rve-row.off { opacity: .55; }
+.rve-row.off .rve-b { display: none; }
+.rve-h { display: flex; align-items: center; gap: 6px; }
+.rve-h .sp, .rve-acts .sp { flex: 1; }
+.rve-b { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.rve-acts { display: flex; align-items: center; gap: 8px; }

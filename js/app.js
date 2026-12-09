@@ -2119,12 +2119,32 @@ async function openSupaModel(uuid) {
     return;
   }
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
+  setupReview(m.review, !!(me && (m.owner === me.id || me.role === 'admin')), uuid);
   api.brandOfModel(uuid).then(applyBrand).catch(() => {});
   if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); }
   if (params.get('notes')) notesDialog();
 }
 
 // Модель по секретному коду ссылки (клиент/цех, без входа). ?s=<code>, ?f=1 — полный вид.
+// «Обзор» (js/review.js): кнопка видна, если обзор настроен; владельцу/админу — всегда (чтобы настроить).
+function setupReview(review, canEdit, id) {
+  const b = $('#bReview'); if (!b || !viewer || !viewer.blockBoxOf) return;
+  let cur = review && review.steps ? review : null;
+  b.hidden = !(cur && cur.steps.length) && !canEdit;
+  b.classList.toggle('empty', !(cur && cur.steps.length));
+  const R = () => import('./review.js');
+  const edit = (draft) => R().then(m => m.editReview(model, draft || cur, {
+    dialog, closeDialog, toast,
+    save: async v => { await api.setReview(id, v); cur = v; b.classList.toggle('empty', !v); },
+    preview: v => m.playReview(viewer, model, v, { canEdit: true, onEdit: () => edit(v) }),
+  }));
+  b.onclick = () => {
+    if (cur && cur.steps.length) R().then(m => m.playReview(viewer, model, cur, { canEdit, onEdit: () => edit() }));
+    else if (canEdit) edit();
+  };
+  if (params.get('review') && cur && cur.steps.length) setTimeout(() => b.click(), 1200);
+}
+
 async function openShared(code, full) {
   CLIENT = !full;
   let sh = null;
@@ -2135,6 +2155,7 @@ async function openShared(code, full) {
     return;
   }
   await openModel(code, { data: sh.data, share: code });
+  setupReview(sh.review, false, null);
   applyBrand(sh);
   // Клиент по ссылке видит цвет неона мастера, если сам свой не выбирал.
   if (sh.neon && !LS.get('bqr-neon')) setNeon(sh.neon, false);

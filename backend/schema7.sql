@@ -1,5 +1,5 @@
 -- ====================================================================
--- schema7: раздел «Скачать программы» и редактируемые настройки сайта
+-- schema7: раздел «Скачать программы», настройки сайта и «Обзор» модели
 -- (блок «Сотрудничество» на главной). Вставьте целиком в Supabase →
 -- SQL Editor → Run. Один раз, после schema6.sql. Можно запускать повторно.
 -- ====================================================================
@@ -58,3 +58,23 @@ create policy "settings read"  on public.site_settings for select using (true);
 create policy "settings admin" on public.site_settings for all using (public.is_admin()) with check (public.is_admin());
 grant select on public.site_settings to anon, authenticated;
 grant insert, update, delete on public.site_settings to authenticated;
+
+-- --------------------------------------------------------------------
+-- 3. «ОБЗОР» МОДЕЛИ: пометки по блокам (хранение / применение), порядок, время.
+--    Настраивает владелец модели или админ (права — как у самой модели).
+--    { intro, steps: [{ block, title, store, use, open, sec }] }
+-- --------------------------------------------------------------------
+alter table public.models add column if not exists review jsonb;
+alter table public.models drop constraint if exists models_review_size;
+alter table public.models add constraint models_review_size check (review is null or length(review::text) <= 60000);
+
+-- Клиент по ссылке тоже видит обзор.
+create or replace function public.model_by_share(p_code text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('name', m.name, 'ord', m.ord, 'data', m.data, 'review', m.review,
+                            'brand', p.brand_name, 'logo', p.brand_logo, 'neon', p.brand_neon,
+                            'author', coalesce(p.display_name, p.login::text))
+  from public.models m join public.profiles p on p.id = m.owner
+  where m.share_code = p_code;
+$$;
+grant execute on function public.model_by_share(text) to anon, authenticated;

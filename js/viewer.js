@@ -691,6 +691,46 @@ export class Viewer {
     }
   }
   toggleMover(m) { if (m) this.animMover(m, m.k > 0.5 ? 0 : 1, 0); }
+  // ---- «Обзор»: габариты блока, открыть двери/ящики одного блока, облёт блока камерой
+  blockBoxOf(b) {
+    const box = new THREE.Box3();
+    for (const it of this.items) { const p = it.part; if (!p || p.buy || it.cat === 'room' || !it.box) continue; if (!b || (p.block || '—') === b) box.union(it.box); }
+    return box.isEmpty() ? null : box;
+  }
+  openBlock(b, on) { for (const m of this.movers) if (!b || (m.items[0].part.block || '—') === b) { if (on ? m.k < 1 : m.k > 0) this.animMover(m, on ? 1 : 0, 0); } }
+  // Перелёт к блоку (вид спереди-сбоку-сверху) и медленный облёт вокруг него dur мс — как видеосъёмка.
+  reviewShot(box, dur, side = 1) {
+    if (this._tour) { this.tour(0); if (this.onTourEnd) this.onTourEnd(); }
+    const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+    const r = Math.max(s.length() / 2, 300);
+    const vf = THREE.MathUtils.degToRad(this.camera.fov / 2), hf = Math.atan(Math.tan(vf) * this.camera.aspect);
+    const dist = r / Math.sin(Math.min(vf, hf)) * 1.08;
+    const d0 = new THREE.Vector3(0.42 * side, 0.32, 1).normalize();
+    this.camera.near = Math.min(this.camera.near, dist / 100); this.camera.far = Math.max(this.camera.far, dist * 20); this.camera.updateProjectionMatrix();
+    const fromT = this.controls.target.clone(), fromOff = this.camera.position.clone().sub(fromT);
+    const r0 = fromOff.length(), dir0 = fromOff.clone().normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(dir0, d0), q0 = new THREE.Quaternion();
+    const fly = Math.min(1400, Math.max(700, dur * 0.25)), Y = new THREE.Vector3(0, 1, 0), sweep = -0.32 * side;
+    this.controls.autoRotate = false;
+    let flown = false;
+    this.tween(fly, k => {
+      const off = dir0.clone().applyQuaternion(q0.clone().slerp(q, k)).multiplyScalar(r0 + (dist - r0) * k);
+      this.controls.target.copy(fromT).lerp(c, k); this.camera.position.copy(this.controls.target).add(off);
+      if (k === 1) flown = true;
+    }, 'cam', easeInOut);
+    // затем плавный облёт ~18° (отдельная анимация с тем же ключом — новая съёмка её отменит)
+    this.tweens.push({ key: 'cam', t0: performance.now() + fly, dur: Math.max(500, dur - fly), ease: k => k, step: k2 => {
+      if (!flown) return;
+      this.controls.target.copy(c);
+      this.camera.position.copy(c).add(d0.clone().applyAxisAngle(Y, sweep * k2).multiplyScalar(dist * (1 - 0.06 * k2)));
+    } });
+  }
+  // Экранные координаты точки сцены (для пометок поверх 3D); null — если точка за камерой.
+  toScreen(v) {
+    const p = v.clone().project(this.camera); if (p.z > 1) return null;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, w: r.width, h: r.height };
+  }
   animMover(m, to, delay) {
     const from = m.k;
     this.tweens = this.tweens.filter(t => t.mover !== m);

@@ -450,3 +450,9 @@ export async function setSetting(key, value) {
   const { error } = await sb.from('site_settings').upsert({ key, value, updated_at: new Date().toISOString() });
   if (error) throw new Error(error.message);
 }
+
+// «Обзор» модели (колонка models.review, schema7.sql): владелец или админ.
+export async function setReview(id, review) {
+  const { error } = await sb.from('models').update({ review }).eq('id', id);
+  if (error) throw new Error(/review/.test(error.message) ? 'Обзор ещё не включён на сервере: нужно выполнить backend/schema7.sql в Supabase.' : error.message);
+}
