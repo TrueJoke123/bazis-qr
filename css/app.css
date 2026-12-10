@@ -1121,3 +1121,14 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .co-ed small { font-size: 11px; }
 .co-btns { display: flex; gap: 6px; flex-wrap: wrap; }
 .co-btns .btn { padding: 6px 12px; font-size: 13px; }
+
+/* Технические работы (status.json) — надпись поверх сайта и 3D у всех пользователей */
+.maint-bar { position: fixed; z-index: 10000; left: 50%; top: 16px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 24px));
+  display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-radius: 14px; background: #2b2118; color: #fff;
+  box-shadow: 0 12px 40px rgba(0,0,0,.35); font-size: 15px; line-height: 1.4; animation: maintIn .35s ease; }
+.maint-bar .maint-ic { font-size: 22px; color: #ffb547; animation: maintSpin 4s linear infinite; }
+.maint-bar .maint-tx { flex: 1; }
+.maint-bar .maint-x { background: transparent; border: 0; color: #fff; opacity: .7; font-size: 22px; cursor: pointer; padding: 0 4px; }
+.maint-bar .maint-x:hover { opacity: 1; }
+@keyframes maintIn { from { opacity: 0; transform: translate(-50%, -12px); } }
+@keyframes maintSpin { to { transform: rotate(360deg); } }

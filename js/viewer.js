@@ -355,18 +355,21 @@ export class Viewer {
       if (t >= 2 && t <= 5) {
         // 2 — дверь левая (петли слева, X min), 3 — правая (X max), 4 — откидная (петли снизу, Y min),
         // 5 — подъёмная (петли сверху, Y max). Поворот у наружной плоскости (Z max), свободный край — наружу (+Z).
-        const pivot = t === 2 ? P(L[0], 0, L[5]) : t === 3 ? P(L[3], 0, L[5]) : t === 4 ? P(0, L[1], L[5]) : P(0, L[4], L[5]);
+        // Ось петли — со смещением DoorShift от края внутрь двери (скрипт 4.13+, как в Базисе).
+        const sh = a.sh > 0 ? Math.min(a.sh, 60) : 0;
+        const pivot = t === 2 ? P(L[0] + sh, 0, L[5]) : t === 3 ? P(L[3] - sh, 0, L[5]) : t === 4 ? P(0, L[1] + sh, L[5]) : P(0, L[4] - sh, L[5]);
         const axis = (t <= 3 ? Yl : X).clone();
         const q = new THREE.Quaternion().setFromAxisAngle(axis, 0.2);
         const sign = c.clone().sub(pivot).applyQuaternion(q).add(pivot).sub(c).dot(Z) >= 0 ? 1 : -1;
-        const ang = THREE.MathUtils.degToRad(t <= 3 ? 100 : 90);
+        // Угол открывания — из Базиса (DoorAngle), иначе 100° для распашных и 90° для откидных/подъёмных.
+        const ang = THREE.MathUtils.degToRad(a.ang > 0 ? Math.min(a.ang, 180) : t <= 3 ? 100 : 90);
         this.movers.push({ type: 'door', items: list, pivot, axis, angle: ang * sign, k: 0, bazis: t });
       } else if (t === 6 || t === 7) {
-        // Купе: левая едет вправо, правая — влево, на 90% ширины.
-        this.movers.push({ type: 'slide', items: list, dir: X.clone().multiplyScalar(t === 6 ? 1 : -1), dist: (L[3] - L[0]) * 0.9, k: 0, bazis: t });
+        // Купе: левая едет вправо, правая — влево — на расстояние из Базиса (Animation.Distance), иначе на 90% ширины.
+        this.movers.push({ type: 'slide', items: list, dir: X.clone().multiplyScalar(t === 6 ? 1 : -1), dist: a.dist > 0 ? a.dist : (L[3] - L[0]) * 0.9, k: 0, bazis: t });
       } else if (t === 8) {
-        // Ящик: вперёд по Z блока на 3/4 глубины.
-        this.movers.push({ type: 'drawer', items: list, dir: Z.clone(), dist: Math.min(Math.max((L[5] - L[2]) * 0.75, 150), 600), k: 0, bazis: t });
+        // Ящик: вперёд по Z блока на выдвижение из Базиса (Animation.Distance), иначе на 3/4 глубины.
+        this.movers.push({ type: 'drawer', items: list, dir: Z.clone(), dist: a.dist > 0 ? a.dist : Math.min(Math.max((L[5] - L[2]) * 0.75, 150), 600), k: 0, bazis: t });
       }
     }
     for (const m of this.movers) for (const it of m.items) it.mover = m;

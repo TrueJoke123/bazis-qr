@@ -520,6 +520,28 @@ async function checkSiteVer() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSiteVer(); });
 setInterval(checkSiteVer, 30 * 60000);
 
+// Технические работы: флаг в status.json (python tools/maint.py on|off). Пока включён — у всех поверх сайта
+// и 3D-просмотрщика надпись; проверяем при открытии, раз в минуту и при возврате на вкладку.
+const MAINT_TEXT = 'Ведутся технические работы.<br>Приносим свои извинения за предоставленные неудобства';
+let maintHidden = 0;
+async function checkMaint() {
+  let st = null;
+  try { st = await (await fetch('status.json?t=' + Date.now(), { cache: 'no-store' })).json(); } catch { return; }
+  let el = document.getElementById('maintBar');
+  if (!st || !st.maint) { if (el) el.remove(); return; }
+  if (Date.now() < maintHidden) return;
+  if (!el) {
+    el = document.createElement('div'); el.id = 'maintBar'; el.className = 'maint-bar'; el.setAttribute('role', 'alert');
+    el.innerHTML = '<span class="maint-ic">⚙</span><span class="maint-tx"></span><button class="maint-x" aria-label="Скрыть">×</button>';
+    el.querySelector('.maint-x').onclick = () => { maintHidden = Date.now() + 10 * 60000; el.remove(); };
+    document.body.appendChild(el);
+  }
+  el.querySelector('.maint-tx').innerHTML = st.text ? esc(st.text).split('|').join('<br>') : MAINT_TEXT;
+}
+checkMaint();
+setInterval(checkMaint, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkMaint(); });
+
 // ------------------------------------------------------------ главная
 const mcard = (w, m, i) => `<a class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" href="?${w ? 'w=' + w + '&' : ''}m=${encodeURIComponent(m.id)}">
   <span class="mi">${ICON.cab}</span><b>${esc(m.name)}</b><span class="mo">${esc(m.order || '')}</span>
