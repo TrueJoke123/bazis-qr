@@ -1622,6 +1622,21 @@ async function openModel(id, opts = {}) {
     $('#bOpen').onclick = () => { const on = !viewer.opened; viewer.setOpen(on); $('#bOpen').classList.toggle('on', on); ($('#bOpen .tx') || $('#bOpen')).textContent = on ? 'Закрыть' : 'Открыть'; };
   }
   { const bn = $('#bNotes'); if (bn) { bn.hidden = !noteSrc(); bn.onclick = () => notesDialog(); } }
+  // «Выноска»: подписи с линией к детали, сохраняются в модели (callouts.js, schema-callouts.sql).
+  { const bc = $('#bCallout');
+    if (callouts) { try { callouts.destroy(); } catch { /* ok */ } callouts = null; }
+    const src = noteSrc(), ok = !!(src && viewer.items && viewer.renderer);
+    bc.hidden = !ok; bc.classList.remove('on');
+    if (ok) import('./callouts.js').then(m => {
+      callouts = m.initCallouts(viewer, { src, toast, who: () => me ? (me.display_name || me.login) : (myName() || 'Гость') });
+      callouts.onMode = on => bc.classList.toggle('on', on);
+    }).catch(e => console.warn('callouts', e));
+    bc.onclick = () => {
+      if (!callouts) return;
+      if (!callouts.placing && viewer.measuring && viewer.setMeasure) $('#bRuler').click();   // линейка и выноска — по очереди
+      callouts.setPlacing(!callouts.placing);
+    };
+  }
   $('#bObj').onclick = () => openTree($('#objPanel').hidden);
   $('#objClose').onclick = () => openTree(false);
   $('#objShow').onclick = () => { viewer.showAll(); refreshTree(); };
@@ -2176,6 +2191,7 @@ const dbErr = x => /does not exist|schema cache|Could not find the function|rela
   ? 'Функция ещё не включена на сервере (нужно выполнить backend/schema2.sql в Supabase).' : (x && x.message) || String(x);
 
 // --- #4 Заметки к модели. Видны всем, у кого есть ссылка; владелец получает уведомление.
+let callouts = null;   // выноски текущей модели
 function noteSrc() {
   if (!model) return null;
   if (model.supaId) return { model: model.supaId, own: true };

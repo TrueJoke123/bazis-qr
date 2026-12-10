@@ -456,3 +456,23 @@ export async function setReview(id, review) {
   const { error } = await sb.from('models').update({ review }).eq('id', id);
   if (error) throw new Error(/review/.test(error.message) ? 'Обзор ещё не включён на сервере: нужно выполнить backend/schema7.sql в Supabase.' : error.message);
 }
+
+// «Выноски» в 3D (таблица callouts, backend/schema-callouts.sql): ставят, правят и удаляют все, кто открыл модель.
+// src = { code } (по ссылке) или { model } (своя модель / админ).
+const coErr = e => new Error(/callout/.test((e && e.message) || '') && /function|schema cache/i.test(e.message)
+  ? 'Выноски ещё не включены на сервере: нужно выполнить backend/schema-callouts.sql в Supabase.' : (e && e.message) || 'Ошибка сервера');
+export async function listCallouts(src) {
+  const { data, error } = await sb.rpc('callouts_list', { p_code: src.code || null, p_model: src.model || null });
+  if (error) throw coErr(error);
+  return data || [];
+}
+export async function saveCallout(src, c) {
+  const { data, error } = await sb.rpc('callout_save', { p_code: src.code || null, p_model: src.model || null, p_id: c.id || null,
+    p_part_idx: c.part_idx ?? null, p_part_n: c.part_n ?? null, p_pt: c.pt, p_off: c.off || null, p_body: c.body, p_name: c.name || '' });
+  if (error) throw coErr(error);
+  return data;
+}
+export async function deleteCallout(src, id) {
+  const { error } = await sb.rpc('callout_delete', { p_code: src.code || null, p_model: src.model || null, p_id: id });
+  if (error) throw coErr(error);
+}
