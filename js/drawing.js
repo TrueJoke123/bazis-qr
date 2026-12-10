@@ -31,7 +31,8 @@ export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
   const vm = viewMap(p, mirror);
   const W = vm.W, H = vm.H, D = Math.max(W, H);
   // мелкие сечения (профили, уплотнители) — шрифт по размеру детали, иначе подписи закрывают контур
-  const f = Math.min(30, Math.max(Math.min(7, D / 12), D / 55, 0.4));
+  // без верхнего предела: у длинных деталей (4 м) подписи иначе теряются при показе по ширине окна
+  const f = Math.max(Math.min(9, D / 14), D / 42, 0.4);
   const P = (x, y) => { const [u, v] = vm.uv(x, y); return [u, H - v]; };
   const viewSide = mirror ? 'B' : 'A';
   const legend = edgeLegend(p);
@@ -70,7 +71,7 @@ export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
     if (front) { fx.add(Math.round(cx * 10) / 10); fy.add(Math.round(cy * 10) / 10); }
     out.push(`<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${r}" fill="${front ? '#495057' : 'none'}" fill-opacity="${front ? 0.25 : 0}" stroke="${front ? '#212529' : '#868e96'}" stroke-width="${f * 0.1}" ${front ? '' : `stroke-dasharray="${f * 0.3} ${f * 0.2}"`}/>`);
     if (h.through) out.push(`<path d="M${cx - r} ${cy}H${cx + r}M${cx} ${cy - r}V${cy + r}" stroke="#212529" stroke-width="${f * 0.08}"/>`);
-    out.push(`<text x="${(cx + r + f * 0.2).toFixed(1)}" y="${(cy - r - f * 0.15).toFixed(1)}" font-size="${f * 0.75}" fill="#495057">${k}</text>`);
+    out.push(`<text x="${(cx + r + f * 0.2).toFixed(1)}" y="${(cy - r - f * 0.15).toFixed(1)}" font-size="${f * 0.9}" fill="#495057">${k}</text>`);
   }
 
   // Ординатные размеры отверстий лицевой стороны
@@ -79,21 +80,21 @@ export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
   const yBase = H + f * 1.2;
   for (const x of xs) {
     out.push(`<path d="M${x} ${H}V${yBase}" stroke="#868e96" stroke-width="${tick}" stroke-dasharray="${f * 0.2} ${f * 0.15}"/>`);
-    out.push(`<text transform="translate(${x + f * 0.3} ${yBase + f * 0.3}) rotate(90)" font-size="${f * 0.8}" fill="#343a40">${fmtL(x)}</text>`);
+    out.push(`<text transform="translate(${x + f * 0.3} ${yBase + f * 0.3}) rotate(90)" font-size="${f * 0.95}" fill="#343a40">${fmtL(x)}</text>`);
   }
   const xBase = -f * 1.2;
   for (const y of ys) {
     out.push(`<path d="M0 ${y}H${xBase}" stroke="#868e96" stroke-width="${tick}" stroke-dasharray="${f * 0.2} ${f * 0.15}"/>`);
-    out.push(`<text x="${xBase - f * 0.3}" y="${y + f * 0.3}" font-size="${f * 0.8}" text-anchor="end" fill="#343a40">${fmtL(H - y)}</text>`);
+    out.push(`<text x="${xBase - f * 0.3}" y="${y + f * 0.3}" font-size="${f * 0.95}" text-anchor="end" fill="#343a40">${fmtL(H - y)}</text>`);
   }
 
   // Габаритные размеры
   const yd = H + f * 5.3, xd = -f * 5.5, a = f * 0.6;
   out.push(`<path d="M0 ${H}V${yd + f * 0.5}M${W} ${H}V${yd + f * 0.5}M${-f * 0.1} ${0}H${xd - f * 0.5}M${-f * 0.1} ${H}H${xd - f * 0.5}" stroke="#495057" stroke-width="${tick}"/>`);
   out.push(`<path d="M0 ${yd}H${W}" stroke="#212529" stroke-width="${tick * 1.4}"/><path d="M0 ${yd}l${a} ${-a / 3}v${a * 2 / 3}zM${W} ${yd}l${-a} ${-a / 3}v${a * 2 / 3}z" fill="#212529"/>`);
-  out.push(`<text x="${W / 2}" y="${yd - f * 0.35}" font-size="${f * 1.1}" text-anchor="middle" font-weight="bold">${fmtL(W)}</text>`);
+  out.push(`<text x="${W / 2}" y="${yd - f * 0.35}" font-size="${f * 1.25}" text-anchor="middle" font-weight="bold">${fmtL(W)}</text>`);
   out.push(`<path d="M${xd} 0V${H}" stroke="#212529" stroke-width="${tick * 1.4}"/><path d="M${xd} 0l${-a / 3} ${a}h${a * 2 / 3}zM${xd} ${H}l${-a / 3} ${-a}h${a * 2 / 3}z" fill="#212529"/>`);
-  out.push(`<text transform="translate(${xd - f * 0.35} ${H / 2}) rotate(-90)" font-size="${f * 1.1}" text-anchor="middle" font-weight="bold">${fmtL(H)}</text>`);
+  out.push(`<text transform="translate(${xd - f * 0.35} ${H / 2}) rotate(-90)" font-size="${f * 1.25}" text-anchor="middle" font-weight="bold">${fmtL(H)}</text>`);
   if (full) out.push(contourMarks(p, vm, f, P));
   out.push(`<text x="${W + padR - f * 0.3}" y="${-padT + f * 1.1}" font-size="${f * 0.9}" text-anchor="end" fill="#495057">Вид со стороны ${viewSide}</text>`);
   out.push('</svg>');
@@ -192,9 +193,12 @@ function contourMarks(p, vm, f, P) {
   const out = [], info = contourInfo(p, vm.mirror);
   const W = vm.W, H = vm.H, outer = p.outer;
   const blue = '#1864ab', tick = f * 0.08;
-  const T = (x, y, txt, o = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${f * 0.78}" fill="${blue}" ${o}>${txt}</text>`;
+  const T = (x, y, txt, o = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${f * 0.95}" fill="${blue}" ${o}>${txt}</text>`;
   // направление «внутрь детали» от середины элемента (локальные координаты)
-  const inward = (m, nx, ny) => inPoly(m[0] + nx * 2, m[1] + ny * 2, outer) ? [nx, ny] : [-nx, -ny];
+  // материал = внутри внешнего контура и вне вырезов: номера элементов ставим в материал
+  const holesL = (p.loops || []).filter(l => l.pts !== outer).map(l => l.pts);
+  const inMat = (x, y) => inPoly(x, y, outer) && !holesL.some(h => inPoly(x, y, h));
+  const inward = (m, nx, ny) => inMat(m[0] + nx * 2, m[1] + ny * 2) ? [nx, ny] : [-nx, -ny];
   const us = [], vs = [];
   const many = info.length > 80;
   for (const it of info) {
@@ -205,7 +209,7 @@ function contourMarks(p, vm, f, P) {
       us.push(it.a[0], it.b[0]); vs.push(it.a[1], it.b[1]);
       if (it.len > f * 2.2 && !many) {
         const q = P(m[0] + ix * f * 1.1, m[1] + iy * f * 1.1);
-        out.push(`<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${f * 0.62}" fill="#fff" stroke="${blue}" stroke-width="${tick}"/>` + T(q[0], q[1] + f * 0.27, it.i, 'text-anchor="middle"'));
+        out.push(`<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${f * 0.72}" fill="#fff" stroke="${blue}" stroke-width="${tick}"/>` + T(q[0], q[1] + f * 0.33, it.i, 'text-anchor="middle"'));
       }
       if (it.skew) {
         const q = P(m[0] - ix * f * 1.5, m[1] - iy * f * 1.5);
@@ -236,25 +240,29 @@ function contourMarks(p, vm, f, P) {
   // вырезы: размер посередине
   for (const z of cutoutsOf(p, vm.mirror)) {
     if (z.circle) continue;
-    out.push(T((z.u0 + z.u1) / 2, H - (z.v0 + z.v1) / 2 + f * 0.3, `вырез ${fmtL(z.w)}×${fmtL(z.h)}`, 'text-anchor="middle" font-weight="bold"'));
+    // две строки по центру выреза; шрифт уменьшаем, чтобы надпись поместилась внутри
+    const l2 = `${fmtL(z.w)}×${fmtL(z.h)}`, fs = Math.max(f * 0.45, Math.min(f * 0.95, z.w * 0.9 / (0.56 * Math.max(5, l2.length)), z.h * 0.4));
+    const cx = (z.u0 + z.u1) / 2, cy = H - (z.v0 + z.v1) / 2;
+    out.push(`<text x="${cx.toFixed(1)}" y="${(cy - fs * 0.15).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${blue}" text-anchor="middle" font-weight="bold">вырез</text>`);
+    out.push(`<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.95).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${blue}" text-anchor="middle" font-weight="bold">${l2}</text>`);
     us.push(z.u0, z.u1); vs.push(z.v0, z.v1);
   }
   // ординаты вершин контура: X — над деталью, Y — справа
   const uniq = arr => { const s = [...new Set(arr.map(v => Math.round(v * 10) / 10))].sort((a, b) => a - b); return s.filter((v, i) => i === 0 || v - s[i - 1] > 0.2); };
-  const rowU = [-f * 1.2, -f * 5.2], rowV = [W + f * 1.2, W + f * 5.2];
+  const rowU = [-f * 1.2, -f * 5.6], rowV = [W + f * 1.2, W + f * 5.6];
   let lastU = [-Infinity, -Infinity], lastV = [-Infinity, -Infinity];
   for (const u of uniq(us)) {
-    let r = u - lastU[0] >= f * 1.05 ? 0 : (u - lastU[1] >= f * 1.05 ? 1 : 0);
+    let r = u - lastU[0] >= f * 1.2 ? 0 : (u - lastU[1] >= f * 1.2 ? 1 : 0);
     lastU[r] = u;
     out.push(`<path d="M${u} 0V${rowU[r]}" stroke="${blue}" stroke-opacity=".55" stroke-width="${tick}" stroke-dasharray="${f * 0.2} ${f * 0.15}"/>`);
-    out.push(`<text transform="translate(${u + f * 0.3} ${rowU[r] - f * 0.3}) rotate(-90)" font-size="${f * 0.8}" fill="${blue}">${fmtL(u)}</text>`);
+    out.push(`<text transform="translate(${u + f * 0.3} ${rowU[r] - f * 0.3}) rotate(-90)" font-size="${f * 0.95}" fill="${blue}">${fmtL(u)}</text>`);
   }
   for (const v of uniq(vs)) {
     const y = H - v;
-    let r = v - lastV[0] >= f * 1.05 ? 0 : (v - lastV[1] >= f * 1.05 ? 1 : 0);
+    let r = v - lastV[0] >= f * 1.2 ? 0 : (v - lastV[1] >= f * 1.2 ? 1 : 0);
     lastV[r] = v;
     out.push(`<path d="M${W} ${y}H${rowV[r]}" stroke="${blue}" stroke-opacity=".55" stroke-width="${tick}" stroke-dasharray="${f * 0.2} ${f * 0.15}"/>`);
-    out.push(`<text x="${rowV[r] + f * 0.3}" y="${y + f * 0.3}" font-size="${f * 0.8}" fill="${blue}">${fmtL(v)}</text>`);
+    out.push(`<text x="${rowV[r] + f * 0.3}" y="${y + f * 0.3}" font-size="${f * 0.95}" fill="${blue}">${fmtL(v)}</text>`);
   }
   return out.join('');
 }

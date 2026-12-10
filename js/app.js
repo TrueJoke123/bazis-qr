@@ -1362,9 +1362,17 @@ function pick(p, opts) {
 // ------------------------------------------------------------ чертёж
 function openDrawing(p, mirror = false) {
   $('#mTitle').textContent = `№${p.n} · ${p.label} · ${fmtL(p.L)}×${fmtL(p.W)}×${fmtL(p.t)}`;
-  $('#mTools').innerHTML = `<button id="mMir">${mirror ? 'Сторона A' : 'Сторона B'}</button><button id="mPrint">Печать</button>`;
+  $('#mTools').innerHTML = `<button id="mZo" title="Мельче">－</button><button id="mZi" title="Крупнее">＋</button><button id="mMir">${mirror ? 'Сторона A' : 'Сторона B'}</button><button id="mPrint">Печать</button>`;
   $('#mBody').innerHTML = partSheet(p, mirror);
   $('#modal').hidden = false;
+  // масштаб чертежа: 100–400 %, запоминается; двойной щелчок по чертежу — крупнее/обратно
+  const ZS = [1, 1.5, 2, 3, 4], dw = $('#mBody .dwrap');
+  const zoom = i => { i = Math.max(0, Math.min(ZS.length - 1, i)); store.set('bqr-dz', i); dw.style.setProperty('--dz', ZS[i]); dw.classList.toggle('zm', i > 0); return i; };
+  let zi = zoom(store.get('bqr-dz', 0));
+  $('#mZi').onclick = () => { zi = zoom(zi + 1); };
+  $('#mZo').onclick = () => { zi = zoom(zi - 1); };
+  dw.ondblclick = e => { const r = dw.getBoundingClientRect(), fx = (e.clientX - r.left + dw.scrollLeft) / dw.scrollWidth, fy = (e.clientY - r.top + dw.scrollTop) / dw.scrollHeight;
+    zi = zoom(zi ? 0 : 2); dw.scrollLeft = fx * dw.scrollWidth - r.width / 2; dw.scrollTop = fy * dw.scrollHeight - r.height / 2; };
   $('#mMir').onclick = () => openDrawing(p, !mirror);
   $('#mPrint').onclick = () => { document.body.classList.add('print-modal'); print(); document.body.classList.remove('print-modal'); };
 }
