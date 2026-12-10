@@ -113,6 +113,7 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     });
     layer.appendChild(el);
     const ta = el.querySelector('textarea'); ta.value = c.id ? c.body : '';
+    if (!c.id) ta.oninput = () => { c.body = ta.value.trim() || '…'; fill(c); place(); };
     editor = { el, c, pos() {
       const r = c.el.hidden ? null : c.el.getBoundingClientRect(), hr = host.getBoundingClientRect();
       let x = r ? r.left - hr.left : hr.width / 2 - 130, y = r ? r.bottom - hr.top + 8 : hr.height / 2;
@@ -174,7 +175,8 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     onMode && onMode(placing);
   }
 
-  const ready = load().catch(x => { toast && toast(esc(x.message), 5000); });
+  // Пока на сервере нет таблицы выносок — молчим при открытии (сообщение будет только при сохранении).
+  const ready = load().catch(x => { if (!/не включены/.test(x.message)) toast && toast(esc(x.message), 5000); });
   return {
     ready,
     get placing() { return placing; },
