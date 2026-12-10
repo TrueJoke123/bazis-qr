@@ -1,6 +1,6 @@
 import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc } from './model.js';
-import { drawingSVG, holeTable, edgeTable } from './drawing.js';
-import { SIZES, labelHTML } from './labels.js';
+import { drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
+import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
 import { renderSmeta } from './smeta.js';
 import * as api from './backend.js';
@@ -39,6 +39,7 @@ function toast(html, ms = 2600) {
 }
 
 const ICON = {
+  feed: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
   cab: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18M9.5 11v2M14.5 11v2"/></svg>',
   cube: '<svg viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7z"/><path d="M12 12l9-5M12 12 3 7M12 12v10"/></svg>',
   qr: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-4M14 18v3"/></svg>',
@@ -468,10 +469,18 @@ function shareDialog(src) {
 async function modelCardAction(e, after) {
   const btn = e.target.closest('button[data-act]'); if (!btn) return false;
   const act = btn.dataset.act;
-  if (act !== 'share' && act !== 'del' && act !== 'b3d') return false;
+  if (act !== 'share' && act !== 'del' && act !== 'b3d' && act !== 'pub') return false;
   const card = btn.closest('.mcard'); if (!card) return false;
   const { id, code, name, ord } = card.dataset;
   if (act === 'b3d') { toB3d(id, name); return true; }
+  if (act === 'pub') {   // показать/убрать модель в ленте «Работы пользователей» на главной
+    const on = card.dataset.pub !== '1';
+    if (on && !confirm(`Показать «${name}» всем в ленте «Работы пользователей» на главной? Любой посетитель сможет открыть модель (как по ссылке для клиента). Убрать можно в любой момент.`)) return true;
+    btn.disabled = true;
+    try { await api.setPublished(id, on); card.dataset.pub = on ? '1' : ''; btn.classList.toggle('on', on); btn.querySelector('span').textContent = on ? 'В ленте ✓' : 'В ленту'; toast(on ? '✓ Модель в ленте на главной' : 'Модель убрана из ленты'); }
+    catch (x) { toast('Ошибка: ' + (x.message || x)); }
+    btn.disabled = false; return true;
+  }
   if (act === 'share') { if (!code) { toast('У модели пока нет ссылки — откройте её один раз'); return true; } shareDialog({ name, ord, code }); return true; }
   if (!confirm(`Удалить модель «${name}»? Отменить нельзя.`)) return true;
   btn.disabled = true;
@@ -524,13 +533,14 @@ const srcSum = list => {
   const p = list.filter(isP100).length, b = list.length - p;
   return (b ? `<span class="srctag bz" title="Моделей из Базиса">Базис ${b}</span>` : '') + (p ? `<span class="srctag p100" title="Моделей из PRO100">PRO100 ${p}</span>` : '');
 };
-const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" data-id="${esc(m.id)}" data-code="${esc(m.share_code || '')}" data-name="${esc(m.name)}" data-ord="${esc(m.ord || '')}">
+const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" data-id="${esc(m.id)}" data-code="${esc(m.share_code || '')}" data-name="${esc(m.name)}" data-ord="${esc(m.ord || '')}" data-pub="${m.published ? '1' : ''}">
   <a class="mcard-link" href="?id=${encodeURIComponent(m.id)}">
     ${m.thumb ? `<span class="mth"><img src="${esc(m.thumb)}" alt="" loading="lazy"></span>` : `<span class="mi">${ICON.cab}</span>`}<b>${esc(m.name)}${srcTag(m)}</b><span class="mo">${esc(m.ord || '')}</span>
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
     ${isP100(m) ? `<button class="mbtn mb3d" data-act="b3d" title="Скачать b3d: Базис построит эту модель скриптом PROFI3D и сохранит файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
+    ${m.published !== undefined ? `<button class="mbtn pub${m.published ? ' on' : ''}" data-act="pub" title="Показывать модель всем в ленте «Работы пользователей» на главной">${ICON.feed}<span>${m.published ? 'В ленте ✓' : 'В ленту'}</span></button>` : ''}
     <button class="mbtn share" data-act="share" title="Ссылка и QR для клиента или цеха">${ICON.share}<span>Поделиться</span></button>
     <button class="mbtn del" data-act="del" title="Удалить модель">${ICON.trash}<span>Удалить</span></button>
   </div>
@@ -638,9 +648,43 @@ function programEdit(x) {
   });
 }
 
+// ---------------------------------------------------------------- лента «Работы пользователей» справа на главной (schema-feed.sql)
+// Только модели, которые владельцы сами отметили «В ленту». Карточка открывает модель по ссылке клиента (?s=).
+const withFeed = html => `<div class="homegrid"><div class="homemain">${html}</div>
+  <aside class="feed glass" id="feed"><div class="feedh">${ICON.feed}<div><b>Работы пользователей</b><small>Модели, которые авторы открыли для всех</small></div></div>
+  <div class="feedl" id="feedL"><div class="feedmore">${DOTS}</div></div></aside></div>`;
+async function feedInit() {
+  const box = $('#feed'), list = $('#feedL'); if (!box) return;
+  let last = null, busy = false, done = false;
+  const card = (w, i) => `<a class="wbc fcard" style="animation-delay:${Math.min(i, 10) * 50}ms" href="?s=${encodeURIComponent(w.code)}" title="${esc(w.name)}">
+      <span class="wbp">${w.thumb ? `<img src="${esc(w.thumb)}" alt="" loading="lazy">` : ICON.cab}</span>
+      <b>${esc(w.name)}</b><small>👤 ${esc(w.author || '—')}${w.parts ? ' · ' + w.parts + ' дет.' : ''}</small></a>`;
+  const more = async () => {
+    if (busy || done) return; busy = true;
+    let rows;
+    try { rows = await api.publicWorks(12, last); }
+    catch {
+      busy = false; if (last) return;
+      if (me && me.role === 'admin') list.innerHTML = '<p class="feedmsg">Лента ещё не включена на сервере: выполните backend/schema-feed.sql в Supabase → SQL Editor (видно только админам).</p>';
+      else { box.remove(); document.querySelector('.homegrid')?.classList.add('nofeed'); }
+      return;
+    }
+    list.querySelector('.feedmore')?.remove();
+    if (!last && !rows.length) list.innerHTML = `<p class="feedmsg">Пока здесь пусто.${me ? ' Откройте свою модель для всех: «Мои работы» → «В ленту».' : ''}</p>`;
+    const n = list.querySelectorAll('.fcard').length;
+    list.insertAdjacentHTML('beforeend', rows.map((w, i) => card(w, n + i)).join(''));
+    if (rows.length) last = rows[rows.length - 1].at;
+    if (rows.length < 12) done = true; else list.insertAdjacentHTML('beforeend', `<div class="feedmore">${DOTS}</div>`);
+    busy = false;
+    if (!done && list.scrollHeight <= list.clientHeight + 40) more();   // лента короче окна — догружаем сразу
+  };
+  list.onscroll = () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 300) more(); };
+  more();
+}
+
 function landing() {
   START_PAGE = true; applyStyle();
-  $('#home').innerHTML = `<div class="hero">
+  $('#home').innerHTML = withFeed(`<div class="hero">
     <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
     <p class="lead">Выгрузите модель скриптом PROFI3D — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
@@ -651,9 +695,9 @@ function landing() {
       <div class="feat" style="animation-delay:.2s"><span class="ic">${ICON.cube}</span><b>3D как в Базисе</b><span>Текстуры и цвета материалов, выборки на фасадах, зеркала, режим «Рентген».</span></div>
       <div class="feat" style="animation-delay:.28s"><span class="ic">${ICON.share}</span><b>Ссылка для клиента</b><span>QR-картинка и ссылка: клиент крутит модель на телефоне без лишних деталей.</span></div>
       <div class="feat" style="animation-delay:.36s"><span class="ic">${ICON.qr}</span><b>Бирки и чек-лист</b><span>QR на каждую деталь, чертёж с присадкой, сборка по сканеру.</span></div>
-    </div>${COOP_HTML}</div>`;
+    </div>${COOP_HTML}</div>`);
   bindAuth($('#home'), () => { location.href = './'; });
-  coopInit();
+  coopInit(); feedInit();
 }
 
 // Стартовая страница (для вошедших): приветствие и входы во все разделы. Логотип и «Домой» ведут сюда.
@@ -663,7 +707,7 @@ function startPage() {
   const tile = (id, ic, t, s, href) => href
     ? `<a class="stile" href="${href}" id="${id}">${ic}<b>${t}</b><span>${s}</span></a>`
     : `<button class="stile" id="${id}">${ic}<b>${t}</b><span>${s}</span></button>`;
-  $('#home').innerHTML = `<div class="hero start">
+  $('#home').innerHTML = withFeed(`<div class="hero start">
     <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
     <h1>Здравствуйте, <b>${esc(me.first_name || me.display_name || me.login)}</b></h1>
     <p class="lead">Мебель из Базиса и PRO100 в 3D: ссылки и QR для клиентов, детали, чертежи, бирки и сборка для цеха.</p>
@@ -677,8 +721,8 @@ function startPage() {
       ${tile('stProg', ICON.down, 'Скачать программы', 'Программы и дополнения для работы — скачать бесплатно', './?programs=1')}
       ${admin ? tile('stScr', ICON.down, 'Скрипты', 'Бесплатные и платные скрипты для Базиса, заказ своего (пока видят только админы)', './?scripts=1') : ''}
       ${admin ? tile('stAdm', ICON.list, 'Управление', 'Пользователи, модели, поддержка (админ)', './?admin=1') : ''}
-    </div>${COOP_HTML}</div>`;
-  coopInit();
+    </div>${COOP_HTML}</div>`);
+  coopInit(); feedInit();
   $('#stBazis').onclick = () => dialog(`<h2>Загрузка из Базиса</h2>
     <ol class="steps"><li>Скачайте скрипт и положите его в папку скриптов Базиса.</li><li>Откройте модель в Базисе и запустите скрипт «PROFI3D_Выгрузка».</li><li>Войдите в аккаунт — модель появится в «Мои работы». Новые версии скрипт ставит сам.</li></ol>
     <p><a class="btn grad big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
@@ -1297,14 +1341,26 @@ function pick(p, opts) {
 function openDrawing(p, mirror = false) {
   $('#mTitle').textContent = `№${p.n} · ${p.label} · ${fmtL(p.L)}×${fmtL(p.W)}×${fmtL(p.t)}`;
   $('#mTools').innerHTML = `<button id="mMir">${mirror ? 'Сторона A' : 'Сторона B'}</button><button id="mPrint">Печать</button>`;
-  $('#mBody').innerHTML = `<div class="dwrap">${drawingSVG(p, { mirror })}</div>
-    <div class="dinfo"><div>${esc(p.mat)} · ${fmtL(p.t)}${uSfx()}${p.block !== '—' ? ' · ' + esc(p.block) : ''}</div>${edgeTable(p)}
-    ${p.cuts ? `<p>Пазы: ${p.cuts.map(esc).join(', ')}</p>` : ''}
-    <h3>Отверстия</h3>${holeTable(p, mirror)}
-    <p class="muted">X, Y — от левого нижнего угла на виде. Сплошные — на видимой пласти, пунктир — на обратной, жёлтые — в торец.</p></div>`;
+  $('#mBody').innerHTML = partSheet(p, mirror);
   $('#modal').hidden = false;
   $('#mMir').onclick = () => openDrawing(p, !mirror);
   $('#mPrint').onclick = () => { document.body.classList.add('print-modal'); print(); document.body.classList.remove('print-modal'); };
+}
+// Лист чертежа детали: шапка с индивидуальным QR, чертёж, для фигурных — контур, радиусы, углы, вырезы.
+function partSheet(p, mirror = false) {
+  const cur = isCurved(p);
+  return `<div class="dhead"><div class="dhq">${qrSVG(partUrl(p))}</div><div class="dht">
+      <div class="dhn">№${p.n} · ${esc(p.label)}${cur ? ' <span class="crv">фигурная</span>' : ''}</div>
+      <div class="dhd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
+      <div>${esc(p.mat)}</div>
+      <div class="muted">${esc(model.name || '')}${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''}</div>
+      <div class="muted small">QR открывает эту деталь в 3D-модели</div></div></div>
+    <div class="dwrap">${drawingSVG(p, { mirror })}</div>
+    <div class="dinfo">${edgeTable(p)}
+    ${p.cuts ? `<p>Пазы: ${p.cuts.map(esc).join(', ')}</p>` : ''}
+    ${cur ? `<h3>Контур</h3>${contourTable(p, mirror)}${cutoutTable(p, mirror)}` : ''}
+    <h3>Отверстия</h3>${holeTable(p, mirror)}
+    <p class="muted">X, Y — от левого нижнего угла на виде. Сплошные — на видимой пласти, пунктир — на обратной, жёлтые — в торец.${cur ? ' Синим — элементы контура (номера как в таблице «Контур»), радиусы R, диаметры Ø, углы скосов ∠ и ординаты вершин контура (сверху — X, справа — Y).' : ''}</p></div>`;
 }
 $('#mClose').onclick = () => { $('#modal').hidden = true; };
 $('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').hidden = true; };
@@ -1313,11 +1369,11 @@ $('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').hidden = t
 function renderParts() {
   const q = ($('#pSearch').value || '').toLowerCase(), b = $('#pBlock').value;
   const chk = store.get('bqr-check-' + wq + model.id, {});
-  const rows = model.own.filter(p => (!b || p.block === b) &&
+  const rows = model.own.filter(p => (!b || p.block === b || (b === '\u0001curved' && isCurved(p))) &&
     (!q || String(p.n) === q || (p.label + ' ' + p.name + ' ' + p.mat).toLowerCase().includes(q)));
   $('#pList').innerHTML = rows.map(p => `<div class="prow" data-n="${p.n}">
       <span class="num">${p.n}</span>
-      <div class="pm"><b>${esc(p.label)}</b><small>${esc(p.mat)}${p.block !== '—' ? ' · ' + esc(p.block) : ''}</small></div>
+      <div class="pm"><b>${esc(p.label)}${isCurved(p) ? ' <span class="crv" title="Фигурная деталь: полный чертёж контура">⌒</span>' : ''}</b><small>${esc(p.mat)}${p.block !== '—' ? ' · ' + esc(p.block) : ''}</small></div>
       <div class="pd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}<small>${p.holes.length ? 'отв. ' + p.holes.length : ''}${chk[p.n] ? ' <span class="ok">✓</span>' : ''}</small></div>
       <button data-act="draw" title="Чертёж">📐</button><button data-act="3d" title="Показать в 3D">3D</button></div>`).join('') || '<p class="muted">Ничего не найдено.</p>';
 }
@@ -1508,17 +1564,18 @@ function stopScan() {
 // ------------------------------------------------------------ бирки
 function renderLabels() {
   const size = store.get('bqr-lsize', '58x40'), b = $('#lBlock') ? $('#lBlock').value : '';
-  const S = SIZES[size] || SIZES['58x40'];
-  const list = model.own.filter(p => !b || p.block === b);
+  const drw = size === 'draw', S = drw ? SIZES.a4 : (SIZES[size] || SIZES['58x40']);
+  const list = model.own.filter(p => (!b || p.block === b) && (!drw || isCurved(p)));
   $('#tab-labels').innerHTML = `<div class="dochead noprint"><h1>Бирки</h1>
-      <select id="lSize">${Object.entries(SIZES).map(([k, v]) => `<option value="${k}"${k === size ? ' selected' : ''}>${v.name}</option>`).join('')}</select>
+      <select id="lSize">${Object.entries(SIZES).map(([k, v]) => `<option value="${k}"${k === size ? ' selected' : ''}>${v.name}</option>`).join('')}<option value="draw"${drw ? ' selected' : ''}>Чертежи фигурных деталей с QR (A4)</option></select>
       <select id="lBlock"><option value="">Все блоки</option>${model.blocks.map(x => `<option${x === b ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>
       <button class="primary" onclick="print()">🖨 Печать (${list.length})</button></div>
-    <p class="muted noprint">QR открывает деталь в 3D. В печати выберите масштаб 100% и без полей.</p>
-    <div class="labels ${S.sheet ? 'sheet' : 'roll'}">${list.map(p => labelHTML(model, p, partUrl(p), S)).join('')}</div>`;
+    <p class="muted noprint">${drw ? 'Каждая фигурная деталь (дуги, скосы, вырезы, не прямоугольный контур) — на отдельном листе A4: чертёж с радиусами, углами, размерами и привязками вырезов, таблица контура и свой QR.' : 'QR открывает деталь в 3D. В печати выберите масштаб 100% и без полей.'}</p>
+    ${drw ? `<div class="dsheets">${list.map(p => `<div class="dsheet">${partSheet(p)}</div>`).join('') || '<p class="muted">Фигурных деталей нет.</p>'}</div>`
+    : `<div class="labels ${S.sheet ? 'sheet' : 'roll'}">${list.map(p => labelHTML(model, p, partUrl(p), S)).join('')}</div>`}`;
   let st = document.getElementById('pageSize');
   if (!st) { st = document.createElement('style'); st.id = 'pageSize'; document.head.appendChild(st); }
-  st.textContent = S.sheet ? '@page { size: A4; margin: 8mm 0 0 0; }' : `@page { size: ${S.w}mm ${S.h}mm; margin: 0; }`;
+  st.textContent = drw ? '@page { size: A4; margin: 10mm; }' : S.sheet ? '@page { size: A4; margin: 8mm 0 0 0; }' : `@page { size: ${S.w}mm ${S.h}mm; margin: 0; }`;
   $('#lSize').onchange = e => { store.set('bqr-lsize', e.target.value); renderLabels(); };
   $('#lBlock').onchange = renderLabels;
 }
@@ -1578,6 +1635,7 @@ async function openModel(id, opts = {}) {
   document.title = model.name + ' — PROFI3D';
   $('#title').textContent = model.name + (model.order ? ' · ' + model.order : '');
   blockOptions($('#blockSel')); blockOptions($('#pBlock'));
+  { const nc = model.own.filter(isCurved).length; if (nc) $('#pBlock').insertAdjacentHTML('beforeend', `<option value="\u0001curved">⌒ Фигурные детали · ${nc} дет.</option>`); }
 
   try {
     const { Viewer } = await import('./viewer.js');

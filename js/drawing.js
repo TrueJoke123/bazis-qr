@@ -1,5 +1,5 @@
 // Чертёж детали: контур, кромки, присадка, ординатные размеры, таблица отверстий.
-import { elemPoints, edgesOf, fmt, fmtL, esc } from './model.js';
+import { elemPoints, elemLength, edgesOf, inPoly, fmt, fmtL, esc } from './model.js';
 
 const EDGE_COLORS = ['#e8590c', '#1c7ed6', '#2f9e44', '#ae3ec9', '#f08c00', '#0ca678'];
 
@@ -24,19 +24,21 @@ export function viewMap(p, mirror) {
     return [u, v];
   };
   const dir = (dx, dy) => { let du = rot ? dy : dx; const dv = rot ? -dx : dy; if (mirror) du = -du; return [du, dv]; };
-  return { W, H, uv, dir, rot };
+  return { W, H, uv, dir, rot, mirror };
 }
 
-export function drawingSVG(p, { mirror = false } = {}) {
+export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
   const vm = viewMap(p, mirror);
-  const W = vm.W, H = vm.H, f = Math.min(30, Math.max(7, Math.max(W, H) / 55));
+  const W = vm.W, H = vm.H, D = Math.max(W, H);
+  // мелкие сечения (профили, уплотнители) — шрифт по размеру детали, иначе подписи закрывают контур
+  const f = Math.min(30, Math.max(Math.min(7, D / 12), D / 55, 0.4));
   const P = (x, y) => { const [u, v] = vm.uv(x, y); return [u, H - v]; };
   const viewSide = mirror ? 'B' : 'A';
   const legend = edgeLegend(p);
   const colorOf = b => (legend.find(m => m.key === b.mat + '|' + b.t) || {}).color || '#e8590c';
   const butts = new Map(); for (const b of p.butts || []) butts.set(b.e, b);
 
-  const padL = f * 7, padB = f * 7, padT = f * 3, padR = f * 3;
+  const padL = f * 7, padB = f * 7, padT = full ? f * 10 : f * 3, padR = full ? f * 10 : f * 3;
   const out = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" class="drw" viewBox="${-padL} ${-padT} ${W + padL + padR} ${H + padT + padB}" font-family="'GOST A', 'Arial Narrow', Arial, sans-serif">`);
   out.push(`<rect x="${-padL}" y="${-padT}" width="${W + padL + padR}" height="${H + padT + padB}" fill="#fff"/>`);
@@ -92,7 +94,8 @@ export function drawingSVG(p, { mirror = false } = {}) {
   out.push(`<text x="${W / 2}" y="${yd - f * 0.35}" font-size="${f * 1.1}" text-anchor="middle" font-weight="bold">${fmtL(W)}</text>`);
   out.push(`<path d="M${xd} 0V${H}" stroke="#212529" stroke-width="${tick * 1.4}"/><path d="M${xd} 0l${-a / 3} ${a}h${a * 2 / 3}zM${xd} ${H}l${-a / 3} ${-a}h${a * 2 / 3}z" fill="#212529"/>`);
   out.push(`<text transform="translate(${xd - f * 0.35} ${H / 2}) rotate(-90)" font-size="${f * 1.1}" text-anchor="middle" font-weight="bold">${fmtL(H)}</text>`);
-  out.push(`<text x="${W - f * 0.3}" y="${-f * 0.8}" font-size="${f * 0.9}" text-anchor="end" fill="#495057">Вид со стороны ${viewSide}</text>`);
+  if (full) out.push(contourMarks(p, vm, f, P));
+  out.push(`<text x="${W + padR - f * 0.3}" y="${-padT + f * 1.1}" font-size="${f * 0.9}" text-anchor="end" fill="#495057">Вид со стороны ${viewSide}</text>`);
   out.push('</svg>');
   return out.join('');
 }
@@ -112,4 +115,189 @@ export function edgeTable(p) {
   const lg = edgeLegend(p);
   if (!lg.length) return '<p class="muted">Без кромки.</p>';
   return '<div class="legend">' + lg.map(m => `<span><i style="background:${m.color}"></i>${esc(m.mat)} ${m.t ? fmt(m.t) + ' мм' : ''} — ${fmt(m.len / 1000)} м</span>`).join('') + '</div>';
+}
+
+// ------------------------------------------------------------ криволинейные детали
+// Криволинейная (фигурная) деталь: в контуре есть дуги/окружности, скосы, вырезы
+// (внутренние контуры) или внешний контур — не прямоугольник (Г-образная, с пазом-выборкой).
+export function isCurved(p) {
+  if (p._curved !== undefined) return p._curved;
+  const c = p.c || [];
+  let r = false;
+  if (c.length && p.outer && p.outer.length > 2) {
+    if (c.some(e => e[0] === 'A' || e[0] === 'C')) r = true;
+    else if ((p.loops || []).length > 1) r = true;
+    else if (c.some(e => e[0] === 'L' && Math.abs(e[1] - e[3]) > 0.05 && Math.abs(e[2] - e[4]) > 0.05)) r = true;
+    else r = corners(p.outer).length > 4;
+  }
+  p._curved = r;
+  return r;
+}
+
+// Вершины контура без промежуточных точек на одной прямой.
+function corners(pts) {
+  const out = [], n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i + n - 1) % n], b = pts[i], c = pts[(i + 1) % n];
+    const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.hypot(c[0] - b[0], c[1] - b[1]);
+    if (l > 1e-9 && Math.abs(cr) / l > 0.002) out.push(b);
+  }
+  return out;
+}
+
+const deg = r => r * 180 / Math.PI;
+const fa = v => String(Math.round(v * 10) / 10).replace('.', ',') + '°';
+
+// Сведения по элементам контура в координатах вида (u, v от левого нижнего угла).
+export function contourInfo(p, mirror = false) {
+  const vm = viewMap(p, mirror), res = [];
+  (p.c || []).forEach((e, i) => {
+    const it = { i: i + 1, t: e[0], e };
+    if (e[0] === 'L') {
+      it.a = vm.uv(e[1], e[2]); it.b = vm.uv(e[3], e[4]);
+      it.len = Math.hypot(e[3] - e[1], e[4] - e[2]);
+      let ang = deg(Math.atan2(it.b[1] - it.a[1], it.b[0] - it.a[0]));
+      ang = Math.abs(ang); if (ang > 90) ang = 180 - ang;          // острый угол к горизонтали вида
+      it.ang = ang;
+      it.skew = ang > 0.05 && ang < 89.95;
+    } else if (e[0] === 'A') {
+      it.a = vm.uv(e[1], e[2]); it.b = vm.uv(e[3], e[4]); it.c = vm.uv(e[5], e[6]);
+      it.r = Math.hypot(e[1] - e[5], e[2] - e[6]);
+      it.len = elemLength(e);
+      it.sweep = deg(it.len / Math.max(it.r, 1e-9));
+      it.chord = Math.hypot(e[3] - e[1], e[4] - e[2]);
+    } else if (e[0] === 'C') {
+      it.c = vm.uv(e[1], e[2]); it.r = e[3]; it.len = 2 * Math.PI * e[3];
+    }
+    res.push(it);
+  });
+  return res;
+}
+
+// Вырезы — внутренние замкнутые контуры (окружности тоже).
+export function cutoutsOf(p, mirror = false) {
+  const vm = viewMap(p, mirror);
+  const outerLoop = (p.loops || []).find(l => !l.circle);
+  return (p.loops || []).filter(l => l !== outerLoop).map(l => {
+    let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+    for (const q of l.pts) { const [u, v] = vm.uv(q[0], q[1]); u0 = Math.min(u0, u); v0 = Math.min(v0, v); u1 = Math.max(u1, u); v1 = Math.max(v1, v); }
+    return { circle: l.circle, u0, v0, u1, v1, w: u1 - u0, h: v1 - v0, area: Math.abs(l.area) };
+  });
+}
+
+// Пометки чертежа фигурной детали: номера элементов, R дуг, Ø окружностей, углы скосов,
+// размеры вырезов, ординатные размеры вершин контура сверху и справа.
+function contourMarks(p, vm, f, P) {
+  const out = [], info = contourInfo(p, vm.mirror);
+  const W = vm.W, H = vm.H, outer = p.outer;
+  const blue = '#1864ab', tick = f * 0.08;
+  const T = (x, y, txt, o = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${f * 0.78}" fill="${blue}" ${o}>${txt}</text>`;
+  // направление «внутрь детали» от середины элемента (локальные координаты)
+  const inward = (m, nx, ny) => inPoly(m[0] + nx * 2, m[1] + ny * 2, outer) ? [nx, ny] : [-nx, -ny];
+  const us = [], vs = [];
+  const many = info.length > 80;
+  for (const it of info) {
+    const e = it.e;
+    if (it.t === 'L') {
+      const m = [(e[1] + e[3]) / 2, (e[2] + e[4]) / 2], L = it.len || 1;
+      const [ix, iy] = inward(m, -(e[4] - e[2]) / L, (e[3] - e[1]) / L);
+      us.push(it.a[0], it.b[0]); vs.push(it.a[1], it.b[1]);
+      if (it.len > f * 2.2 && !many) {
+        const q = P(m[0] + ix * f * 1.1, m[1] + iy * f * 1.1);
+        out.push(`<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${f * 0.62}" fill="#fff" stroke="${blue}" stroke-width="${tick}"/>` + T(q[0], q[1] + f * 0.27, it.i, 'text-anchor="middle"'));
+      }
+      if (it.skew) {
+        const q = P(m[0] - ix * f * 1.5, m[1] - iy * f * 1.5);
+        out.push(T(q[0], q[1] + f * 0.3, `${fmtL(it.len)} ∠${fa(it.ang)}`, 'text-anchor="middle" font-weight="bold"'));
+      }
+    } else if (it.t === 'A') {
+      const pts = elemPoints(e), m = pts[Math.floor(pts.length / 2)];
+      const dx = e[5] - m[0], dy = e[6] - m[1], d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
+      us.push(it.a[0], it.b[0]); vs.push(it.a[1], it.b[1]);
+      const pm = P(m[0], m[1]);
+      // выноска радиуса: от дуги к центру (не дальше 3,5f), стрелка на дуге
+      const ll = Math.min(it.r, f * 3.5), q = P(m[0] + nx * ll, m[1] + ny * ll);
+      const a = f * 0.5, sx = (q[0] - pm[0]) / ll, sy = (q[1] - pm[1]) / ll;
+      out.push(`<path d="M${pm[0].toFixed(1)} ${pm[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}" stroke="${blue}" stroke-width="${tick}"/>`);
+      out.push(`<path d="M${pm[0].toFixed(1)} ${pm[1].toFixed(1)}l${(sx * a - sy * a / 3).toFixed(2)} ${(sy * a + sx * a / 3).toFixed(2)}l${(sy * a * 2 / 3).toFixed(2)} ${(-sx * a * 2 / 3).toFixed(2)}z" fill="${blue}"/>`);
+      if (it.r < Math.max(W, H) * 0.6) {
+        const c = P(e[5], e[6]), k = f * 0.5;
+        out.push(`<path d="M${c[0] - k} ${c[1]}h${2 * k}M${c[0]} ${c[1] - k}v${2 * k}" stroke="${blue}" stroke-width="${tick}"/>`);
+      }
+      out.push(T(q[0] + sx * f * 0.3, q[1] + sy * f * 0.3 + f * 0.3, `R${fmtL(it.r)}${many ? '' : ' (' + it.i + ')'}`, `text-anchor="${sx < -0.3 ? 'end' : sx > 0.3 ? 'start' : 'middle'}" font-weight="bold"`));
+    } else if (it.t === 'C') {
+      const c = P(e[1], e[2]), k = f * 0.5;
+      us.push(it.c[0]); vs.push(it.c[1]);
+      out.push(`<path d="M${c[0] - k} ${c[1]}h${2 * k}M${c[0]} ${c[1] - k}v${2 * k}" stroke="${blue}" stroke-width="${tick}"/>`);
+      out.push(T(c[0] + it.r * 0.72 + f * 0.2, c[1] - it.r * 0.72 - f * 0.2, `Ø${fmtL(it.r * 2)}`, 'font-weight="bold"'));
+    }
+  }
+  // вырезы: размер посередине
+  for (const z of cutoutsOf(p, vm.mirror)) {
+    if (z.circle) continue;
+    out.push(T((z.u0 + z.u1) / 2, H - (z.v0 + z.v1) / 2 + f * 0.3, `вырез ${fmtL(z.w)}×${fmtL(z.h)}`, 'text-anchor="middle" font-weight="bold"'));
+    us.push(z.u0, z.u1); vs.push(z.v0, z.v1);
+  }
+  // ординаты вершин контура: X — над деталью, Y — справа
+  const uniq = arr => { const s = [...new Set(arr.map(v => Math.round(v * 10) / 10))].sort((a, b) => a - b); return s.filter((v, i) => i === 0 || v - s[i - 1] > 0.2); };
+  const rowU = [-f * 1.2, -f * 5.2], rowV = [W + f * 1.2, W + f * 5.2];
+  let lastU = [-Infinity, -Infinity], lastV = [-Infinity, -Infinity];
+  for (const u of uniq(us)) {
+    let r = u - lastU[0] >= f * 1.05 ? 0 : (u - lastU[1] >= f * 1.05 ? 1 : 0);
+    lastU[r] = u;
+    out.push(`<path d="M${u} 0V${rowU[r]}" stroke="${blue}" stroke-opacity=".55" stroke-width="${tick}" stroke-dasharray="${f * 0.2} ${f * 0.15}"/>`);
+    out.push(`<text transform="translate(${u + f * 0.3} ${rowU[r] - f * 0.3}) rotate(-90)" font-size="${f * 0.8}" fill="${blue}">${fmtL(u)}</text>`);
+  }
+  for (const v of uniq(vs)) {
+    const y = H - v;
+    let r = v - lastV[0] >= f * 1.05 ? 0 : (v - lastV[1] >= f * 1.05 ? 1 : 0);
+    lastV[r] = v;
+    out.push(`<path d="M${W} ${y}H${rowV[r]}" stroke="${blue}" stroke-opacity=".55" stroke-width="${tick}" stroke-dasharray="${f * 0.2} ${f * 0.15}"/>`);
+    out.push(`<text x="${rowV[r] + f * 0.3}" y="${y + f * 0.3}" font-size="${f * 0.8}" fill="${blue}">${fmtL(v)}</text>`);
+  }
+  return out.join('');
+}
+
+// Таблица элементов контура фигурной детали.
+export function contourTable(p, mirror = false) {
+  const info = contourInfo(p, mirror);
+  if (!info.length) return '';
+  const xy = q => q ? `${fmtL(q[0])}; ${fmtL(q[1])}` : '';
+  const name = { L: 'Прямая', A: 'Дуга', C: 'Окружность' };
+  const rows = info.map(it => `<tr><td>${it.i}</td><td>${name[it.t] || it.t}${it.skew ? ' (скос)' : ''}</td><td>${xy(it.a)}</td><td>${xy(it.b)}</td><td>${fmtL(it.len)}</td>` +
+    `<td>${it.r ? (it.t === 'C' ? 'Ø' + fmtL(it.r * 2) : 'R' + fmtL(it.r)) : ''}</td><td>${it.c ? xy(it.c) : ''}</td>` +
+    `<td>${it.t === 'L' ? fa(it.ang) : it.t === 'A' ? fa(it.sweep) : ''}</td><td>${it.t === 'A' ? fmtL(it.chord) : ''}</td></tr>`).join('');
+  return `<table class="tbl ctbl"><thead><tr><th>№</th><th>Элемент</th><th>Начало X; Y</th><th>Конец X; Y</th><th>Длина</th><th>R / Ø</th><th>Центр X; Y</th><th title="Прямая — угол к горизонтали вида; дуга — центральный угол">Угол</th><th>Хорда</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// Внутренние углы между соседними прямыми внешнего контура (скосы, Г-образные выборки).
+export function cornerAngles(p, mirror = false) {
+  const vm = viewMap(p, mirror), c = corners(p.outer || []), res = [];
+  const n = c.length;
+  for (let i = 0; i < n; i++) {
+    const a = c[(i + n - 1) % n], b = c[i], d = c[(i + 1) % n];
+    const v1 = [a[0] - b[0], a[1] - b[1]], v2 = [d[0] - b[0], d[1] - b[1]];
+    let ang = deg(Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2) || 1)))));
+    // вогнутая вершина (внутренний угол > 180°)
+    const mid = [b[0] + (v1[0] / Math.hypot(...v1) + v2[0] / Math.hypot(...v2)) * 0.5, b[1] + (v1[1] / Math.hypot(...v1) + v2[1] / Math.hypot(...v2)) * 0.5];
+    if (!inPoly(mid[0], mid[1], p.outer)) ang = 360 - ang;
+    if (Math.abs(ang - 90) < 0.05) continue;
+    // только вершины, где сходятся две прямые (точки разбивки дуг не в счёт)
+    const nL = (p.c || []).filter(e => e[0] === 'L' && ((Math.abs(e[1] - b[0]) < 0.6 && Math.abs(e[2] - b[1]) < 0.6) || (Math.abs(e[3] - b[0]) < 0.6 && Math.abs(e[4] - b[1]) < 0.6))).length;
+    if (nL < 2) continue;
+    res.push({ uv: vm.uv(b[0], b[1]), ang });
+  }
+  return res;
+}
+
+export function cutoutTable(p, mirror = false) {
+  const zs = cutoutsOf(p, mirror);
+  const ca = cornerAngles(p, mirror);
+  let h = '';
+  if (zs.length) h += `<h3>Вырезы</h3><table class="tbl"><thead><tr><th>№</th><th>Тип</th><th>X от левого края</th><th>Y от нижнего края</th><th>Ширина</th><th>Высота</th><th>До правого</th><th>До верхнего</th></tr></thead><tbody>` +
+    zs.map((z, i) => `<tr><td>${i + 1}</td><td>${z.circle ? 'Круглый Ø' + fmtL(z.w) : 'Фигурный'}</td><td>${fmtL(z.u0)}</td><td>${fmtL(z.v0)}</td><td>${fmtL(z.w)}</td><td>${fmtL(z.h)}</td><td>${fmtL(viewMap(p, mirror).W - z.u1)}</td><td>${fmtL(viewMap(p, mirror).H - z.v1)}</td></tr>`).join('') + '</tbody></table>';
+  if (ca.length) h += `<h3>Углы контура</h3><table class="tbl"><thead><tr><th>Вершина X; Y</th><th>Внутренний угол</th></tr></thead><tbody>` +
+    ca.map(c => `<tr><td>${fmtL(c.uv[0])}; ${fmtL(c.uv[1])}</td><td>${fa(c.ang)}</td></tr>`).join('') + '</tbody></table>';
+  return h;
 }

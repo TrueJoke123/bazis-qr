@@ -114,12 +114,14 @@ export async function applyNewPassword(password) {
 // ---------------------------------------------------------------- модели
 // Список своих моделей (или, у админа, можно передать ownerId).
 // Колонка thumb (превью) есть, только если выполнен schema6.sql — иначе выбираем без неё.
-let hasThumb = true;
+let hasThumb = true, hasPub = true;   // published — schema-feed.sql
 export async function listModels(ownerId) {
   const run = cols => { let q = sb.from('models').select(cols).order('updated_at', { ascending: false }); if (ownerId) q = q.eq('owner', ownerId); return q; };
   const base = 'id,slug,name,ord,parts,share_code,views,updated_at';
-  let { data, error } = await run(hasThumb ? base + ',thumb' : base);
-  if (error && hasThumb && /thumb/.test(error.message)) { hasThumb = false; ({ data, error } = await run(base)); }
+  const cols = () => base + (hasThumb ? ',thumb' : '') + (hasPub ? ',published' : '');
+  let { data, error } = await run(cols());
+  if (error && hasPub && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(cols())); }
+  if (error && hasThumb && /thumb/.test(error.message)) { hasThumb = false; ({ data, error } = await run(cols())); }
   if (error) throw new Error(error.message);
   return data || [];
 }
@@ -133,11 +135,27 @@ export async function setThumb(id, thumb) {
 
 // Все модели (для админа; RLS отдаёт их только администратору).
 export async function listAllModels() {
-  const { data, error } = await sb.from('models')
-    .select('id,owner,slug,name,ord,parts,share_code,views,updated_at,created_at')
-    .order('updated_at', { ascending: false });
+  const run = cols => sb.from('models').select(cols).order('updated_at', { ascending: false });
+  const base = 'id,owner,slug,name,ord,parts,share_code,views,updated_at,created_at';
+  let { data, error } = await run(hasPub ? base + ',published' : base);
+  if (error && hasPub && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(base)); }
   if (error) throw new Error(error.message);
   return data || [];
+}
+
+// ---------------------------------------------------------------- лента «Работы пользователей» (schema-feed.sql)
+// Есть ли на сервере лента (выполнен ли schema-feed.sql): после первой ошибки «нет функции» — false.
+export const feedReady = () => hasPub;
+// Опубликованные владельцами модели, новые сверху; before — дата «at» последней карточки (для подгрузки).
+export async function publicWorks(limit = 20, before = null) {
+  const { data, error } = await sb.rpc('public_works', { p_limit: limit, p_before: before });
+  if (error) { if (/public_works|function/i.test(error.message)) hasPub = false; throw new Error(error.message); }
+  return Array.isArray(data) ? data : [];
+}
+// Показать/убрать свою модель в ленте (владелец или админ).
+export async function setPublished(id, on) {
+  const { error } = await sb.rpc('set_published', { p_model: id, p_on: !!on });
+  if (error) throw new Error(/set_published|function/i.test(error.message) ? 'Лента ещё не включена на сервере: нужно выполнить backend/schema-feed.sql в Supabase.' : error.message);
 }
 
 // Полная модель по id (владелец или админ).
