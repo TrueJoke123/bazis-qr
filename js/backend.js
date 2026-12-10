@@ -120,8 +120,8 @@ export async function listModels(ownerId) {
   const base = 'id,slug,name,ord,parts,share_code,views,updated_at';
   const cols = () => base + (hasThumb ? ',thumb' : '') + (hasPub ? ',published' : '');
   let { data, error } = await run(cols());
-  if (error && hasPub && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(cols())); }
-  if (error && hasThumb && /thumb/.test(error.message)) { hasThumb = false; ({ data, error } = await run(cols())); }
+  if (error && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(cols())); }
+  if (error && /thumb/.test(error.message)) { hasThumb = false; ({ data, error } = await run(cols())); }
   if (error) throw new Error(error.message);
   return data || [];
 }
@@ -138,7 +138,7 @@ export async function listAllModels() {
   const run = cols => sb.from('models').select(cols).order('updated_at', { ascending: false });
   const base = 'id,owner,slug,name,ord,parts,share_code,views,updated_at,created_at';
   let { data, error } = await run(hasPub ? base + ',published' : base);
-  if (error && hasPub && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(base)); }
+  if (error && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(base)); }
   if (error) throw new Error(error.message);
   return data || [];
 }
