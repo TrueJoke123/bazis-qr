@@ -1102,7 +1102,7 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
   .homegrid { display: block; height: auto; padding: 0 12px 24px; }
   .homemain { height: auto; overflow: visible; }
   .feed { max-width: 920px; margin: 0 auto; }
-  .feedl { max-height: 70vh; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); align-content: start; }
+  .feedl { max-height: 70vh; display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); align-content: start; }
   .feedl .feedmore, .feedl .feedmsg { grid-column: 1 / -1; }
 }
 
