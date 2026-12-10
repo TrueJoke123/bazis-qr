@@ -404,7 +404,7 @@ h2 small { font-weight: 500; }
 /* Шрифт ГОСТ тип А: если в репозитории есть fonts/gost_a.ttf — подхватится, иначе узкий наклонный фолбэк. */
 @font-face { font-family: 'GOST A'; src: url('../fonts/gost_a.ttf') format('truetype'); font-display: swap; unicode-range: U+0000-00D6, U+00D9-FFFF; }
 @font-face { font-family: 'GOST A'; font-style: italic; src: url('../fonts/gost_a_i.ttf') format('truetype'); font-display: swap; unicode-range: U+0000-00D6, U+00D9-FFFF; }
-:root { --gost: 'GOST A', 'GOST type A', 'Arial Narrow', 'PT Sans Narrow', 'Roboto Condensed', system-ui, sans-serif; }
+:root { --gost: 'GOST A', 'Arial Narrow', 'PT Sans Narrow', 'Roboto Condensed', system-ui, sans-serif; }
 .asm { display: flex; flex-direction: column; gap: 22px; margin-top: 14px; }
 .asm .sheet { position: relative; background: #fff; color: #111; border: 1px solid var(--line); border-radius: 10px;
   box-shadow: var(--shadow); padding: 18px 20px 104px; min-height: 540px; overflow: hidden; }
