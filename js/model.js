@@ -110,6 +110,27 @@ function dirLocal(m, d) {
   return [d[0] * m[3] + d[1] * m[4] + d[2] * m[5], d[0] * m[6] + d[1] * m[7] + d[2] * m[8], d[0] * m[9] + d[1] * m[10] + d[2] * m[11]];
 }
 
+// Сжатая сетка из скрипта 4.15+: { qv, qf } — разности в VLQ, координаты в 0,01 мм → обычные { v, f }.
+const VLQ = new Int8Array(128).fill(-1);
+[...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'].forEach((c, i) => { VLQ[c.charCodeAt(0)] = i; });
+function unvlq(s) {
+  const out = [];
+  for (let i = 0, n = 0, mul = 1; i < s.length; i++) {
+    const d = VLQ[s.charCodeAt(i)];
+    n += (d & 31) * mul;
+    if (d & 32) { mul *= 32; continue; }
+    out.push(n % 2 ? -(n - 1) / 2 : n / 2); n = 0; mul = 1;
+  }
+  return out;
+}
+export function unpackMesh(m) {
+  if (!m || m.qv == null) return m;
+  const v = unvlq(m.qv), f = unvlq(m.qf || '');
+  for (let i = 3; i < v.length; i++) v[i] += v[i - 3];
+  for (let i = 1; i < f.length; i++) f[i] += f[i - 1];
+  for (let i = 0; i < v.length; i++) v[i] /= 100;
+  return { v, f };
+}
 function fitSharedMesh(p) {
   const v = p.mesh.v, m = p.m, o = m.slice(0, 3), g = p.gab;
   const ax = [m.slice(3, 6), m.slice(6, 9), m.slice(9, 12)];
@@ -243,6 +264,8 @@ export function prepare(model) {
   // раздувают габарит и камеру. Старые выгрузки их содержат, новый скрипт уже отсекает.
   model.parts = model.parts.filter(p => !/^~\$\$\$/.test(p.mat || '') && !/^Габаритная рамка$/i.test(p.name || ''));
   // Общие сетки (скрипт 4.1+): одинаковые покупные детали (ножки) ссылаются на одну форму — p.mi.
+  if (Array.isArray(model.meshes)) model.meshes = model.meshes.map(unpackMesh);
+  for (const p of model.parts) if (p.mesh) p.mesh = unpackMesh(p.mesh);
   if (Array.isArray(model.meshes)) for (const p of model.parts) if (p.mi != null && !p.mesh) p.mesh = model.meshes[p.mi] || null;
   // Скрипт склеивает в одну форму и детали с разной длиной/местом (профили MF дверей разной высоты,
   // верхний и нижний кусок «профиля под петли»): форма первой детали. Подгоняем форму под габарит
