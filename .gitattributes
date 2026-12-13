@@ -1,1 +1,3 @@
 script/*.cmd -text
+script/pro100/*.cmd -text
+*.plg binary

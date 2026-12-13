@@ -736,7 +736,7 @@ function startPage() {
     <div class="stiles">
       ${tile('stWorks', ICON.list, 'Мои работы', 'Все ваши модели: открыть, поделиться, удалить', './?my=1')}
       ${tile('stBazis', ICON.down, 'Загрузить из Базиса', 'Скачать скрипт PROFI3D и выгрузить модель одним запуском', '')}
-      ${tile('stP100', ICON.cube, 'Загрузить из PRO100', 'Перетащите экспорт OBJ или запустите помощник', '')}
+      ${tile('stP100', ICON.cube, 'Загрузить из PRO100', 'Кнопкой прямо в PRO100 (плагин) или перетащите экспорт OBJ', '')}
       ${tile('stOpen', ICON.qr, 'Открыть по ссылке', 'Вставьте ссылку на модель или код из QR', '')}
       ${tile('stBrand', ICON.user, 'Профиль и бренд', 'Логотип и название — в ссылках для клиентов', '')}
       ${tile('stHelp', ICON.cube, 'Справка', 'Как пользоваться 3D-просмотрщиком', '')}
@@ -954,12 +954,13 @@ async function pro100Bridge(port, key) {
 function pro100Dialog() {
   dialog(`<div class="help p100">
     <h2>Загрузить из PRO100</h2>
+    <p>${ICON.down} <a href="script/pro100/PROFI3D_PRO100_install.cmd" download="PROFI3D_PRO100_install.cmd"><b>Установить плагин для PRO100</b></a> — в меню PRO100 появится кнопка <b>«PROFI3D ▶ на сайт»</b>: одно нажатие, и открытый проект в «Моих работах». Нужен PRO100 6.x (64 бита).</p>
+    <p class="muted">Без плагина — вручную (или после экспорта запустите <a href="script/PROFI3D_PRO100.cmd" download="PROFI3D_PRO100.cmd">помощник</a>):</p>
     <ol>
       <li>В PRO100: <b>Файл → Экспорт → OBJ…</b></li>
       <li>Кодировка <b>UTF8</b>, галочку <b>«только выбранное»</b> снимите, <b>«копировать текстуры»</b> оставьте.</li>
       <li>Ниже выберите файлы <b>.obj</b> и <b>.mtl</b>, затем папку текстур (<i>имя_textures</i>) — по желанию, без неё будут просто цвета.</li>
     </ol>
-    <p><a href="script/PROFI3D_PRO100.cmd" download="PROFI3D_PRO100.cmd">${ICON.down} Скачать помощник «PROFI3D_PRO100»</a> — после экспорта в PRO100 запустите его, и модель загрузится сама.</p>
     <div class="p100drop" id="p100Drop">Перетащите сюда папку экспорта PRO100 (или .obj, .mtl и текстуры) — всё подберётся само</div>
     <label class="p100f"><span>…или выберите файлы .obj и .mtl</span><input type="file" id="p100Files" multiple accept=".obj,.mtl"></label>
     <label class="p100f"><span>Папка текстур (необязательно)</span><input type="file" id="p100Tex" webkitdirectory multiple></label>
