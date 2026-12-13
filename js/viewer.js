@@ -76,7 +76,7 @@ export class Viewer {
     this.holeGroup = new THREE.Group(); this.holeGroup.visible = false; this.scene.add(this.holeGroup);
     this.items = [];
     this.selected = null; this.ghost = false; this.explode = 0; this.block = ''; this.showFurn = true;
-    this.hidden = new Set(); this.movers = []; this.opened = false;
+    this.hidden = new Set(); this.movers = []; this.manual = []; this.opened = false;
     this.tweens = [];
     this.build();
     this.resize();
@@ -321,14 +321,15 @@ export class Viewer {
   // Крепёж ящиков и дверей едет вместе с ними: отверстие крепежа, начинающееся на детали
   // ящика/двери (точка входа внутри её габарита), запоминаем за этим ящиком/дверью.
   bindFasteners() {
+    for (const m of this.movers || []) this.bindFast(m);
+  }
+  bindFast(m) {
     if (!this.fastMesh || !this.fastHoles) return;
     const pt = new THREE.Vector3();
-    for (const m of this.movers || []) {
-      const boxes = m.items.filter(it => it.box).map(it => it.box.clone().expandByScalar(0.6));
-      m.fast = [];
-      this.fastHoles.forEach((h, i) => { pt.set(...h.p); if (boxes.some(b => b.containsPoint(pt))) m.fast.push(i); });
-      if (!m.fast.length) delete m.fast;
-    }
+    const boxes = m.items.filter(it => it.box).map(it => it.box.clone().expandByScalar(0.6));
+    m.fast = [];
+    this.fastHoles.forEach((h, i) => { pt.set(...h.p); if (boxes.some(b => b.containsPoint(pt))) m.fast.push(i); });
+    if (!m.fast.length) delete m.fast;
   }
   placeFasteners(m) {
     if (!m.fast || !this.fastMesh) return;
@@ -808,6 +809,7 @@ export class Viewer {
   moverDur(m) { return (m.type === 'door' ? 1500 : 1150) / (this.openSpeed || 1); }
   setOpen(on) {
     this.opened = on;
+    if (!on) for (const m of this.manual) if (m.k > 0 || this.moverOpen(m)) this.animMover(m, 0, 0);   // «закрыть всё» — и открытые вручную
     const doors = this.movers.filter(m => m.type === 'door'), boxes = this.movers.filter(m => m.type !== 'door');
     const cen = m => { if (!m._c) { const b = new THREE.Box3(); for (const it of m.items) b.union(it.box); m._c = b.getCenter(new THREE.Vector3()); } return m._c; };
     const cols = new Map();
@@ -869,11 +871,151 @@ export class Viewer {
     const r = this.renderer.domElement.getBoundingClientRect();
     return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, w: r.width, h: r.height };
   }
+  // Открыта ли дверь/ящик — с учётом идущей анимации (куда едет, а не где сейчас).
+  moverOpen(m) { const t = this.tweens.find(t => t.mover === m); return t ? t.to > 0.5 : m.k > 0.5; }
+
+  // ---- Ручное открывание: фасад без анимации из Базиса. Движение создаётся по требованию и лежит в this.manual
+  // (не в this.movers: «Открыть всё», обзор, сборка и внутренние размеры его не учитывают).
+  // Оси фасада: n — наружу, v — вверх (у крышки — назад), u — вправо, если смотреть снаружи.
+  _frontFrame(it) {
+    if (it._ff) return it._ff;
+    const m = it.part.m, dot = (b, a) => (b.min.x + b.max.x) / 2 * a.x + (b.min.y + b.max.y) / 2 * a.y + (b.min.z + b.max.z) / 2 * a.z;
+    const n = new THREE.Vector3(m[9], m[10], m[11]).normalize();
+    const c0 = dot(it.box, n), pt = new THREE.Vector3(), near = it.box.clone().expandByScalar(0.6);
+    // Чашки петель (≥30 мм) сверлят с внутренней стороны — самый надёжный признак.
+    const cups = (this.model.holes || []).filter(h => h.dia >= 30 && near.containsPoint(pt.set(...h.p))).map(h => new THREE.Vector3(...h.p));
+    let inner = 0;
+    for (const p of cups) inner += Math.sign(p.dot(n) - c0);
+    if (!inner) {
+      // Иначе — с какой стороны корпус: соседние детали, перекрывающие фасад по обеим осям плоскости (ближние весомее).
+      const ax = ['x', 'y', 'z'].sort((a, b) => Math.abs(n[b]) - Math.abs(n[a])), fb = it.box, N = ax[0];
+      for (const o of this.items) {
+        if (o === it || o.part.buy || !o.box) continue;
+        const b = o.box;
+        if ([ax[1], ax[2]].some(a => Math.min(fb.max[a], b.max[a]) - Math.max(fb.min[a], b.min[a]) < Math.min(30, (b.max[a] - b.min[a]) * 0.9))) continue;
+        const d = (b.min[N] + b.max[N] - fb.min[N] - fb.max[N]) / 2;
+        if (Math.abs(d) < 25 || Math.abs(d) > 700) continue;
+        const gap = Math.max(0, d > 0 ? b.min[N] - fb.max[N] : fb.min[N] - b.max[N]);
+        if (o.cat === 'room' && (gap > 60 || b.max[N] - b.min[N] > 300)) continue;   // стена считается, только если панель висит прямо на ней
+        inner += Math.sign(d * n[N]) / (1 + gap / 40);
+      }
+    }
+    // Корпуса рядом нет: в замере панель или зеркало смотрит внутрь помещения, отдельное изделие — наружу.
+    if (!inner && this.bbox) inner = (dot(this.bbox, n) - c0) * (this.items.some(o => o.cat === 'room') ? -1 : 1);
+    if (it.mover && !it.mover.manual) {
+      // Дверь уже нашлась сама: наружу — туда, куда она открывается.
+      const r = it.box.getCenter(pt).sub(it.mover.pivot), d = r.clone().applyAxisAngle(it.mover.axis, Math.sign(it.mover.angle) * 0.2).sub(r).dot(n);
+      if (Math.abs(d) > 1) inner = -d;
+    }
+    if (inner > 0) n.negate();
+    const v = Math.abs(n.y) > 0.7 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+    v.addScaledVector(n, -v.dot(n)).normalize();
+    const f = { n, v, u: new THREE.Vector3().crossVectors(v, n).normalize() };
+    Object.assign(f, this._frontExtent([it], f));
+    // Сторона петель: ближайший к чашкам край; без чашек — наружный край блока, у широких низких — верх/низ.
+    const w = f.u1 - f.u0, h = f.v1 - f.v0;
+    if (cups.length) {
+      const avg = fn => cups.reduce((a, p) => a + fn(p), 0) / cups.length;
+      f.side = [['left', avg(p => p.dot(f.u) - f.u0)], ['right', avg(p => f.u1 - p.dot(f.u))], ['top', avg(p => f.v1 - p.dot(f.v))], ['bottom', avg(p => p.dot(f.v) - f.v0)]].sort((a, b) => a[1] - b[1])[0][0];
+    } else if (Math.abs(n.y) > 0.7) f.side = 'top';
+    else if (w > h * 1.8) f.side = (it.box.min.y + it.box.max.y) / 2 > 1300 ? 'top' : 'bottom';
+    else { const bb = this.blockBoxOf(it.part.block || '—'); f.side = bb && (f.u0 + f.u1) / 2 - dot(bb, f.u) > 30 ? 'right' : 'left'; }
+    return it._ff = f;
+  }
+  _frontExtent(items, f) {
+    const r = { u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity, n0: Infinity, n1: -Infinity }, P = new THREE.Vector3();
+    for (const it of items) {
+      const pos = it.mesh.geometry.attributes.position, M = it.obj.children[0].matrix;
+      for (let i = 0; i < pos.count; i++) {
+        P.fromBufferAttribute(pos, i).applyMatrix4(M);
+        for (const a of ['u', 'v', 'n']) { const d = P.dot(f[a]); if (d < r[a + 0]) r[a + 0] = d; if (d > r[a + 1]) r[a + 1] = d; }
+      }
+    }
+    return r;
+  }
+  // Главная деталь двери — самая большая: рамка из профилей и накладки считаются по ней.
+  _frontRoot(it) {
+    const area = o => (o.part.L || 0) * (o.part.W || 0);
+    return it && it.mover ? it.mover.items.filter(o => !o.part.buy && o.part.m).reduce((a, o) => area(o) > area(a) ? o : a, it) : it;
+  }
+  // Что показать в карточке; null — вручную не открывается (фурнитура, помещение, анимация из Базиса, ящик, купе).
+  manualInfo(part) {
+    const own = this.items.find(i => i.part === part), m = own && own.mover, it = this._frontRoot(own);
+    if (!it || part.buy || it.cat === 'room' || !part.m || !it.box || (m && (m.bazis || m.type !== 'door'))) return null;
+    const f = this._frontFrame(it);
+    const front = !!m || (Math.min(part.L || 0, part.W || 0) >= 60 && (this.facadeSet().has(part) || /фасад|двер|^ф[\s.-]/i.test(part.name || '')));
+    let side = f.side, deg = 60;
+    if (m) {
+      deg = Math.round(THREE.MathUtils.radToDeg(Math.abs(m.angle)));
+      const a = Math.abs(m.axis.dot(f.v)) > 0.7 ? 'u' : 'v', near0 = m.pivot.dot(f[a]) < (f[a + 0] + f[a + 1]) / 2;
+      side = m.side || (a === 'u' ? (near0 ? 'left' : 'right') : (near0 ? 'bottom' : 'top'));
+    }
+    return { front, side, deg, open: !!m && this.moverOpen(m), see: !!it.see, moved: !!m };
+  }
+  // opt: side — left/right/top/bottom, deg — угол, open — открыть/закрыть.
+  setManual(part, opt) {
+    const info = this.manualInfo(part); if (!info) return;
+    const it = this._frontRoot(this.items.find(i => i.part === part)), f = this._frontFrame(it);
+    let m = it.mover;
+    if (!m) {
+      m = { type: 'door', items: [it, ...this._frontAttached(it, f)], k: 0, manual: true };
+      this.manual.push(m);
+      for (const o of m.items) o.mover = m;
+      this.bindFast(m);
+    }
+    const side = opt.side || info.side, deg = opt.deg || info.deg, open = opt.open ?? info.open;
+    const turn = !m.side || side !== info.side;
+    if (turn && (m.manual || side !== info.side)) {
+      // Новая сторона петель: ставим на место и открываем заново уже с неё. Ось — у наружной плоскости фасада.
+      m.k = 0;
+      const own = m.manual ? [it] : m.items.filter(o => !o.part.buy), e = this._frontExtent(own.length ? own : m.items, f);
+      const at = (u, v) => new THREE.Vector3().addScaledVector(f.u, u).addScaledVector(f.v, v).addScaledVector(f.n, e.n1);
+      const cu = (e.u0 + e.u1) / 2, cv = (e.v0 + e.v1) / 2, vert = side === 'left' || side === 'right';
+      m.pivot = at(side === 'left' ? e.u0 : side === 'right' ? e.u1 : cu, side === 'top' ? e.v1 : side === 'bottom' ? e.v0 : cv);
+      m.axis = (vert ? f.v : f.u).clone(); m.side = side;
+      m.angle = THREE.MathUtils.degToRad(deg);
+      const r = at(cu, cv).sub(m.pivot);
+      if (r.clone().applyAxisAngle(m.axis, 0.2).sub(r).dot(f.n) < 0) m.angle = -m.angle;   // свободный край — наружу
+      for (const o of m.items) this.placeItem(o);
+      this.placeFasteners(m);
+    } else if (deg !== info.deg) {
+      // Новый угол: едем от текущего положения, без рывка.
+      const a = Math.sign(m.angle) * THREE.MathUtils.degToRad(deg);
+      m.k = m.k * m.angle / a; m.angle = a;
+    }
+    this.animMover(m, open ? 1 : 0, 0);
+  }
+  // Ручки и накладки, лежащие на фасаде, едут вместе с ним; петли и доводчики остаются на корпусе.
+  _frontAttached(it, f) {
+    const P = new THREE.Vector3();
+    return this.items.filter(o => {
+      if (o === it || o.mover || o.cat === 'room' || !o.box) return false;
+      if (o.part.buy && /петл|планк|навес|доводч|амортиз|газлифт|лифт|подъ[её]мн|направл/i.test(o.part.name || '')) return false;
+      const r = { u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity, n0: Infinity, n1: -Infinity };
+      for (let i = 0; i < 8; i++) {
+        P.set(i & 1 ? o.box.max.x : o.box.min.x, i & 2 ? o.box.max.y : o.box.min.y, i & 4 ? o.box.max.z : o.box.min.z);
+        for (const a of ['u', 'v', 'n']) { const d = P.dot(f[a]); r[a + 0] = Math.min(r[a + 0], d); r[a + 1] = Math.max(r[a + 1], d); }
+      }
+      if (r.u0 < f.u0 - 5 || r.u1 > f.u1 + 5 || r.v0 < f.v0 - 5 || r.v1 > f.v1 + 5) return false;
+      return r.n0 >= f.n0 - (o.part.buy ? 30 : 1) && r.n0 <= f.n1 + 3 && r.n1 >= f.n0 + 1 && r.n1 <= f.n1 + 120;
+    });
+  }
+  setSee(part, on) {
+    const it = this.items.find(i => i.part === part); if (!it) return;
+    for (const o of it.mover ? it.mover.items : [it]) if (!o.part.buy || o === it) o.see = on;
+    this.applyVisibility();
+  }
+  // Всё открытое вручную — на место, сразу (перед 3D-сборкой).
+  resetManual() {
+    for (const m of this.manual) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const it of m.items) this.placeItem(it); this.placeFasteners(m); }
+    for (const it of this.items) it.see = false;
+  }
   animMover(m, to, delay) {
     const from = m.k;
     this.tweens = this.tweens.filter(t => t.mover !== m);
-    this.tweens.push({ mover: m, t0: performance.now() + delay, dur: this.moverDur(m) * Math.max(0.35, Math.abs(to - from)), ease: easeInOutSine,
+    this.tweens.push({ mover: m, to, t0: performance.now() + delay, dur: this.moverDur(m) * Math.min(1, Math.max(0.35, Math.abs(to - from))), ease: easeInOutSine,
       step: e => { m.k = from + (to - from) * e; for (const it of m.items) this.placeItem(it); this.placeFasteners(m); } });
+    if (this.onMover) this.onMover(m);
   }
 
   // Скрыть / показать детали.
@@ -2311,7 +2453,7 @@ export class Viewer {
       const mt = it.mesh.material, xr = this.xray && !sel;
       // Подсветка горит: в рентгене — всегда у помеченных LED, либо по кнопке «Подсветка».
       const ledGlow = it.led && (xr || this.glow);
-      let op = it.dim ? 0.12 : it.baseOp, lineOp = it.dim ? 0.08 : 0.45;
+      let op = it.dim ? 0.12 : it.see ? Math.min(it.baseOp, 0.28) : it.baseOp, lineOp = it.dim ? 0.08 : 0.45;
       if (xr) {
         // Рентген как раньше: детали полупрозрачные (видно насквозь), но КОНТУР красим по материалам
         // (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный). Паз подсветки светится.

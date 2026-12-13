@@ -171,6 +171,8 @@ h2 small { font-weight: 500; }
 .card .cm { color: var(--muted); font-size: 14px; }
 .card .cn { margin-top: 6px; }
 .card .cb { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.card .mo { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.card .mo .seg2 button { flex: 1; padding: 6px 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 20px; background: color-mix(in srgb, var(--ink) 6%, transparent); font-size: 13px; font-weight: 600; margin: 2px 4px 2px 0; }
 .chip i { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(0,0,0,.15); background-size: cover; }
 .num { display: inline-flex; min-width: 30px; height: 30px; padding: 0 7px; border-radius: 9px; background: var(--grad); color: #fff; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; }

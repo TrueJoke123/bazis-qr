@@ -1270,7 +1270,7 @@ function partCard(p) {
     card.innerHTML = `<div class="ch"><b>${esc(p.name || p.label)}</b><button class="x" data-act="close">✕</button></div>
       <div class="cd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
-      <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>`;
+      <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}`;
   } else if (p.buy) {
     const f = model.furn[p.fi] || {};
     card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div><div class="cm">${esc(p.mat)}</div><div class="cb">${moverBtn(p)}<button data-act="hide">Скрыть</button></div>`;
@@ -1281,7 +1281,7 @@ function partCard(p) {
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
       <div class="cm">Блок: ${esc(p.block)}${p.group && p.group !== p.block ? ' / ' + esc(p.group) : ''} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
-      <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>`;
+      <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}`;
   }
   if (card.hidden) { card.hidden = false; } else card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' });
   card.onclick = e => {
@@ -1292,14 +1292,37 @@ function partCard(p) {
     if (a === 'ghost') { viewer.select(p, { ghost: !viewer.ghost }); partCard(p); }
     if (a === 'mark') { markScanned(p.n); partCard(p); }
     if (a === 'hide') { viewer.select(null); partCard(null); viewer.setHidden([p], true); refreshTree(); toast(`Скрыто: ${esc(p.label || p.name)} · <u data-undo>вернуть</u>`, 4000); lastHidden = [p]; }
-    if (a === 'mover') { viewer.toggleMover(viewer.moverOf(p)); setTimeout(() => partCard(p), 50); }
+    if (a === 'mover') {
+      const mi = viewer.manualInfo(p);
+      if (mi) { viewer.setManual(p, { open: !mi.open }); partCard(p); }
+      else { viewer.toggleMover(viewer.moverOf(p)); setTimeout(() => partCard(p), 50); }
+    }
+    if (a === 'mside') { viewer.setManual(p, { side: e.target.dataset.v }); partCard(p); }
+    if (a === 'mdeg') { viewer.setManual(p, { deg: +e.target.dataset.v, open: true }); partCard(p); }
+    if (a === 'msee') { viewer.setSee(p, !viewer.manualInfo(p).see); partCard(p); }
   };
 }
 function moverBtn(p) {
   const m = viewer && viewer.moverOf ? viewer.moverOf(p) : null;
+  if (!m || m.manual) {
+    const mi = viewer.manualInfo(p);
+    if (mi && !mi.front && !mi.moved && CLIENT) return '';
+    if (mi) return `<button data-act="mover">${mi.open ? 'Закрыть фасад' : mi.front ? 'Открыть фасад' : 'Открыть вручную'}</button>`;
+  }
   if (!m) return '';
-  const open = m.k > 0.5;
+  const open = viewer.moverOpen(m);
   return `<button data-act="mover">${m.type === 'door' ? (open ? 'Закрыть дверь' : 'Открыть дверь') : (open ? 'Задвинуть ящик' : 'Выдвинуть ящик')}</button>`;
+}
+
+// Ручное открывание фасада без анимации из Базиса: сторона петель, угол, прозрачность.
+const M_SIDES = [['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['bottom', 'Снизу']], M_DEG = [5, 10, 60, 120];
+function manualBox(p) {
+  const mi = viewer.manualInfo(p);
+  if (!mi || !(mi.front || mi.moved)) return '';
+  const b = (act, v, t, on) => `<button data-act="${act}" data-v="${v}"${on ? ' class="on" aria-pressed="true"' : ''}>${t}</button>`;
+  return `<div class="mo"><span>Петли</span><div class="seg2">${M_SIDES.map(([v, t]) => b('mside', v, t, mi.side === v)).join('')}</div>
+    <span>Угол</span><div class="seg2">${M_DEG.map(v => b('mdeg', v, v + '°', mi.moved && mi.deg === v)).join('')}</div>
+    <span>Вид</span><div class="seg2">${b('msee', 1, 'Прозрачный', mi.see)}</div></div>`;
 }
 
 // ------------------------------------------------------------ скрыть объекты (дерево по пути из Базиса)
@@ -1718,11 +1741,16 @@ async function openModel(id, opts = {}) {
     $('#canvas').innerHTML = '';
     viewer = new Viewer($('#canvas'), model, p => pick(p));
     window.profi3d = viewer; // для отладки в консоли
+    // Дверь открыли двойным щелчком в 3D — обновить надпись кнопки в открытой карточке.
+    viewer.onMover = m => {
+      const s = viewer.selected, b = $('#card [data-act="mover"]');
+      if (s && b && viewer.moverOf(s.part) === m) b.outerHTML = moverBtn(s.part);
+    };
     matLegend(viewer);
     requestAnimationFrame(applyLayout);   // свои места панелей (легенда и куб появляются вместе с 3D)
   } catch (e) {
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
-    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
+    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, manualInfo() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
   }
   // Верхняя панель 3D «Блоки» свёрнута в иконку (виды — на крестике видов).
   const tlToggle = (box, on) => { const x = box.querySelector('.tlx'); x.hidden = on === undefined ? !x.hidden : !on; box.classList.toggle('open', !x.hidden); };

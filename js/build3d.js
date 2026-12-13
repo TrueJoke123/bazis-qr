@@ -89,6 +89,7 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
   const totalFast = steps.reduce((a, st) => a + st.fast.reduce((x, f) => x + f[1], 0), 0);
   const saved = { block: v.block, hidden: new Set(v.hidden), explode: v.explode, glow: v.glow };
   if (v.explode) { v.explode = 0; for (const it of v.items) v.placeItem(it); }
+  if (v.resetManual) v.resetManual();
   for (const m of v.movers || []) if (m.k) { m.k = 0; for (const it of m.items) v.placeItem(it); }
   v.block = '';
   let cur = -1, play = 0;
