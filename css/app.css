@@ -1169,3 +1169,17 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .cvlist span { display: block; padding: 4px 2px; }
 a.mbtn { text-decoration: none; }
 @media (max-width: 560px) { .cvlist { grid-template-columns: repeat(2, 1fr); } }
+
+/* Шапка на телефоне: кнопки переносятся, а не растягивают страницу */
+@media (max-width: 760px) { .actions { flex-wrap: wrap; justify-content: flex-end; min-width: 0; } }
+@media (max-width: 520px) {
+  /* 1-я строка — логотип, навигация, «Поделиться», «b3d», «Регистрация»; 2-я — значки; ниже название и вкладки */
+  .top { justify-content: flex-end; }
+  .brand { margin-right: auto; }
+  .actions { display: contents; }
+  .actions > .btn { order: 2; }
+  .actions > #shareBtn, .actions > #b3dBtn, .actions > #regBtn { order: 0; min-height: 38px; }
+  .top::before { content: ""; order: 1; flex: 0 0 100%; height: 0; margin-top: -8px; }
+  #shareBtn span, .sitenav:not([hidden]) ~ .actions #regBtn span { display: none; }
+  .top:has(#shareBtn:not([hidden])) .bname { max-width: 100px; }
+}
