@@ -6,6 +6,29 @@ const COS_SMOOTH = Math.cos(32 * Math.PI / 180);   // до этого угла �
 const COS_EDGE = Math.cos(28 * Math.PI / 180);     // круче — рисуем ребро
 const TOL = 0.35;                                  // мм: допуск стыка (выгрузка округляет координаты)
 
+// Вершина i дальше 1 мм от всех граней, кроме грани skip
+function farFromFaces(P, T, i, skip) {
+  const x = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], E = 1;
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const onEdge = (a, b) => {
+    const d = sub(b, a), w = sub(x, a), k = Math.min(1, Math.max(0, dt(w, d) / (dt(d, d) || 1)));
+    return Math.hypot(w[0] - d[0] * k, w[1] - d[1] * k, w[2] - d[2] * k) < E;
+  };
+  for (let t = 0; t * 3 < T.length; t++) {
+    if (t === skip) continue;
+    const q = [0, 1, 2].map(j => { const o = T[t * 3 + j] * 3; return [P[o], P[o + 1], P[o + 2]]; });
+    if ([0, 1, 2].some(k => Math.min(q[0][k], q[1][k], q[2][k]) > x[k] + E || Math.max(q[0][k], q[1][k], q[2][k]) < x[k] - E)) continue;
+    if (onEdge(q[0], q[1]) || onEdge(q[1], q[2]) || onEdge(q[2], q[0])) return false;
+    // внутри грани: барицентрические координаты и расстояние до плоскости
+    const u = sub(q[1], q[0]), v = sub(q[2], q[0]), w = sub(x, q[0]);
+    const uu = dt(u, u), uv = dt(u, v), vv = dt(v, v), wu = dt(w, u), wv = dt(w, v), D = uu * vv - uv * uv;
+    if (!D) continue;
+    const s = (vv * wu - uv * wv) / D, r = (uu * wv - uv * wu) / D;
+    if (s >= 0 && r >= 0 && s + r <= 1 && Math.hypot(...w.map((c, k) => c - u[k] * s - v[k] * r)) < E) return false;
+  }
+  return true;
+}
+
 // pos — координаты вершин; idx — индексы треугольников (или null, если вершины уже идут тройками).
 // bent — гнутая панель: текстуру ведём по изгибу, а не проекцией.
 // → { position, normal, uv } по три вершины на треугольник и lines — отрезки контура.
@@ -21,10 +44,11 @@ export function prepareSurface(pos, idx, bent) {
     vid[i] = n;
   }
   // 2. Треугольники: вырожденные выбрасываем, тонкие «щепки» помечаем — их нормали верить нельзя
-  const T = [], N = [], A = [], thin = [];
+  const T = [], N = [], A = [], thin = [], use = new Uint32Array(P.length / 3);
   for (let c = 0; c + 2 < nc; c += 3) {
     const a = vid[idx ? idx[c] : c], b = vid[idx ? idx[c + 1] : c + 1], d = vid[idx ? idx[c + 2] : c + 2];
     if (a === b || b === d || a === d) continue;
+    use[a]++; use[b]++; use[d]++;
     const ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2];
     const ux = P[b * 3] - ax, uy = P[b * 3 + 1] - ay, uz = P[b * 3 + 2] - az;
     const vx = P[d * 3] - ax, vy = P[d * 3 + 1] - ay, vz = P[d * 3 + 2] - az;
@@ -33,6 +57,15 @@ export function prepareSurface(pos, idx, bent) {
     const L = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(ux - vx, uy - vy, uz - vz));
     if (S < 1e-6 || S / L < 0.02) continue;
     T.push(a, b, d); N.push(nx / S, ny / S, nz / S); A.push(S); thin.push(S / L < 0.3 && L > 2);
+  }
+  // 2а. «Шип»: узкая длинная игла, остриё которой висит в стороне от всех других граней, — мусор Базиса
+  for (let t = A.length - 1; t >= 0; t--) {
+    const v = [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]];
+    if (!v.some(i => use[i] === 1)) continue;
+    let L = 0;
+    for (let j = 0; j < 3; j++) { const p = v[j] * 3, q = v[(j + 1) % 3] * 3; L = Math.max(L, Math.hypot(P[p] - P[q], P[p + 1] - P[q + 1], P[p + 2] - P[q + 2])); }
+    if (L < 50 || A[t] / L > L * 0.01 || !v.some(i => use[i] === 1 && farFromFaces(P, T, i, t))) continue;
+    T.splice(t * 3, 3); N.splice(t * 3, 3); A.splice(t, 1); thin.splice(t, 1);
   }
   const nt = A.length;
   const dot = (s, t) => N[s * 3] * N[t * 3] + N[s * 3 + 1] * N[t * 3 + 1] + N[s * 3 + 2] * N[t * 3 + 2];
