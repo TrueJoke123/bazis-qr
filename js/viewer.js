@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { matColor, rL } from './model.js';
+import { matColor, rL, hardware } from './model.js';
 import { ViewCube } from './viewcube.js';
+import { prepareSurface } from './geom.js';
 
 // Раскраска по материалам (режим «Рентген»).
 const MATCOLORS = { ldsp: 0x2f6bff, mdf: 0x8b5cf6, hdf: 0x1faa5a, room: 0x16181d, other: 0x9aa0a8 };
@@ -154,19 +155,30 @@ export class Viewer {
     const loader = new THREE.TextureLoader(), texCache = new Map(), geoCache = new Map();
     const texOf = info => {
       if (!info || !info.tex) return null;
-      if (!texCache.has(info.tex)) {
+      // Одна картинка может стоять у разных материалов с разным размером, поворотом и сдвигом.
+      const key = [info.tw, info.th, info.pw, info.ph, info.ang, info.dx, info.dy, info.tex].join('|');
+      if (!texCache.has(key)) {
         const t = loader.load(info.tex, () => this.render());
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
         t.colorSpace = THREE.SRGBColorSpace;
-        t.anisotropy = 4;
+        t.anisotropy = 8;
         // Размер текстуры в мм: из Базиса, иначе считаем 1 px исходной картинки = 1 мм.
         const w = info.tw || info.pw || 1000, h = info.th || info.ph || 1000;
         t.repeat.set(1 / w, 1 / h);
         if (info.ang) t.rotation = info.ang * Math.PI / 180;
         if (info.dx || info.dy) t.offset.set((info.dx || 0) / w, (info.dy || 0) / h);
-        texCache.set(info.tex, t);
+        texCache.set(key, t);
       }
-      return texCache.get(info.tex);
+      return texCache.get(key);
+    };
+    // Геометрия детали: плавные скругления, текстура по поверхности, контуры без лишних линий.
+    const surface = (pos, idx, bent) => {
+      const s = prepareSurface(pos, idx, bent), geo = new THREE.BufferGeometry(), edges = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(s.position, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(s.normal, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2));
+      edges.setAttribute('position', new THREE.BufferAttribute(s.lines, 3));
+      return { geo, edges };
     };
     for (const p of this.model.parts) {
       if (!p.outer.length && !p.mesh) continue;
@@ -176,23 +188,20 @@ export class Viewer {
         ({ geo, edges } = geoCache.get(p.mesh));
       } else if (p.mesh && p.mesh.f && p.mesh.f.length) {
         // Настоящая форма из Базиса: с выборками, фрезеровкой, пазами.
-        geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(p.mesh.v, 3));
-        geo.setIndex(p.mesh.f);
-        geo = geo.toNonIndexed();
-        geo.computeVertexNormals();
-        const pos = geo.attributes.position, uv = new Float32Array(pos.count * 2);
-        for (let i = 0; i < pos.count; i++) { uv[i * 2] = pos.getX(i); uv[i * 2 + 1] = pos.getY(i); }
-        geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-        geoCache.set(p.mesh, { geo, edges: null });
+        // Гнутая панель выходит за свою толщину — текстура идёт по изгибу.
+        let z0 = Infinity, z1 = -Infinity;
+        for (let i = 2; i < p.mesh.v.length; i += 3) { const z = p.mesh.v[i]; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+        ({ geo, edges } = surface(p.mesh.v, p.mesh.f, p.k === 'p' && z1 - z0 > Math.abs(p.t || 0) + 1));
+        geoCache.set(p.mesh, { geo, edges });
       } else {
         const shape = new THREE.Shape(p.outer.map(q => new THREE.Vector2(q[0], q[1])));
         for (const l of p.loops) if (l.pts !== p.outer) shape.holes.push(new THREE.Path(l.pts.map(q => new THREE.Vector2(q[0], q[1]))));
         geo = new THREE.ExtrudeGeometry(shape, { depth: p.ed || p.t, bevelEnabled: false, curveSegments: 8 });
         geo.translate(0, 0, p.z0);
+        ({ geo, edges } = surface(geo.attributes.position.array, geo.index && geo.index.array, false));
       }
       const info = mats[p.mat];
-      const map = p.buy ? null : texOf(info);
+      const map = texOf(info);
       // Правило: есть текстура — берём текстуру, нет — цвет материала из Базиса (ЛДСП, МДФ, зеркало, стекло…).
       const trv0 = info && info.tr > 0 ? Math.min(1, info.tr > 1 ? info.tr / 100 : info.tr) : 0;
       // Зеркало — по названию или сильному отражению; у стекла в Базисе бывает лёгкое отражение (0.04) — это не зеркало.
@@ -207,10 +216,13 @@ export class Viewer {
       const glass = !mirror && (trv > 0 || /стекл/i.test(p.mat));
       const glassOp = trv > 0 ? Math.max(0.04, 1 - trv) : 0.35;
       const mir01 = mirror ? (info && info.mir ? Math.min(1, info.mir) : 1) : 0;
+      // Блеск и слабое отражение материала из Базиса (0…1 или 0…100) — глянец, но не зеркало.
+      const to01 = v => v > 0 ? Math.min(1, v > 1 ? v / 100 : v) : 0;
+      const gloss = info && !mirror ? Math.max(to01(info.shine), to01(info.mir)) : 0;
       const mat = new THREE.MeshStandardMaterial({ color: map ? '#ffffff' : col, map,
-        roughness: p.buy ? 0.4 : (mirror ? Math.max(0.02, 0.45 * (1 - mir01)) : glass ? 0.05 : 0.8),
-        metalness: p.buy ? 0.5 : (mirror ? Math.min(1, 0.2 + 0.8 * mir01) : 0),
-        envMapIntensity: mirror ? (1.0 + mir01) : 0.4,
+        roughness: p.buy && !map ? 0.4 : (mirror ? Math.max(0.02, 0.45 * (1 - mir01)) : glass ? 0.05 : 0.8 - 0.55 * gloss),
+        metalness: p.buy && !map ? 0.5 : (mirror ? Math.min(1, 0.2 + 0.8 * mir01) : 0),
+        envMapIntensity: mirror ? (1.0 + mir01) : 0.4 + 0.5 * gloss,
         transparent: true, opacity: glass ? glassOp : 1,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       // Направление текстуры детали из Базиса (TextureOrientation): 1 — горизонтальное, 2 — вертикальное.
@@ -228,10 +240,6 @@ export class Viewer {
       }
       const mesh = new THREE.Mesh(mgeo, mat);
       mesh.castShadow = true; mesh.receiveShadow = true;
-      if (!edges) {
-        edges = new THREE.EdgesGeometry(geo, 25);
-        if (p.mesh && geoCache.has(p.mesh)) geoCache.get(p.mesh).edges = edges;
-      }
       const lines = new THREE.LineSegments(edges, lineMat.clone());
       const g = new THREE.Group(); g.add(mesh); g.add(lines);
       const m = p.m;
@@ -254,7 +262,7 @@ export class Viewer {
       const geo = leg ? new THREE.CylinderGeometry(Math.min(s[0], s[2]) / 2, Math.min(s[0], s[2]) / 2, s[1], 24) : new THREE.BoxGeometry(...s);
       const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: leg ? 0x9aa0a8 : 0x7d8792, transparent: !leg, opacity: leg ? 1 : 0.55, metalness: leg ? 0.7 : 0.4, roughness: leg ? 0.3 : 0.4 }));
       mesh.position.set(f.gab[0] + s[0] / 2, f.gab[1] + s[1] / 2, f.gab[2] + s[2] / 2);
-      this.furnBoxes.add(mesh);
+      mesh.userData.fi = i; this.furnBoxes.add(mesh);
     });
     // Крепёж (конфирматы, евровинты, эксцентрики и стяжки Minifix, полкодержатели, петли):
     // своей формы в выгрузке нет — рисуем металлом по его отверстиям (тело = отверстие),
@@ -1727,6 +1735,42 @@ export class Viewer {
       return { url: this.renderer.domElement.toDataURL('image/png') };
     });
   }
+  // Снимки для обложки ленты (4:3): готовые виды, модель вписана в кадр. 'cam' — ровно то, что сейчас на экране.
+  // room — показывать стены и пол помещения. → [{view, canvas}]
+  shotCover(views, room = false, w = 960) {
+    const h = Math.round(w * 0.75), out = [];
+    const grab = view => {
+      const src = this.renderer.domElement, c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.fillStyle = '#f4f2ee'; g.fillRect(0, 0, w, h);
+      const k = Math.max(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k;
+      g.imageSmoothingQuality = 'high'; g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      out.push({ view, canvas: c });
+    };
+    if (views.includes('cam')) { this.render(); grab('cam'); }
+    const rest = views.filter(v => v !== 'cam'); if (!rest.length) return out;
+    const size = new THREE.Vector2(); this.renderer.getSize(size);
+    try {
+      this._withShotCanvas(w, () => {
+        if (this._rx) this._rxSize(w, h);
+        if (!room) { this.hidden = new Set([...this.hidden, ...this.items.filter(it => it.cat === 'room').map(it => it.part)]); this.applyVisibility(); }
+        const box = this.visibleBox(), c = box.getCenter(new THREE.Vector3());
+        for (const v of rest) {
+          this.fit(this.viewDir(v, ''), box, false);
+          for (let n = 0; n < 4; n++) {              // ближе или дальше, чтобы модель заняла 88 % кадра
+            let m = 0;
+            for (let i = 0; i < 8; i++) {
+              const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(this.camera);
+              m = Math.max(m, Math.abs(p.x), Math.abs(p.y));
+            }
+            if (!(m > 0.05 && m < 20)) break;
+            this.camera.position.sub(c).multiplyScalar(m / 0.88).add(c); this.camera.lookAt(c); this.camera.updateMatrixWorld();
+          }
+          this.render(); grab(v);
+        }
+      }, 0.75);
+    } finally { if (this._rx) { this._rxSize(size.x, size.y); this.render(); } }
+    return out;
+  }
   // По одному снимку на блок: вид спереди, фасады спрятаны (видно внутренности),
   // + позиции деталей (Обозн.) спроецированы в проценты от кадра.
   shotBlocks(blocks, size = 1500) {
@@ -1755,33 +1799,81 @@ export class Viewer {
       return { block: b, url, marks, w: fr.axis === 'z' ? s.x : s.z, h: s.y, d: fr.axis === 'z' ? s.z : s.x };
     }), 0.72);
   }
-  // Сборочный чертёж: изометрия на белом (без подиума и стен), детали полупрозрачные с контурами — видно всё.
+  // Направление взгляда относительно фасадов блока: 3/4 справа и слева, спереди, сзади, с боков, сверху.
+  // 'cam' — так, как сейчас повёрнута модель на вкладке 3D.
+  viewDir(view, block, cam) {
+    if (view === 'cam' && cam) return cam;
+    let f = [0, 0, 1];
+    const its = this.items.filter(it => !it.part.buy && it.box && it.cat !== 'room' && (!block || it.part.block === block));
+    if (block && its.length) {
+      const B = new THREE.Box3(); its.forEach(it => B.union(it.box));
+      const fr = this._blockFront(its, this.facadeSet(), B);
+      f = fr.axis === 'z' ? [0, 0, fr.sign] : [fr.sign, 0, 0];
+    }
+    const r = [f[2], 0, -f[0]], mix = (kr, ky, kf) => [r[0] * kr + f[0] * kf, ky, r[2] * kr + f[2] * kf];
+    return ({ isoL: mix(-0.55, 0.45, 1), front: mix(0, 0, 1), back: mix(0, 0, -1), right: mix(1, 0, 0), left: mix(-1, 0, 0), top: mix(0, 1, 0.0001) })[view] || mix(0.55, 0.45, 1);
+  }
+
+  // Сборочный чертёж: вид на белом (без подиума и стен). По умолчанию детали блока полупрозрачные с контурами — видно всё.
   // block '' — вся модель, точки выносок — центры блоков; иначе — центры деталей блока (n — номер детали).
-  shotIso(blocks, size = 1400, ratio = 0.95) {
-    return this._withShotCanvas(size, () => blocks.map(b => {
+  // opts: view(block) — вид, mode 'xray'|'color'|'line', noFac — без фасадов, hw — показать фурнитуру и крепёж.
+  // fmarks — все экземпляры фурнитуры блока: {key: имя, x, y}.
+  shotIso(blocks, size = 1400, ratio = 0.95, opts = {}) {
+    const cam = this.camera.position.clone().sub(this.controls.target).normalize().toArray();
+    const units = hardware(this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
+    const keep = { hf: this.hideFacades, sf: this.showFurn, dark: this.dark, real: this.realistic, bs: this.buildState };
+    const fm = this.fastMesh, fa = fm && fm.instanceMatrix.array.slice(), fc = fm && fm.material.color.getHex();
+    const glow = this.glow, pod = this.podium && this.podium.g, podV = pod && pod.visible, gr = this.grid && this.grid.visible;
+    const one = b => {
       const room = new Set(this.items.filter(it => it.cat === 'room').map(it => it.part));
-      this.hidden = room; this.block = b; this.dark = false;
-      const pod = this.podium && this.podium.g, podV = pod && pod.visible; if (pod) pod.visible = false;
-      const gr = this.grid && this.grid.visible; if (this.grid) this.grid.visible = false;
-      this.xray = !!b; this.colorMode = b ? 'xray' : 'color';
+      const mine = units.filter(u => !b || u.block === b);
+      const furnIds = new Set(mine.filter(u => u.kind === 'furn').map(u => u.fi)), fastIds = new Set(mine.filter(u => u.kind === 'fast').map(u => u.fi));
+      const m = b ? mode : mode === 'line' ? 'line' : 'color';
+      this.hidden = room; this.block = b; this.dark = false; this.realistic = false; this.glow = false; this.buildState = null;
+      this.hideFacades = !!opts.noFac; this.showFurn = hw;
+      if (pod) pod.visible = false; if (this.grid) this.grid.visible = false;
+      this.xray = m === 'xray'; this.colorMode = m === 'xray' ? 'xray' : 'color';
       this.applyVisibility();
       for (const it of this.items) if (it.glowBar) it.glowBar.visible = false;   // без светящихся LED-полос
       this.scene.background = new THREE.Color(0xffffff);
-      const own = this.items.filter(it => !it.part.buy && !room.has(it.part) && it.obj.visible && it.box);
+      const ownOf = () => this.items.filter(it => !it.part.buy && !room.has(it.part) && it.obj.visible && it.box);
+      let own = ownOf();
+      if (!own.length && this.hideFacades) { this.hideFacades = false; this.applyVisibility(); own = ownOf(); }   // блок из одних фасадов — показываем их
       const box = new THREE.Box3(); own.forEach(it => box.union(it.box));
-      if (box.isEmpty()) { if (pod) pod.visible = podV; return { block: b, empty: true }; }
-      // Ноги и опоры — на чертеже всегда (даже на листе блока, где фурнитура скрыта): под изделием в его плане.
-      const legRe = /нож|опор|подпят|колес|колёс/i;
+      if (box.isEmpty()) return { block: b, empty: true };
+      // Ноги и опоры — на чертеже всегда: под изделием в его плане. Остальная фурнитура — если включена.
+      const legRe = /нож|опор|подпят|колес|колёс/i, hot = 0xe8731a;
       for (const it of this.items) {
-        if (!it.part.buy || !it.box || it.box.isEmpty() || !legRe.test((it.part.name || '') + ' ' + (it.part.path || ''))) continue;
+        if (!it.part.buy || !it.box || it.box.isEmpty()) continue;
+        const id = it.part.fi ?? it.part, mineIt = hw && furnIds.has(id);
         const c = it.box.getCenter(new THREE.Vector3());
-        if (c.x < box.min.x - 30 || c.x > box.max.x + 30 || c.z < box.min.z - 30 || c.z > box.max.z + 30) continue;
-        if (it.box.min.y > box.min.y + 30) continue;
-        it.obj.visible = true; box.union(it.box);
+        const leg = legRe.test((it.part.name || '') + ' ' + (it.part.path || '')) && it.box.min.y <= box.min.y + 30
+          && c.x >= box.min.x - 30 && c.x <= box.max.x + 30 && c.z >= box.min.z - 30 && c.z <= box.max.z + 30;
+        it.obj.visible = mineIt || leg;
+        if (!it.obj.visible) continue;
+        if (leg) box.union(it.box);
+        if (m === 'xray') {                       // фурнитура в прозрачном корпусе — сплошная, другим цветом
+          const mt = it.mesh.material; mt.color.set(hot); mt.opacity = 1; mt.depthWrite = true;
+          it.lines.material.color.set(0x8a3c00); it.lines.material.opacity = 0.5; it.lines.material.depthTest = true;
+        }
       }
-      this.fit('iso', box, false); this.render();
+      if (m === 'line') for (const it of this.items) {   // чертёжный вид: белые детали, чёрные линии, невидимое скрыто
+        const mt = it.mesh.material; if (mt.map) { mt.map = null; mt.needsUpdate = true; }
+        mt.color.set(it.part.buy ? 0x000000 : 0xffffff); mt.opacity = 1; mt.depthWrite = true;
+        mt.emissive.set(it.part.buy ? 0xf0a060 : 0xffffff); mt.emissiveIntensity = 1;
+        it.lines.visible = true; it.lines.material.color.set(0x111111); it.lines.material.opacity = 0.95; it.lines.material.depthTest = true;
+      }
+      this.furnBoxes.visible = hw;
+      for (const g of this.furnBoxes.children) g.visible = furnIds.has(g.userData.fi);
+      if (fm) {
+        this._shotFast = hw;
+        const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+        this.fastHoles.forEach((h, i) => fm.setMatrixAt(i, fastIds.has(h.f) ? this.fastBase[i] : zero));
+        fm.instanceMatrix.needsUpdate = true; fm.frustumCulled = false;
+        fm.material.color.set(m === 'color' ? fc : hot);
+      }
+      this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', b, cam), box, false); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
-      if (pod) pod.visible = podV; if (this.grid) this.grid.visible = gr;
       const pr = v => { const q = v.clone().project(this.camera); return { x: (q.x + 1) / 2 * 100, y: (1 - (q.y + 1) / 2) * 100 }; };
       const marks = [];
       if (b) for (const it of own) marks.push({ n: it.part.n, ...pr(it.box.getCenter(new THREE.Vector3())) });
@@ -1790,9 +1882,18 @@ export class Viewer {
         for (const it of own) { const k = it.part.block || '—'; if (!bx.has(k)) bx.set(k, new THREE.Box3()); bx.get(k).union(it.box); }
         for (const [k, bb] of bx) marks.push({ block: k, ...pr(bb.getCenter(new THREE.Vector3())) });
       }
+      const fmarks = b && hw ? mine.map(u => ({ key: u.name, ...pr(new THREE.Vector3(...u.p)) })) : [];
       const s = box.getSize(new THREE.Vector3());
-      return { block: b, url, marks, size: [s.x, s.y, s.z], ratio };
-    }), ratio);
+      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio };
+    };
+    return this._withShotCanvas(size, () => {
+      try { return blocks.map(one); } finally {
+        this.hideFacades = keep.hf; this.showFurn = keep.sf; this.dark = keep.dark; this.realistic = keep.real; this.buildState = keep.bs; this.glow = glow;
+        if (pod) pod.visible = podV; if (this.grid) this.grid.visible = gr;
+        for (const g of this.furnBoxes.children) g.visible = true;
+        if (fm) { this._shotFast = null; fm.instanceMatrix.array.set(fa); fm.instanceMatrix.needsUpdate = true; fm.frustumCulled = true; fm.material.color.setHex(fc); }
+      }
+    }, ratio);
   }
   // Скриншот ТЕКУЩЕГО вида в высоком разрешении (только модель, без интерфейса).
   // Куб навигации, легенда и панели — отдельные слои и в снимок не попадают.
@@ -1927,7 +2028,7 @@ export class Viewer {
   _rxSize(w, h) { const pr = this.renderer.getPixelRatio(); this._rx.comp.setPixelRatio(pr); this._rx.comp.setSize(w, h); }
   render() {
     // крепёж стоит на месте — при разнесении деталей и при выборе блока прячем
-    if (this.fastMesh) this.fastMesh.visible = !this.buildState && this.showFurn !== false && !this.block && !(this.explode > 0.01);
+    if (this.fastMesh) this.fastMesh.visible = this._shotFast != null ? this._shotFast : !this.buildState && this.showFurn !== false && !this.block && !(this.explode > 0.01);
     if (this.innerGroup) for (const dg of this.innerGroup.children) {      // размеры ящиков едут вместе с ящиком
       const mv = dg.userData && dg.userData.mover; if (!mv) continue;
       dg.position.set(0, 0, 0); if (mv.k > 0 && mv.dir) dg.position.addScaledVector(mv.dir, mv.dist * mv.k);
@@ -2016,7 +2117,7 @@ export class Viewer {
     if (!height) {
       if (!this._tour) return;
       const t = this._tour; this._tour = null;
-      removeEventListener('keydown', t.kd); removeEventListener('keyup', t.ku); this.renderer.domElement.removeEventListener('wheel', t.wh, true);
+      removeEventListener('keydown', t.kd); removeEventListener('keyup', t.ku); removeEventListener('blur', t.bl); this.renderer.domElement.removeEventListener('wheel', t.wh, true);
       const el = this.renderer.domElement; el.removeEventListener('pointermove', t.pm); el.removeEventListener('pointerleave', t.pl); el.removeEventListener('pointerdown', t.pd);
       el.style.cursor = '';
       cancelAnimationFrame(t.raf);
@@ -2027,8 +2128,7 @@ export class Viewer {
     const eye = height * 0.93;                          // глаза ниже макушки ≈ на 7%
     const bb = this.bbox, c = bb.getCenter(new THREE.Vector3());
     if (this._tour) {                                    // смена роста на ходу
-      const dy = bb.min.y + eye - cam.position.y;
-      cam.position.y += dy; ctl.target.y += dy; ctl.update(); this.render(); this._tour.h = height; return;
+      this._tour.y = bb.min.y + eye; this._tour.h = height; this._tour.wake(); return;
     }
     const t = this._tour = { h: height, keys: new Set(), pos: cam.position.clone(), tgt: ctl.target.clone(), fov: cam.fov, near: cam.near, far: cam.far,
       ctl: { enableZoom: ctl.enableZoom, enablePan: ctl.enablePan, enableRotate: ctl.enableRotate, rotateSpeed: ctl.rotateSpeed, minDistance: ctl.minDistance, maxDistance: ctl.maxDistance } };
@@ -2040,28 +2140,23 @@ export class Viewer {
     // Взгляд ведёт сама мышь (без нажатия): камера поворачивается за курсором, у края экрана — продолжает поворот.
     Object.assign(ctl, { enableZoom: false, enablePan: false, enableRotate: false, rotateSpeed: -0.35, minDistance: 0, maxDistance: Infinity });
     ctl.update(); this.render();
+    // Плавность: клавиши, колесо, мышь и кнопки задают только ЦЕЛЬ (скорость, остаток пути, угол взгляда),
+    // а кадр подтягивает к ней камеру по времени — без рывков и одинаково на 60 и 144 Гц.
+    const d0 = ctl.target.clone().sub(cam.position);
+    t.yaw = t.yawT = Math.atan2(d0.x, d0.z); t.pitch = t.pitchT = 0; t.y = y;
+    t.vf = t.vs = 0; t.pf = t.ps = 0;                    // скорость (мм/с) и остаток пути от колеса и кнопок (мм)
     const walk = (fw, side) => {
-      const dir = ctl.target.clone().sub(cam.position); dir.y = 0; if (dir.lengthSq() < 1e-6) return; dir.normalize();
-      const right = new THREE.Vector3(-dir.z, 0, dir.x);
-      const v = dir.multiplyScalar(fw).add(right.multiplyScalar(side));
-      cam.position.add(v); ctl.target.add(v); ctl.update(); this.render();
+      t.pf = Math.max(-3000, Math.min(3000, t.pf + fw)); t.ps = Math.max(-3000, Math.min(3000, t.ps + side)); t.wake();
     };
-    this._walk = walk;
-    const look = (yaw, pitch) => {
-      const d = ctl.target.clone().sub(cam.position), L = d.length() || 10;
-      const h = Math.hypot(d.x, d.z);
-      let a = Math.atan2(d.x, d.z) + yaw, b = Math.atan2(d.y, h) + pitch;
-      b = Math.max(-1.35, Math.min(1.35, b));
-      d.set(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)).multiplyScalar(L);
-      ctl.target.copy(cam.position).add(d); ctl.update(); this.render();
-    };
+    const look = (yaw, pitch) => { t.yawT += yaw; t.pitchT = Math.max(-1.35, Math.min(1.35, t.pitchT + pitch)); t.wake(); };
+    this._walk = walk; this._look = look;
     const el = this.renderer.domElement, SENS = 0.0022;
     t.edge = 0; t.drag = null;
     t.pm = e => {
       const r = el.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
       if (e.pointerType === 'mouse') {
         // у левого/правого края (12%) — плавный поворот, пока курсор там
-        t.edge = fx < 0.12 ? (0.12 - fx) / 0.12 : fx > 0.88 ? -(fx - 0.88) / 0.12 : 0;
+        t.edge = fx < 0.12 ? (0.12 - fx) / 0.12 : fx > 0.88 ? -(fx - 0.88) / 0.12 : 0; if (t.edge) t.wake();
         if (e.movementX || e.movementY) look(-e.movementX * SENS, -e.movementY * SENS);
       } else if (t.drag) {                               // палец: тянуть — осмотреться
         look(-(e.clientX - t.drag[0]) * SENS * 1.4, -(e.clientY - t.drag[1]) * SENS * 1.4); t.drag = [e.clientX, e.clientY];
@@ -2072,31 +2167,44 @@ export class Viewer {
     el.addEventListener('pointermove', t.pm); el.addEventListener('pointerleave', t.pl); el.addEventListener('pointerdown', t.pd);
     el.style.cursor = 'crosshair';
     const K = { KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1] };
-    t.kd = e => { if (K[e.code] && !/INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) { t.keys.add(e.code); e.preventDefault(); } };
-    t.ku = e => t.keys.delete(e.code);
-    t.wh = e => { e.preventDefault(); e.stopPropagation(); walk(e.deltaY < 0 ? 250 : -250, 0); };
-    addEventListener('keydown', t.kd); addEventListener('keyup', t.ku); this.renderer.domElement.addEventListener('wheel', t.wh, { capture: true, passive: false });
-    let last = performance.now();
+    t.kd = e => { if (K[e.code] && !/INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) { t.keys.add(e.code); t.fast = e.shiftKey; t.wake(); e.preventDefault(); } else if (e.key === 'Shift') t.fast = true; };
+    t.ku = e => { t.keys.delete(e.code); if (e.key === 'Shift') t.fast = false; };
+    t.bl = () => { t.keys.clear(); t.fast = false; t.edge = 0; };      // окно потеряло фокус — не «уезжать» дальше
+    t.wh = e => { e.preventDefault(); e.stopPropagation(); // колесо мыши даёт шаг ≈250 мм, тачпад — много мелких событий
+      walk(-Math.max(-250, Math.min(250, e.deltaY * (e.deltaMode ? 80 : 2.5))), 0); };
+    addEventListener('keydown', t.kd); addEventListener('keyup', t.ku); addEventListener('blur', t.bl); this.renderer.domElement.addEventListener('wheel', t.wh, { capture: true, passive: false });
+    let last = 0;
     const loop = now => {
-      const dt = Math.min(0.1, (now - last) / 1000); last = now;
-      if (t.keys.size) { let f = 0, s = 0; for (const k of t.keys) { f += K[k][0]; s += K[k][1]; } walk(f * 1400 * dt, s * 1000 * dt); }
-      if (t.edge) look(t.edge * 1.6 * dt, 0);
-      t.raf = requestAnimationFrame(loop);
+      const dt = last ? Math.min(0.05, Math.max(0, (now - last) / 1000)) : 1 / 60; last = now;
+      let f = 0, s = 0; for (const k of t.keys) { f += K[k][0]; s += K[k][1]; }
+      const n = Math.hypot(f, s) || 1, v = t.fast ? 2600 : 1400;       // Shift — быстрее; по диагонали не быстрее, чем прямо
+      const kv = 1 - Math.exp(-dt * (f || s ? 7 : 9)), kp = 1 - Math.exp(-dt * 8), kl = 1 - Math.exp(-dt * 16);
+      t.vf += (f / n * v - t.vf) * kv; t.vs += (s / n * v - t.vs) * kv;
+      if (t.edge) t.yawT += t.edge * 1.6 * dt;
+      const a = t.pf * kp, b = t.ps * kp; t.pf -= a; t.ps -= b;
+      t.yaw += (t.yawT - t.yaw) * kl; t.pitch += (t.pitchT - t.pitch) * kl;
+      const mf = t.vf * dt + a, ms = t.vs * dt + b, sy = Math.sin(t.yaw), cy = Math.cos(t.yaw), dy = t.y - cam.position.y;
+      cam.position.x += sy * mf - cy * ms; cam.position.z += cy * mf + sy * ms; cam.position.y += dy * kp;
+      const cp = Math.cos(t.pitch);
+      ctl.target.set(cam.position.x + sy * cp * 10, cam.position.y + Math.sin(t.pitch) * 10, cam.position.z + cy * cp * 10);
+      ctl.update(); this.render();
+      const moving = t.keys.size || t.edge || Math.hypot(t.vf, t.vs) > 1 || Math.hypot(t.pf, t.ps) > 0.5
+        || Math.abs(t.yawT - t.yaw) + Math.abs(t.pitchT - t.pitch) > 2e-4 || Math.abs(dy) > 0.5;
+      if (moving) t.raf = requestAnimationFrame(loop); else { t.raf = 0; last = 0; t.vf = t.vs = t.pf = t.ps = 0; }
     };
-    t.raf = requestAnimationFrame(loop);
+    t.wake = () => { if (!t.raf && this._tour === t) t.raf = requestAnimationFrame(loop); };
+    t.wake();
   }
   get touring() { return !!this._tour; }
   // Кнопки навигации: повернуть (left/right/up/down), приблизить/отдалить (in/out), сдвинуть (pl/pr/pu/pd).
   nudge(kind) {
     if (this._tour) {                                    // в экскурсии: вперёд/назад, поворот, шаг вбок
-      const cam = this.camera, ctl = this.controls;
       if (kind === 'up' || kind === 'in') return this._walk(400, 0);
       if (kind === 'down' || kind === 'out') return this._walk(-400, 0);
       if (kind === 'pl') return this._walk(0, -300);
       if (kind === 'pr') return this._walk(0, 300);
       if (kind === 'left' || kind === 'right') {
-        const o = ctl.target.clone().sub(cam.position).applyAxisAngle(new THREE.Vector3(0, 1, 0), (kind === 'left' ? 1 : -1) * Math.PI / 12);
-        ctl.target.copy(cam.position).add(o); ctl.update(); this.render();
+        this._look((kind === 'left' ? 1 : -1) * Math.PI / 12, 0);
       }
       return;
     }
@@ -2151,9 +2259,10 @@ export class Viewer {
       top: [0, 1, 0.0001], bottom: [0, -1, 0.0001],
       iso: [0.55, 0.45, 1]
     };
+    if (Array.isArray(view)) dirs.custom = view;
     // 'keep' — смотреть с той же стороны, что и сейчас (поиск детали).
     const d = view === 'keep' ? this.camera.position.clone().sub(this.controls.target).normalize()
-      : new THREE.Vector3(...(dirs[view] || dirs.iso)).normalize();
+      : new THREE.Vector3(...(dirs.custom || dirs[view] || dirs.iso)).normalize();
     const toPos = c.clone().addScaledVector(d, dist);
     this.camera.near = Math.min(this.camera.near, dist / 100); this.camera.far = Math.max(this.camera.far, dist * 20);
     this.camera.updateProjectionMatrix();

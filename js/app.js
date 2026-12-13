@@ -39,6 +39,7 @@ function toast(html, ms = 2600) {
 }
 
 const ICON = {
+  cover: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 18 5.5-5 3.5 3 3-2.5 4 4"/></svg>',
   feed: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
   cab: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18M9.5 11v2M14.5 11v2"/></svg>',
   cube: '<svg viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7z"/><path d="M12 12l9-5M12 12 3 7M12 12v10"/></svg>',
@@ -128,7 +129,17 @@ function helpDialog() {
 }
 
 $('#dlg').onclick = e => { if (e.target.id === 'dlg') closeDialog(); };
-addEventListener('keydown', e => { if (e.key === 'Escape') { closeDialog(); $('#modal').hidden = true; } });
+// Esc по слоям: сначала закрывает окно, затем отменяет режим (линейка, выноска, обзор…), затем снимает выделение детали.
+// Capture: состояние слоёв смотрим ДО того, как их закроют собственные обработчики Esc.
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.isComposing) return;
+  const busy = !$('#dlg').hidden || !$('#modal').hidden || !!document.querySelector('.dock .grp.open, .b3d, .photo-dlg, .rvw')
+    || !!(callouts && callouts.placing) || !!(viewer && viewer.measuring && viewer._mA);
+  closeDialog(); $('#modal').hidden = true;
+  if (busy || (e.target.matches && e.target.matches('textarea, select, [contenteditable], input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color])')) || !viewer) return;
+  if (viewer.touring) { $('#tourExit').click(); return; }
+  if (viewer.selected || !$('#card').hidden) pick(null);
+}, true);
 
 // ------------------------------------------------------------ аккаунт (Supabase)
 // Вход по логину + пароль. Почта по желанию (нужна только для восстановления пароля).
@@ -563,6 +574,7 @@ const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Mat
   <div class="mcard-acts">
     ${isP100(m) ? `<button class="mbtn mb3d" data-act="b3d" title="Скачать b3d: Базис построит эту модель скриптом PROFI3D и сохранит файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
     ${m.published !== undefined ? `<button class="mbtn pub${m.published ? ' on' : ''}" data-act="pub" title="Показывать модель всем в ленте «Работы пользователей» на главной">${ICON.feed}<span>${m.published ? 'В ленте ✓' : 'В ленту'}</span></button>` : ''}
+    ${m.thumb !== undefined ? `<a class="mbtn" href="?id=${encodeURIComponent(m.id)}&cover=1" title="Выбрать вид на обложку для лент «Работы» и «Работы пользователей»">${ICON.cover}<span>Обложка</span></a>` : ''}
     <button class="mbtn share" data-act="share" title="Ссылка и QR для клиента или цеха">${ICON.share}<span>Поделиться</span></button>
     <button class="mbtn del" data-act="del" title="Удалить модель">${ICON.trash}<span>Удалить</span></button>
   </div>
@@ -1231,7 +1243,7 @@ function showTab(t) {
   if (t === 'spec') renderSpec();
   if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
   if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'PROFI3D',
-    url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b) });
+    logo: drawLogo(), url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b) });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
   const u = new URL(location.href);
@@ -1385,7 +1397,7 @@ function partSheet(p, mirror = false) {
       <div class="dhd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
       <div>${esc(p.mat)}</div>
       <div class="muted">${esc(model.name || '')}${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''}</div>
-      <div class="muted small">QR открывает эту деталь в 3D-модели</div></div></div>
+      <div class="muted small">QR открывает эту деталь в 3D-модели</div></div>${drawLogo() ? `<img class="dhlogo" src="${esc(drawLogo())}" alt="">` : ''}</div>
     <div class="dwrap">${drawingSVG(p, { mirror })}</div>
     <div class="dinfo">${edgeTable(p)}
     ${p.cuts ? `<p>Пазы: ${p.cuts.map(esc).join(', ')}</p>` : ''}
@@ -1638,11 +1650,41 @@ async function loadModel(id) {
   return data;
 }
 
-async function openModel(id, opts = {}) {
+// Логотип мастера: на экране загрузки и на чертежах. Каждое место включается отдельно («Профиль и бренд»).
+const BRAND = { logo: '', name: '', load: true, draw: true };
+const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const brandKey = 'bqr-brand-' + (params.get('s') || params.get('id') || '');
+const brandOpts = o => ({ load: !o || o.load !== false, draw: !o || o.draw !== false });
+function rememberBrand(b) {
+  if (!b) return;
+  // Пока на сервере нет brand_opts, владелец видит выбор, сохранённый на своём устройстве.
+  const mine = me && b.logo && b.logo === me.brand_logo;
+  const opts = brandOpts(b.opts || (mine ? (me.brand_opts || store.get('bqr-brand-opts', null)) : null));
+  Object.assign(BRAND, { logo: LOGO_RE.test(b.logo || '') ? b.logo : '', name: b.brand || '' }, opts);
+  if (params.get('s') || params.get('id')) store.set(brandKey, BRAND.logo ? BRAND : null);
+  paintLoading();
+}
+const drawLogo = () => (BRAND.draw ? BRAND.logo : '');
+// Логотип дорисовывается в уже открытый экран загрузки, как только становится известен.
+function paintLoading() {
+  const box = document.querySelector('#canvas .loading'); if (!box) return;
+  const old = box.querySelector('.ldlogo'), src = BRAND.load ? BRAND.logo : '';
+  if (old && old.getAttribute('src') === src) return;
+  if (old) old.remove();
+  if (src) box.insertAdjacentHTML('afterbegin', `<img class="ldlogo" src="${esc(src)}" alt="${esc(BRAND.name)}">`);
+}
+function showLoading() {
   document.body.classList.add('has-model');
   if (CLIENT) document.body.classList.add('client');
   $('#tab-3d').hidden = false;
-  $('#canvas').innerHTML = `<div class="loading">${DOTS}<b>Загружаем модель…</b></div>`;
+  if (!document.querySelector('#canvas .loading')) $('#canvas').innerHTML = `<div class="loading">${DOTS}<b>Загружаем модель…</b></div>`;
+  paintLoading();
+}
+// До ответа сервера берём логотип из прошлого открытия этой же ссылки.
+function earlyBrand() { const c = store.get(brandKey, null); if (c && LOGO_RE.test(c.logo || '')) Object.assign(BRAND, c); }
+
+async function openModel(id, opts = {}) {
+  showLoading();
   const data = opts.data || await loadModel(id);
   if (data) api.logVisit(opts.supaId || null, CLIENT);
   if (!data) {
@@ -2201,11 +2243,67 @@ async function worksBar(cur) {
   $('#wbHide').onclick = () => show(false); btn.onclick = () => show(true);
   const on = $('#wbList .on'); if (on) on.scrollIntoView({ block: 'nearest' });
 }
+// Обложка для лент «Работы» и «Работы пользователей»: хозяин выбирает вид, картинка кладётся в models.thumb.
+const COVERS = [['cam', 'Как на экране'], ['iso', '3D справа'], ['isoL', '3D слева'], ['front', 'Спереди'], ['right', 'Справа'], ['left', 'Слева'], ['back', 'Сзади'], ['top', 'Сверху']];
+let coverSet = false;                       // обложку выбрали вручную — автоснимок её не трогает
+function coverUrl(canvas) {                 // JPEG до 110 000 символов (ограничение колонки — 120 000)
+  for (const w of [640, 560, 480, 360]) {
+    const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * 0.75);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(canvas, 0, 0, c.width, c.height);
+    for (const q of [0.86, 0.76, 0.66]) { const u = c.toDataURL('image/jpeg', q); if (u.length < 110000) return u; }
+  }
+  return '';
+}
+function coverDialog(m) {
+  if (!viewer || !viewer.shotCover) return;
+  const hasRoom = viewer.items.some(it => it.cat === 'room');
+  let cur = 'iso', shots = {};
+  dialog(`<h2>Обложка для ленты</h2>
+    <p class="muted">Эту картинку видят в лентах «Работы» и «Работы пользователей». Чтобы снять свой ракурс, закройте окно, поверните модель и выберите «Как на экране».</p>
+    <div class="cvbig"><img id="cvBig" alt="Обложка"></div>
+    <div class="cvlist">${COVERS.map(([v, t]) => `<button type="button" data-v="${v}"><img alt=""><span>${t}</span></button>`).join('')}</div>
+    ${hasRoom ? '<label class="chk"><input type="checkbox" id="cvRoom"> Показать помещение</label>' : ''}
+    <div class="err"></div>
+    <button class="btn grad big" id="cvSave"><span class="btxt">Сохранить обложку</span></button>`, box => {
+    const big = box.querySelector('#cvBig'), err = box.querySelector('.err'), save = box.querySelector('#cvSave');
+    const pick = v => {
+      cur = v; big.src = coverUrl(shots[v]);
+      box.querySelectorAll('.cvlist button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    };
+    const shoot = room => {
+      for (const s of viewer.shotCover(COVERS.map(c => c[0]), room)) shots[s.view] = s.canvas;
+      box.querySelectorAll('.cvlist button').forEach(b => {
+        const c = document.createElement('canvas'); c.width = 200; c.height = 150;
+        c.getContext('2d').drawImage(shots[b.dataset.v], 0, 0, 200, 150); b.querySelector('img').src = c.toDataURL('image/jpeg', 0.8);
+      });
+      pick(cur);
+    };
+    shoot(false);
+    box.querySelector('.cvlist').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) pick(b.dataset.v); };
+    const r = box.querySelector('#cvRoom'); if (r) r.onchange = () => shoot(r.checked);
+    save.onclick = async () => {
+      const url = coverUrl(shots[cur]); if (!url) { err.textContent = 'Не удалось сделать снимок.'; return; }
+      save.disabled = true; err.textContent = '';
+      let ok = false; try { ok = await api.setThumb(m.id, url); } catch { /* нет сети */ }
+      save.disabled = false;
+      if (!ok) { err.textContent = 'Не удалось сохранить. Проверьте интернет и попробуйте ещё раз.'; return; }
+      coverSet = true; m.thumb = url; closeDialog(); toast('✓ Обложка сохранена');
+    };
+  });
+}
+function setupCover(m) {
+  const b = $('#bCover'); if (!b) return;
+  b.hidden = false;
+  b.onclick = () => { b.closest('.grp')?.classList.remove('open'); coverDialog(m); };
+  if (params.get('cover')) setTimeout(() => coverDialog(m), 1500);   // с карточки «Мои работы»: даём догрузиться текстурам
+}
+
 // Превью модели: снимок текущего 3D-вида (JPEG ~360 px), сохраняется в базу, если его ещё нет.
 function autoThumb(m) {
   if (m.thumb || !viewer || !viewer.renderer) return;
   setTimeout(async () => {
     try {
+      if (coverSet) return;
       viewer.render();
       const src = viewer.renderer.domElement, w = 360, h = Math.round(w * 0.75);
       const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -2221,6 +2319,8 @@ function autoThumb(m) {
 // Модель из Supabase по id (владелец/админ).
 async function openSupaModel(uuid) {
   let m = null;
+  earlyBrand(); showLoading();
+  const brand = api.brandOfModel(uuid).then(b => { rememberBrand(b); return b; }).catch(() => null);
   try { m = await api.getModel(uuid); } catch { /* нет доступа / нет сети */ }
   if (!m) {
     document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
@@ -2229,8 +2329,8 @@ async function openSupaModel(uuid) {
   }
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
   setupReview(m.review, !!(me && (m.owner === me.id || me.role === 'admin')), uuid);
-  api.brandOfModel(uuid).then(applyBrand).catch(() => {});
-  if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); }
+  brand.then(applyBrand);
+  if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); setupCover(m); }
   if (params.get('notes')) notesDialog();
 }
 
@@ -2257,12 +2357,15 @@ function setupReview(review, canEdit, id) {
 async function openShared(code, full) {
   CLIENT = !full;
   let sh = null;
+  earlyBrand(); showLoading();
+  api.brandByShare(code).then(b => { if (b && !sh) rememberBrand(b); }).catch(() => {});
   try { sh = await api.modelByShare(code); } catch { /* нет */ }
   if (!sh) {
     document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
     $('#home').innerHTML = `<div class="doc empty"><h1>Ссылка недействительна</h1><p><a href="./">← На главную</a></p></div>`;
     return;
   }
+  rememberBrand(sh);
   await openModel(code, { data: sh.data, share: code });
   setupReview(sh.review, false, null);
   applyBrand(sh);
@@ -2531,7 +2634,7 @@ function applyBrand(b) {
   el.classList.add('custom');
   if (model && model.name) document.title = model.name + (name ? ' — ' + name : '');
 }
-// Уменьшить картинку до 160 px по большей стороне и отдать PNG data-URL (хранится в профиле).
+// Уменьшить картинку до 320 px по большей стороне и отдать PNG data-URL (хранится в профиле).
 function shrinkLogo(file) {
   return new Promise((res, rej) => {
     const fr = new FileReader();
@@ -2540,7 +2643,7 @@ function shrinkLogo(file) {
       const img = new Image();
       img.onerror = () => rej(new Error('Это не картинка'));
       img.onload = () => {
-        const k = Math.min(1, 160 / Math.max(img.width, img.height));
+        const k = Math.min(1, 320 / Math.max(img.width, img.height));
         const c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
@@ -2553,6 +2656,7 @@ function shrinkLogo(file) {
 }
 function brandDialog() {
   let logo = me.brand_logo || '';
+  const lo = brandOpts(me.brand_opts || store.get('bqr-brand-opts', null));
   const neon0 = getComputedStyle(document.documentElement).getPropertyValue('--neon').trim() || NEONS[0];
   let neon = me.brand_neon || neon0;
   dialog(`<h2>Профиль и бренд</h2>
@@ -2564,6 +2668,8 @@ function brandDialog() {
       <div class="logorow"><span class="lprev" id="lPrev">${logo ? `<img src="${esc(logo)}" alt="">` : '<i>нет логотипа</i>'}</span>
         <label class="btn sm">Загрузить логотип<input type="file" accept="image/*" id="lFile" hidden></label>
         <button type="button" class="btn sm ghost" id="lDel">Убрать</button></div>
+      <label class="chk"><input type="checkbox" name="lLoad"${lo.load ? ' checked' : ''}> Показывать логотип при загрузке модели</label>
+      <label class="chk"><input type="checkbox" name="lDraw"${lo.draw ? ' checked' : ''}> Показывать логотип на листах чертежей</label>
       <label>Цвет неона (тёмная тема)</label>
       <div class="neonpal" id="nPal">${NEONS.map(c => `<button type="button" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
         <input type="color" id="nCustom" title="Свой цвет" value="${esc(neon)}"></div>
@@ -2594,7 +2700,14 @@ function brandDialog() {
         await api.setMyBrand(f.display.value, f.brand.value, logo);
         setNeon(neon, true);
         let saved = true; try { await api.setMyNeon(neon); } catch { saved = false; }
+        const opts = { load: f.lLoad.checked, draw: f.lDraw.checked };
+        store.set('bqr-brand-opts', opts);
+        let optsOk = true; try { await api.setMyBrandOpts(opts); } catch { optsOk = false; }
         closeDialog();
+        if (saved && !optsOk) {
+          toast('✓ Сохранено. Где показывать логотип, пока запомнено только на этом устройстве — для клиентов нужно обновить базу (schema8.sql)', 4500);
+          setTimeout(() => location.reload(), 3500); return;
+        }
         toast(saved ? '✓ Сохранено' : '✓ Сохранено. Цвет неона пока только на этом устройстве — клиенты увидят его после обновления базы (schema4.sql)', saved ? 2600 : 4500);
         setTimeout(() => location.reload(), saved ? 600 : 3500);
       }
@@ -2651,6 +2764,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) { refreshBell(); refreshAdmBadge(); } }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
   if (me && me.brand_neon && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
+  if (me && !params.get('s') && !params.get('id')) rememberBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (me && !params.get('s') && !params.get('id')) applyBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы и ссылки клиента.

@@ -369,3 +369,47 @@ export function matColor(name) {
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
+
+// Фурнитура и крепёж модели по экземплярам: {name, block, p: [x,y,z], kind: 'furn'|'fast', fi}.
+// Блок — по пути изделия, иначе ближайший шкаф. «5», «10x50», «Отверстие …» — это присадка, а не фурнитура.
+const NOT_HW = /^\s*$|^[\d\s.,xх×*]+(\r|\n|$)|отверсти|^\s*(стена|помещ|потолок|пол)(\s|\d|$)/i;
+export function hardware(model) {
+  if (model._hw) return model._hw;
+  const box = new Map(), own = model.own || [];
+  const grow = (b, w) => { for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], w[k]); b[k + 3] = Math.max(b[k + 3], w[k + 3]); } };
+  const empty = () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  const wbOf = p => {                              // габарит детали в координатах модели
+    const b = p.bb, z0 = p.z0 || 0, z1 = z0 + (p.ed || p.t || 0); if (!b || !p.m || !isFinite(b.x0)) return null;
+    const w = empty();
+    for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) for (const z of [z0, z1]) { const g = toGlobal(p.m, x, y, z); for (let k = 0; k < 3; k++) { w[k] = Math.min(w[k], g[k]); w[k + 3] = Math.max(w[k + 3], g[k]); } }
+    return w;
+  };
+  for (const p of own) { const w = wbOf(p); if (w) { if (!box.has(p.block)) box.set(p.block, empty()); grow(box.get(p.block), w); } }
+  const near = c => {
+    let best = '—', bd = Infinity, bv = Infinity;
+    for (const [k, b] of box) {
+      let d = 0, v = 1; for (let i = 0; i < 3; i++) { d += Math.max(b[i] - c[i], 0, c[i] - b[i + 3]) ** 2; v *= b[i + 3] - b[i] + 1; }
+      d = Math.sqrt(d); if (d < bd - 1 || (d < bd + 1 && v < bv)) { best = k; bd = d; bv = v; }
+    }
+    return best;
+  };
+  const inPath = path => { let r = ''; for (const s of String(path || '').split(' / ')) if (box.has(s.trim())) r = s.trim(); return r; };
+  const out = [], fb = new Map();
+  for (const p of model.parts) if (p.buy) { const w = wbOf(p); if (!w) continue; const k = p.fi ?? p; if (!fb.has(k)) fb.set(k, { b: empty(), p }); grow(fb.get(k).b, w); }
+  const add = (name, path, g, fi) => {
+    if (NOT_HW.test(name || '') || !g || !isFinite(g[0])) return;
+    const c = [(g[0] + g[3]) / 2, (g[1] + g[4]) / 2, (g[2] + g[5]) / 2];
+    out.push({ name, block: inPath(path) || near(c), p: c, kind: 'furn', fi });
+  };
+  (model.furn || []).forEach((f, i) => add(f.name, f.path, f.gab || (fb.get(i) || {}).b, i));
+  for (const [k, o] of fb) if (!(model.furn || [])[k]) add(o.p.name, o.p.path, o.b, k);
+  const hp = new Map(), hb = new Map();
+  for (const h of model.holes || []) if (h.f >= 0 && model.fasteners[h.f]) { if (!hp.has(h.f)) hp.set(h.f, []); hp.get(h.f).push(h.p); }
+  for (const p of own) for (const h of p.holes || []) if (h.fi >= 0 && !hb.has(h.fi)) hb.set(h.fi, p.block);
+  (model.fasteners || []).forEach((f, i) => {
+    const ps = hp.get(i); if (!ps || NOT_HW.test(f.name || '')) return;
+    const c = [0, 1, 2].map(k => ps.reduce((a, p) => a + p[k], 0) / ps.length);
+    out.push({ name: f.name, block: hb.get(i) || near(c), p: c, kind: 'fast', fi: i });
+  });
+  return (model._hw = out);
+}

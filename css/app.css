@@ -867,6 +867,20 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sc-view svg.co .dot { fill: #2541d8; }
 .sc-view svg.co g circle { fill: #fff; stroke: #4f6bff; stroke-width: .18; }
 .sc-view svg.co text { fill: #1d3fd1; text-anchor: middle; font-family: var(--gost); font-weight: 700; }
+.sc-view svg.co line.f { stroke: #e8731a; }
+.sc-view svg.co .fdot { fill: #c2410c; }
+.sc-view svg.co g.f circle { stroke: #e8731a; fill: #fff7ed; }
+.sc-view svg.co g.f text { fill: #b93c05; }
+.sc-logo { max-width: 34mm; max-height: 15mm; object-fit: contain; flex: none; }
+.asmset { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 8px 12px; margin: 0 0 16px; }
+.asmset summary { cursor: pointer; font-weight: 600; }
+.asmset .row { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0; }
+.asmset .bl { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 20px; max-height: 220px; overflow: auto; margin: 8px 0; }
+.asmset .bl > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.asmset .chk { display: inline-flex; align-items: center; gap: 6px; }
+.asmset input { width: auto; margin: 0; }
+.asmset select { width: auto; max-width: 190px; }
+.sct.ft td:first-child { color: #b93c05; font-weight: 700; white-space: nowrap; }
 .sc-foot { font-size: 11px; color: #777; margin-top: 4px; }
 @media print {
   .sc { gap: 0; display: block; }
@@ -1135,3 +1149,21 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .maint-bar .maint-x:hover { opacity: 1; }
 @keyframes maintIn { from { opacity: 0; transform: translate(-50%, -12px); } }
 @keyframes maintSpin { to { transform: rotate(360deg); } }
+
+/* Логотип мастера: экран загрузки, чертёж детали, сборочные листы */
+.ldlogo { max-width: min(240px, 56vw); max-height: 160px; object-fit: contain; margin-bottom: 10px; animation: fadeIn .5s ease; }
+.dhlogo { margin-left: auto; flex: none; max-width: 130px; max-height: 84px; object-fit: contain; }
+.form label.chk { display: flex; flex-direction: row; gap: 10px; align-items: center; cursor: pointer; }
+.form label.chk input { width: auto; margin: 0; flex: none; }
+@media (max-width: 520px) { .dhlogo { max-width: 76px; max-height: 56px; } }
+
+/* выбор обложки для ленты */
+.cvbig { aspect-ratio: 4 / 3; max-height: 46vh; margin: 10px auto; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.cvbig img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cvlist { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+.cvlist button { padding: 0; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); color: inherit; cursor: pointer; font-size: 12px; }
+.cvlist button.on { border-color: var(--accent, #6d8bff); }
+.cvlist img { width: 100%; aspect-ratio: 4 / 3; display: block; }
+.cvlist span { display: block; padding: 4px 2px; }
+a.mbtn { text-decoration: none; }
+@media (max-width: 560px) { .cvlist { grid-template-columns: repeat(2, 1fr); } }

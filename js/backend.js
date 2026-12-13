@@ -261,6 +261,16 @@ export async function setMyNeon(color) {
   const { error } = await sb.rpc('set_my_neon', { p_color: color || '' });
   if (error) throw new Error(error.message);
 }
+// Где показывать логотип: { load, draw }. Нужен backend/schema8.sql; без него — ошибка.
+export async function setMyBrandOpts(opts) {
+  const { error } = await sb.rpc('set_my_brand_opts', { p_opts: opts });
+  if (error) throw new Error(error.message);
+}
+// Только бренд по ссылке — приходит раньше самой модели (schema8.sql; без него — null).
+export async function brandByShare(code) {
+  const { data, error } = await sb.rpc('brand_by_share', { p_code: code });
+  return error ? null : data;
+}
 export async function brandOfModel(id) {
   const { data, error } = await sb.rpc('brand_of_model', { p_model: id });
   if (error) return null;
