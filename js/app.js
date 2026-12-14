@@ -2,6 +2,7 @@ import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc } from './mode
 import { drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
+import { renderDetail, renderBlank } from './sheets.js';
 import { renderSmeta } from './smeta.js';
 import * as api from './backend.js';
 import { initI18n } from './i18n.js';
@@ -1248,12 +1249,24 @@ function smetaVisible() {
   if (!isAdmin() && current === 'smeta') showTab('3d');
   moveTabInd();
 }
+const TAB_BTNS = '#tabs [data-tab], #tabMenu [data-tab]';
+// Вкладки с документами спрятаны за «⋮»; список открывается под кнопкой.
+function tabMenu(on) {
+  const m = $('#tabMenu'), b = $('#tabMore');
+  m.hidden = !on; b.setAttribute('aria-expanded', on ? 'true' : 'false');
+  if (!on) return;
+  const r = b.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  m.style.top = (r.bottom + 8 + h > innerHeight && r.top > h + 16 ? r.top - h - 8 : r.bottom + 8) + 'px';
+}
 function showTab(t) {
   if (CLIENT) t = '3d';
   if (t === 'smeta' && !isAdmin()) t = '3d';
   const changed = current !== t;
   current = t;
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  document.querySelectorAll(TAB_BTNS).forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  { const inMenu = document.querySelector(`#tabMenu [data-tab="${t}"]`), more = $('#tabMore');
+    more.classList.toggle('on', !!inMenu); more.querySelector('.tx').textContent = inMenu ? inMenu.textContent.trim() : ''; tabMenu(false); }
   moveTabInd();
   document.querySelectorAll('.page').forEach(s => {
     s.hidden = s.id !== 'tab-' + t;
@@ -1264,9 +1277,11 @@ function showTab(t) {
   if (t === 'spec') renderSpec();
   if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
   if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'PROFI.3D',
-    logo: drawLogo(), url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b) });
+    logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b) });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
+  if (t === 'detail') renderDetail($('#tab-detail'), model, { logo: drawLogo(), partUrl });
+  if (t === 'glass' || t === 'mirror') renderBlank($('#tab-' + t), model, t, blankCtx());
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
   history.replaceState(null, '', u);
@@ -1291,10 +1306,10 @@ function partCard(p) {
     card.innerHTML = `<div class="ch"><b>${esc(p.name || p.label)}</b><button class="x" data-act="close">✕</button></div>
       <div class="cd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
-      <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}`;
+      <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}${opBox(p)}`;
   } else if (p.buy) {
     const f = model.furn[p.fi] || {};
-    card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div><div class="cm">${esc(p.mat)}</div><div class="cb">${moverBtn(p)}<button data-act="hide">Скрыть</button></div>`;
+    card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div><div class="cm">${esc(p.mat)}</div><div class="cb">${moverBtn(p)}<button data-act="hide">Скрыть</button></div>${opBox(p)}`;
   } else {
     card.innerHTML = `<div class="ch"><span class="num">${p.n}</span><b>${esc(p.label)}</b>${chk[p.n] ? '<span class="ok">✓ есть</span>' : ''}<button class="x" data-act="close">✕</button></div>
       ${p.des && p.name && p.des !== p.name ? `<div class="cm">${esc(p.name)}</div>` : ''}
@@ -1302,7 +1317,7 @@ function partCard(p) {
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
       <div class="cm">Блок: ${esc(p.block)}${p.group && p.group !== p.block ? ' / ' + esc(p.group) : ''} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
-      <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}`;
+      <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}${opBox(p)}`;
   }
   if (card.hidden) { card.hidden = false; } else card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' });
   card.onclick = e => {
@@ -1321,8 +1336,9 @@ function partCard(p) {
     if (a === 'mside') { viewer.setManual(p, { side: e.target.dataset.v }); animChanged(); partCard(p); }
     if (a === 'mdeg') { viewer.setManual(p, { deg: +e.target.dataset.v, open: true }); animChanged(); partCard(p); }
     if (a === 'mreset') { viewer.clearManual(p); animChanged(); partCard(p); }
-    if (a === 'msee') { viewer.setSee(p, !viewer.manualInfo(p).see); partCard(p); }
   };
+  const op = card.querySelector('[data-op]');
+  if (op) op.oninput = () => { viewer.setSee(p, op.value / 100); op.nextElementSibling.textContent = op.value + '%'; seeChanged(); };
 }
 function moverBtn(p) {
   const m = viewer && viewer.moverOf ? viewer.moverOf(p) : null;
@@ -1336,15 +1352,20 @@ function moverBtn(p) {
   return `<button data-act="mover">${m.type === 'door' ? (open ? 'Закрыть дверь' : 'Открыть дверь') : (open ? 'Задвинуть ящик' : 'Выдвинуть ящик')}</button>`;
 }
 
-// Ручное открывание фасада без анимации из Базиса: сторона петель, угол, прозрачность.
-const M_SIDES = [['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['bottom', 'Снизу']], M_DEG = [60, 90, 110, 120];
+// Ручное открывание фасада без анимации из Базиса: сторона петель и угол.
+const M_SIDES = [['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['bottom', 'Снизу']], M_DEG = [50, 60, 65, 83, 86, 90, 92, 94, 95, 100, 107, 110, 125, 155, 165, 170];
 function manualBox(p) {
   const mi = viewer.manualInfo(p);
   if (!mi || !(mi.front || mi.moved)) return '';
   const b = (act, v, t, on) => `<button data-act="${act}" data-v="${v}"${on ? ' class="on" aria-pressed="true"' : ''}>${t}</button>`;
   return `<div class="mo"><span>Петли</span><div class="seg2">${M_SIDES.map(([v, t]) => b('mside', v, t, mi.side === v)).join('')}</div>
-    <span>Угол</span><div class="seg2">${M_DEG.map(v => b('mdeg', v, v + '°', mi.moved && mi.deg === v)).join('')}</div>
-    <span>Вид</span><div class="seg2">${b('msee', 1, 'Прозрачный', mi.see)}${mi.saved ? b('mreset', 1, 'Сбросить') : ''}</div></div>`;
+    <span>Угол</span><div class="seg2 mdeg">${M_DEG.map(v => b('mdeg', v, v + '°', mi.moved && mi.deg === v)).join('')}</div>
+    ${mi.saved ? `<span></span><div class="seg2">${b('mreset', 1, 'Сбросить')}</div>` : ''}</div>`;
+}
+// Прозрачность выбранной детали (у фасада и ящика — вместе со всем, что едет с ним).
+function opBox(p) {
+  const v = viewer.seeOf ? Math.round(viewer.seeOf(p) * 100) : 0;
+  return `<label class="spdrow oprow" title="Прозрачность выбранной детали"><span>Прозрачность</span><input type="range" min="0" max="95" step="5" value="${v}" data-op><b>${v}%</b></label>`;
 }
 
 // ------------------------------------------------------------ скрыть объекты (дерево по пути из Базиса)
@@ -1790,7 +1811,7 @@ async function openModel(id, opts = {}) {
   model.p100 = /^pro100-/.test(String(id));
   { const b = $('#b3dBtn'), p = opts.supaId && !CLIENT && me && model.p100;
     b.hidden = !p; if (p) b.onclick = () => toB3d(opts.supaId, model.name); }
-  if (CLIENT) { $('#accBtn').hidden = true; $('#bHoles').hidden = true; document.querySelector('.brand').removeAttribute('href'); }
+  if (CLIENT) $('#bHoles').hidden = true;
   updateReg();
   document.title = model.name + ' — PROFI.3D';
   $('#title').textContent = model.name + (model.order ? ' · ' + model.order : '');
@@ -1818,7 +1839,7 @@ async function openModel(id, opts = {}) {
   } catch (e) {
     hideLoading();
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
-    viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, manualInfo() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
+    viewer = { select() {}, spin() {}, setSee() {}, seeOf() { return 0; }, applySee() {}, applyAnim() {}, setManual() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, manualInfo() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
   }
   // Верхняя панель 3D «Блоки» свёрнута в иконку (виды — на крестике видов).
   const tlToggle = (box, on) => { const x = box.querySelector('.tlx'); x.hidden = on === undefined ? !x.hidden : !on; box.classList.toggle('open', !x.hidden); };
@@ -1881,6 +1902,8 @@ async function openModel(id, opts = {}) {
     };
     $('#bAxo').onclick = () => setProj(true); $('#bPersp').onclick = () => setProj(false);
     if (LS.get('bqr-proj') === 'axo') setProj(true);
+    // «Центровать»: перспектива, модель в центре экрана, медленный поворот вокруг своей оси (до первого касания).
+    $('#bCenter').onclick = () => { if (innerWidth <= 520 && $('#tab-3d .dock').classList.contains('open')) $('#bMore').click(); setProj(false); viewer.fit('iso'); clearTimeout(viewer._spinT); viewer._spinT = setTimeout(() => viewer.spin(true), 760); };
   }
   // Кнопки навигации 3D (повернуть / приблизить / сдвинуть). Удержание — повтор.
   { const pad = $('#navPad'), bn = $('#bNav');
@@ -1953,7 +1976,7 @@ async function openModel(id, opts = {}) {
     const on = !e.currentTarget.classList.contains('on');
     e.currentTarget.classList.toggle('on', on);
     const n = viewer.setGlow(on);
-    if (on && !n) toast('В этой модели нет помеченных элементов подсветки. Назовите паз/ленту/профиль со словом «подсветка» или «LED» и выгрузите заново.', 5200);
+    if (on && !n) toast('В этой модели нет помеченных элементов подсветки. Назовите паз, ленту или профиль «Подсветка» или «LED» и выгрузите модель заново.', 5200);
   };
   $('#bDims').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setDims(e.currentTarget.classList.contains('on')); };
   const bFacade = $('#bFacade');
@@ -2074,7 +2097,13 @@ async function openModel(id, opts = {}) {
     document.addEventListener('pointerdown', e => { if (!e.target.closest('.dock .grp')) document.querySelectorAll('.dock .grp.open').forEach(g => g.classList.remove('open')); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.dock .grp.open').forEach(g => g.classList.remove('open')); });
   }
-  document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+  document.querySelectorAll(TAB_BTNS).forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+  $('#tabMore').onclick = () => tabMenu($('#tabMenu').hidden);
+  if (!window.__tabOut) { window.__tabOut = true;
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('#tabMenu, #tabMore')) tabMenu(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') tabMenu(false); });
+    addEventListener('resize', () => tabMenu(false));
+  }
 
   const d = +params.get('d');
   current = '';
@@ -2433,28 +2462,48 @@ async function openSupaModel(uuid) {
 // Модель по секретному коду ссылки (клиент/цех, без входа). ?s=<code>, ?f=1 — полный вид.
 // «Обзор» (js/review.js): кнопка видна, если обзор настроен; владельцу/админу — всегда (чтобы настроить).
 // В models.review лежат и «Обзор» (intro, steps), и заданная на сайте анимация фасадов (anim).
-let REV = { id: null, edit: false, data: null, t: 0 };
-async function saveRev(patch) {
-  const R0 = REV, d = { ...(R0.data || {}), ...patch };
-  if (!d.steps || !d.steps.length) { d.steps = []; d.intro = ''; }
-  if (!d.anim || !d.anim.length) delete d.anim;
-  const val = d.steps.length || d.anim ? d : null;
-  await api.setReview(R0.id, val);
-  R0.data = val;
+let REV = { id: null, edit: false, data: null, t: {} };
+// Там же прозрачность деталей (see) и правки бланков стекла и зеркал (blank). Записи идут по очереди, чтобы не затереть друг друга.
+function saveRev(patch, R0 = REV) {
+  const run = async () => {
+    const d = { ...(R0.data || {}), ...patch };
+    if (!d.steps || !d.steps.length) { d.steps = []; d.intro = ''; }
+    for (const k of ['anim', 'see']) if (!d[k] || !d[k].length) delete d[k];
+    if (!d.blank || !Object.keys(d.blank).length) delete d.blank;
+    const val = d.steps.length || d.anim || d.see || d.blank ? d : null;
+    await api.setReview(R0.id, val);
+    R0.data = val;
+  };
+  return (R0.q = (R0.q || Promise.resolve()).catch(() => {}).then(run));
 }
+// Отложенное сохранение одного раздела: key — раздел, get — что записать, ok — что сказать.
+function saveLater(key, get, ok) {
+  const R0 = REV; if (!R0.edit || !R0.id) return;
+  clearTimeout(R0.t[key]);
+  R0.t[key] = setTimeout(async () => {
+    if (R0 !== REV) return;
+    try { await saveRev({ [key]: get() }, R0); toast(ok); }
+    catch (e) { toast('Не сохранилось: ' + e.message); }
+  }, 900);
+}
+// Правки бланков: владелец и админ пишут в модель, остальные — только в свой браузер.
+function blankCtx() {
+  const own = REV.edit && REV.id, R0 = REV, key = 'bqr-blank:' + (model.id || model.name || '');
+  if (own && !R0.blank) R0.blank = (R0.data && R0.data.blank) || {};
+  return { logo: drawLogo(), partUrl,
+    editNote: own ? 'Правки сохраняются в модели.' : 'Правки сохраняются только в этом браузере.',
+    get: () => own ? R0.blank : store.get(key, null) || (R0.data && R0.data.blank) || {},
+    save: v => { if (own) { R0.blank = v; saveLater('blank', () => R0.blank, '✓ Бланк сохранён в модели'); } else store.set(key, v); } };
+}
+const seeChanged = () => { if (viewer.seeState) saveLater('see', () => viewer.seeState(), '✓ Прозрачность сохранена в модели'); };
 // Открывание поменяли в карточке: владелец и админ — сразу сохраняем в модель, остальные меняют только у себя.
 function animChanged() {
   openBtn();
-  const R0 = REV; if (!R0.edit || !R0.id || !viewer.animState) return;
-  clearTimeout(R0.t);
-  R0.t = setTimeout(async () => {
-    if (R0 !== REV) return;
-    try { await saveRev({ anim: viewer.animState() }); toast('✓ Анимация сохранена в модели'); }
-    catch (e) { toast('Анимация не сохранилась: ' + e.message); }
-  }, 900);
+  if (viewer.animState) saveLater('anim', () => viewer.animState(), '✓ Анимация сохранена в модели');
 }
 function setupReview(review, canEdit, id) {
-  REV = { id, edit: !!canEdit && !!id, data: review || null, t: 0 };
+  REV = { id, edit: !!canEdit && !!id, data: review || null, t: {} };
+  if (viewer && viewer.applySee && review && review.see) viewer.applySee(review.see);
   if (viewer && viewer.applyAnim && review && review.anim) { try { viewer.applyAnim(review.anim); } catch (e) { console.warn('anim', e); } openBtn(); }
   const b = $('#bReview'); if (!b || !viewer || !viewer.blockBoxOf) return;
   let cur = review && review.steps && review.steps.length ? review : null;
@@ -2563,7 +2612,7 @@ function notesDialog(part) {
 let notifs = [];
 async function refreshBell() {
   const b = $('#bellBtn'); if (!b) return;
-  b.hidden = !me || CLIENT;
+  b.hidden = !me;
   if (b.hidden) return;
   try { notifs = await api.listNotifications(); } catch { notifs = []; }
   refreshBellCount();
@@ -2898,10 +2947,10 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (me && !params.get('s') && !params.get('id')) rememberBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (me && !params.get('s') && !params.get('id')) applyBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
-  // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы и ссылки клиента.
+  // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы.
   { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
     const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'reset', 'm'].some(k => sp.has(k));
-    if (nav && !onStart && !(sp.get('s') && sp.get('f') !== '1') && !CLIENT) {
+    if (nav && !onStart) {
       nav.hidden = false;
       if (W) $('#navHome').href = './?w=' + W;
       $('#navBack').onclick = () => {
@@ -2929,23 +2978,44 @@ const PHOTO_Q = {
   draft: { name: 'Черновик', w: 1280, s: 40, hint: 'быстро, с лёгким шумом' },
   good: { name: 'Хорошо', w: 1920, s: 100, hint: 'Full HD, чисто' },
   best: { name: 'Максимум', w: 2560, s: 300, hint: 'долго, лучшее качество' },
+  uhd: { name: '4K', w: 3840, s: 200, hint: 'Ultra HD, очень долго' },
 };
-function openPhotoRender() {
-  if (!viewer) return;
-  if (document.querySelector('.photo-dlg')) return;
-  let q = store.get('bqr-photo-q', 'good'); if (!PHOTO_Q[q]) q = 'good';
-  let sig = null, url = null;
-  const m = document.createElement('div');
+const PHOTO_SC = () => [{ view: 'cur', light: 'studio', k: 5000 }, { view: 'front', light: 'studio', k: 5000 }, { view: 'iso2', light: 'left', k: 5000 }, { view: 'iso', light: 'evening', k: 3500 }];
+const photoPoses = new WeakMap();   // запомненные «виды с экрана» для четырёх сцен (пока модель открыта)
+async function openPhotoRender() {
+  if (!viewer || !viewer.renderer || document.querySelector('.photo-dlg')) return;
+  const v = viewer, m = document.createElement('div');
   m.className = 'modal photo-dlg';
+  document.body.appendChild(m);
+  let PH;
+  try { PH = await import('./photo.js'); } catch { m.remove(); toast('Рендер не загрузился — проверьте интернет', 3000); return; }
+  const { LIGHTS, VIEWS, photoRender, photoPreview, poseOf } = PH;
+  let q = store.get('bqr-photo-q', 'good'); if (!PHOTO_Q[q]) q = 'good';
+  const def = PHOTO_SC(), sv = store.get('bqr-photo-sc', null) || {};
+  let four = !!sv.four, cur = 0;
+  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); return s; });
+  const keep = () => store.set('bqr-photo-sc', { four, sc });
+  const now = poseOf(v);
+  if (!photoPoses.has(v)) photoPoses.set(v, []);
+  const poses = photoPoses.get(v);
+  const poseFor = i => four ? (poses[i] || (poses[i] = now)) : now;
+  let sig = null, urls = [];
+  const opt = o => Object.entries(o).map(([k, x]) => `<option value="${k}">${x.name}</option>`).join('');
   m.innerHTML = `<div class="mbox">
     <div class="mhead"><b>Рендер</b><span class="ph-q">${Object.entries(PHOTO_Q).map(([k, o]) => `<button data-q="${k}" title="${o.w} px — ${o.hint}">${o.name}</button>`).join('')}</span>
       <span class="sp"></span><button class="ph-x" title="Закрыть">✕</button></div>
-    <div class="ph-view"><div class="ph-note">Кадр — как сейчас на экране. Поверните модель как нужно, затем нажмите «Начать».<br><small>Считается на видеокарте этого компьютера; живой 3D-вид не меняется.</small></div></div>
+    <div class="ph-set">
+      <span class="ph-n"><button data-n="1">1 сцена</button><button data-n="4">4 сцены</button></span>
+      <label><span>Свет</span><select class="ph-light">${opt(LIGHTS)}</select></label>
+      <label class="ph-kl"><span>Температура</span><input type="range" class="ph-k" min="2700" max="6500" step="100"><b class="ph-kv"></b></label>
+      <label><span>Вид</span><select class="ph-v">${opt(VIEWS)}</select></label>
+      <button class="ph-take" title="Запомнить для выбранной сцены вид, который сейчас на экране">Взять вид с экрана</button>
+    </div>
+    <div class="ph-view"></div>
     <div class="ph-foot"><div class="ph-bar"><i></i></div><span class="ph-st"></span><span class="sp"></span>
       <button class="ph-go primary">Начать</button><button class="ph-stop" hidden>Готово сейчас</button>
-      <button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-again" hidden>Ещё раз</button></div>
+      <button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-one" hidden>4 файла</button><button class="ph-again" hidden>Ещё раз</button></div>
   </div>`;
-  document.body.appendChild(m);
   const el = s => m.querySelector(s), view = el('.ph-view'), bar = el('.ph-bar i'), st = el('.ph-st');
   const setQ = k => { q = k; store.set('bqr-photo-q', k); m.querySelectorAll('.ph-q button').forEach(b => b.classList.toggle('on', b.dataset.q === k)); };
   setQ(q);
@@ -2956,51 +3026,95 @@ function openPhotoRender() {
   el('.ph-x').onclick = close;
   m.addEventListener('pointerdown', e => { if (e.target === m && !sig) close(); });
   m.querySelectorAll('.ph-q button').forEach(b => b.onclick = () => { if (!sig) setQ(b.dataset.q); });
-  const fname = ext => (((model && model.name) || 'model').replace(/[^\wа-яёА-ЯЁ .-]+/gi, '_')) + ' — рендер.' + ext;
+
+  const list = () => four ? [0, 1, 2, 3] : [0];
+  const cell = i => view.querySelector(`.ph-cell[data-i="${i}"]`);
+  const cap = i => `${four ? `<b>${i + 1}</b> ` : ''}<span>${VIEWS[sc[i].view].name}</span> · <span>${LIGHTS[sc[i].light].name}</span> · ${sc[i].k} К`;
+  const put = (i, node) => { const b = cell(i).querySelector('.ph-pic'); b.innerHTML = ''; b.appendChild(node); };
+  const preview = i => {
+    try { const c = photoPreview(v, sc[i].view, poseFor(i), four ? 640 : 1100); c.className = 'ph-img ph-pre'; put(i, c); } catch (x) { console.warn(x); }
+    cell(i).querySelector('.ph-cap').innerHTML = cap(i);
+  };
+  const sync = () => {
+    const s = sc[cur];
+    el('.ph-light').value = s.light; el('.ph-v').value = s.view; el('.ph-k').value = s.k; el('.ph-kv').textContent = s.k + ' К';
+    m.querySelectorAll('.ph-n button').forEach(b => b.classList.toggle('on', (b.dataset.n === '4') === four));
+    el('.ph-take').hidden = !four;
+    view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('on', four && +c.dataset.i === cur));
+  };
+  const reset = () => { urls = []; st.textContent = four ? 'Нажмите на сцену, чтобы настроить её' : 'Набросок. Нажмите «Начать» — посчитаем свет'; bar.style.width = '0%'; show('.ph-go'); };
+  const build = () => {
+    if (!four) cur = 0;
+    view.classList.toggle('four', four);
+    view.innerHTML = list().map(i => `<div class="ph-cell" data-i="${i}"><div class="ph-pic"></div><div class="ph-cap"></div></div>`).join('');
+    view.querySelectorAll('.ph-cell').forEach(c => c.onclick = () => { if (four) { cur = +c.dataset.i; sync(); } });
+    list().forEach(preview); sync(); reset();
+  };
+  const changed = redraw => { keep(); if (urls.length) { list().forEach(preview); reset(); } else if (redraw) preview(cur); else cell(cur).querySelector('.ph-cap').innerHTML = cap(cur); sync(); };
+  m.querySelectorAll('.ph-n button').forEach(b => b.onclick = () => { if (sig) return; four = b.dataset.n === '4'; keep(); build(); });
+  el('.ph-light').onchange = e => { sc[cur].light = e.target.value; changed(); };
+  el('.ph-k').oninput = e => { sc[cur].k = +e.target.value; changed(); };
+  el('.ph-v').onchange = e => { sc[cur].view = e.target.value; changed(true); };
+  el('.ph-take').onclick = () => { poses[cur] = now; sc[cur].view = 'cur'; changed(true); };
+
+  const base = ((model && model.name) || 'model').replace(/[^\wа-яёА-ЯЁ .-]+/gi, '_') + ' — рендер';
+  const down = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+  const load = async u => { const im = new Image(); im.src = u; await im.decode(); return im; };
+  const blobUrl = (c, ext) => new Promise((ok, no) => c.toBlob(b => b ? ok(URL.createObjectURL(b)) : no(new Error('картинка слишком большая')), ext === 'jpg' ? 'image/jpeg' : 'image/png', 0.93));
+  // Общая картинка: одна сцена как есть, четыре — сеткой 2×2 (не шире 3840).
   const save = async ext => {
-    let href = url;
-    if (ext === 'jpg') {
-      const im = new Image(); im.src = url; await im.decode();
-      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
-      c.getContext('2d').drawImage(im, 0, 0); href = c.toDataURL('image/jpeg', 0.93);
-    }
-    const a = document.createElement('a'); a.href = href; a.download = fname(ext); document.body.appendChild(a); a.click(); a.remove();
-    toast('✓ Рендер сохранён', 2400);
+    try {
+      const ims = await Promise.all(urls.map(load)), n = ims.length > 1 ? 2 : 1, gap = n > 1 ? 12 : 0;
+      const w = n > 1 ? Math.min(ims[0].width, (3840 - gap) / 2) : ims[0].width, h = Math.round(w * ims[0].height / ims[0].width);
+      const c = document.createElement('canvas'); c.width = w * n + gap; c.height = h * n + gap;
+      const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
+      ims.forEach((im, i) => g.drawImage(im, (i % 2) * (w + gap), (i >> 1) * (h + gap), w, h));
+      const u = await blobUrl(c, ext); down(u, base + '.' + ext); setTimeout(() => URL.revokeObjectURL(u), 60000);
+      toast('✓ Рендер сохранён', 2400);
+    } catch (x) { toast('Не сохранилось: ' + (x.message || x), 4000); }
   };
   el('.ph-png').onclick = () => save('png');
   el('.ph-jpg').onclick = () => save('jpg');
-  el('.ph-stop').onclick = () => { if (sig) { sig.stop = true; st.textContent = 'Убираю шум…'; } };
+  el('.ph-one').onclick = async () => { for (let i = 0; i < urls.length; i++) { down(urls[i], `${base} ${i + 1}.png`); await new Promise(r => setTimeout(r, 350)); } toast('✓ Рендер сохранён', 2400); };
+  el('.ph-stop').onclick = () => { if (sig && sig.one) { sig.one.stop = sig.stop = true; st.textContent = 'Убираю шум…'; } };
   const start = async () => {
-    const o = PHOTO_Q[q]; sig = {}; url = null;
+    const o = PHOTO_Q[q], ids = list(), all = sig = { }; urls = [];
+    Object.defineProperty(all, 'cancel', { get: () => all._c, set: x => { all._c = x; if (all.one) all.one.cancel = x; } });
     m.classList.add('busy'); show('.ph-stop'); bar.style.width = '0%';
-    st.textContent = 'Подготовка сцены…';
-    const t0 = performance.now(); let tS = 0, n0 = 0;
+    const t0 = performance.now(), out = []; let tS = 0, n0 = 0;
     try {
-      const { photoRender } = await import('./photo.js');
-      const res = await photoRender(viewer, { maxW: o.w, samples: o.s, signal: sig, bg: LS.get('bqr-bg3d') || '#ffffff',
-        onCanvas: cv => { view.innerHTML = ''; cv.className = 'ph-img'; view.appendChild(cv); },
-        onProgress: (k, n) => {
-          bar.style.width = (k * 100).toFixed(1) + '%';
-          if (!n) { st.textContent = 'Подготовка сцены…'; return; }
-          if (!tS) { tS = performance.now(); n0 = n; }
-          if (sig.stop) return;
-          if (n - n0 < 2) { st.textContent = `Проход ${n} из ${o.s}`; return; }
-          const left = (performance.now() - tS) / (n - n0) * (o.s - n) / 1000;
-          st.textContent = `Проход ${n} из ${o.s} · осталось ≈ ${left > 90 ? Math.ceil(left / 60) + ' мин' : Math.max(1, Math.ceil(left)) + ' с'}`;
-        } });
-      if (!res || sig.cancel) return;
-      url = res;
-      view.innerHTML = `<img class="ph-img" src="${url}" alt="Рендер">`;
+      for (const [j, i] of ids.entries()) {
+        const pre = four ? `Сцена ${j + 1} из 4 · ` : '', one = all.one = {};
+        all.stop = false; tS = 0;
+        st.textContent = pre + 'Подготовка сцены…';
+        if (four) view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('now', +c.dataset.i === i));
+        const s = sc[i];
+        const res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, kelvin: s.k, view: s.view, pose: poseFor(i),
+          onCanvas: cv => { cv.className = 'ph-img'; put(i, cv); },
+          onProgress: (k, n) => {
+            bar.style.width = ((j + k) / ids.length * 100).toFixed(1) + '%';
+            if (!n) return;
+            if (!tS) { tS = performance.now(); n0 = n; }
+            if (one.stop) return;
+            if (n - n0 < 2) { st.textContent = `${pre}Проход ${n} из ${o.s}`; return; }
+            const left = (performance.now() - tS) / (n - n0) * (o.s - n + o.s * (ids.length - 1 - j)) / 1000;
+            st.textContent = `${pre}Проход ${n} из ${o.s} · осталось ≈ ${left > 90 ? Math.ceil(left / 60) + ' мин' : Math.max(1, Math.ceil(left)) + ' с'}`;
+          } });
+        if (!res || all.cancel) return;
+        out.push(res);
+        const im = new Image(); im.src = res; im.className = 'ph-img'; im.alt = 'Рендер'; put(i, im);
+      }
+      urls = out;
       bar.style.width = '100%';
       st.textContent = `Готово за ${Math.round((performance.now() - t0) / 1000)} с`;
-      show('.ph-png', '.ph-jpg', '.ph-again');
+      show('.ph-png', '.ph-jpg', '.ph-again', ...(four ? ['.ph-one'] : []));
     } catch (x) {
-      if (sig.cancel) return;
-      st.textContent = ''; show('.ph-go');
-      view.innerHTML = `<div class="ph-note">Рендер не получился: ${esc(x.message || String(x))}<br><small>Попробуйте «Черновик» или другой браузер (нужен WebGL2).</small></div>`;
-    } finally { sig = null; m.classList.remove('busy'); }
+      if (all.cancel) return;
+      list().forEach(preview); reset();
+      st.textContent = 'Рендер не получился: ' + (x.message || x) + '. Попробуйте «Черновик» или другой браузер.';
+    } finally { sig = null; m.classList.remove('busy'); view.querySelectorAll('.now').forEach(c => c.classList.remove('now')); }
   };
   el('.ph-go').onclick = start;
-  el('.ph-again').onclick = () => { view.innerHTML = '<div class="ph-note">Поверните модель как нужно (окно можно закрыть) и нажмите «Начать».</div>'; st.textContent = ''; bar.style.width = '0%'; show('.ph-go'); };
-  show('.ph-go');
+  el('.ph-again').onclick = () => { list().forEach(preview); reset(); };
+  build();
 }

@@ -291,6 +291,7 @@ export function bendStrip(p, bb) {
   }
   if (!best || best.err > Math.max(1.5, len * 0.002)) return null;
   const { ang, R, q } = best, n = Math.max(8, Math.ceil(ang * 2 / (Math.PI / 60)));
+  p.bend = { ang, R, q };                       // наружный и внутренний радиус, половина угла — для чертежей
   const cu = (lo[u] + hi[u]) / 2, cz = (s > 0 ? hi[2] : lo[2]) - s * R, w0 = lo[1 - u], w1 = hi[1 - u];
   const v = [], f = [];
   for (let i = 0; i <= n; i++) {

@@ -3,6 +3,8 @@
 // с выносками на блоки и QR всей модели. Дальше — по листу на блок: спецификация деталей по материалам
 // (кромка, габарит), фурнитура блока + изометрия с выносками на детали и QR на 3D-сборку этого блока.
 import { edgesOf, fmt, fmtL, rL, esc, hardware } from './model.js';
+import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets } from './sheets.js';
+import { isCurved } from './drawing.js';
 
 const rmm = v => String(Math.round(v || 0));
 const f1 = v => (Math.round((v || 0) * 10) / 10).toLocaleString('ru-RU');
@@ -11,13 +13,9 @@ const f3 = v => (v || 0).toLocaleString('ru-RU', { minimumFractionDigits: 3, max
 const gab = (a, b, c) => `${f1(a)} x ${f1(b)} x ${f1(c)}`;
 function polyArea(pts) { let s = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) s += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]; return Math.abs(s / 2); }
 const partArea = p => (p.outer && p.outer.length > 2 ? polyArea(p.outer) : (p.L || 0) * (p.W || 0)) / 1e6;
+// Одна и та же фурнитура бывает записана по-разному: регистр, пробелы, кавычки, ё/е.
+const normName = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[«»"'`“”]/g, '').replace(/[×х](?=\s*\d)/g, 'x').replace(/\s+/g, ' ').trim().replace(/[.,;]+$/, '');
 const splitName = n => { const [t, a] = String(n || '').split(/\r\n?|\n/); return { title: (t || '').trim(), art: (a || '').trim() }; };
-// Деталь помещения (стена, пол, потолок) — не мебель.
-// Первый сегмент пути — имя проекта («Гардероб П образный.Комната №-4»): его не учитываем, иначе весь шкаф — «комната».
-const isRoom = p => /^\s*(стена|помещ|потолок)/i.test(p.mat || '') || /^\s*пол(\s|$)/i.test(p.mat || '')
-  || /помещ|комнат/i.test((p.name || '') + ' ' + (p.path || '').split(' / ').slice(1).join(' / '))
-  || /(^|[\s/·])стена([\s/·]|$)/i.test((p.name || '') + ' ' + (p.path || '').split(' / ').slice(1).join(' / '));
-
 // Кромка детали: «Д,Д,Ш» — длинные (вдоль длины) и короткие стороны.
 function edgeCode(p) {
   const e = edgesOf(p); if (!e.length) return '';
@@ -29,15 +27,6 @@ function edgeCode(p) {
   }).sort().join(',');
 }
 const edgeShort = m => { const t = String(m || '').match(/(\d+(?:[.,]\d+)?)\s*[x×х*]\s*(\d+(?:[.,]\d+)?)/i) || String(m || '').match(/(\d+)\s*\/\s*(\d+(?:[.,]\d+)?)/); return t ? `${t[2]}x${t[1]}`.replace('.', ',') : ''; };
-
-/* global qrcode */
-function qrSvg(text) {
-  if (!text || typeof qrcode === 'undefined') return '';
-  const q = qrcode(0, 'M'); q.addData(text); q.make();
-  const n = q.getModuleCount(); let d = '';
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
-  return `<svg viewBox="-1 -1 ${n + 2} ${n + 2}" shape-rendering="crispEdges"><rect x="-1" y="-1" width="${n + 2}" height="${n + 2}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
-}
 
 // Выноски: номера по кругу вокруг изображения, линии к точкам деталей.
 function callouts(shot, labelOf, fLabelOf) {
@@ -80,8 +69,8 @@ function viewBox(shot, labelOf, fLabelOf) {
 // ---------------- Настройки вида листов: общие — на устройстве, по блокам — ещё и по модели
 const VIEWS = [['isoR', '3/4 справа'], ['isoL', '3/4 слева'], ['front', 'Спереди'], ['back', 'Сзади'], ['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['cam', 'Как повёрнута 3D-модель']];
 const MODES = [['xray', 'Прозрачный'], ['color', 'В цвете'], ['line', 'Чёрно-белый']];
-const FLAGS = [['fac', 'Фасады'], ['furn', 'Фурнитура и крепёж'], ['pCall', 'Номера деталей'], ['fCall', 'Номера фурнитуры'], ['pTab', 'Таблица деталей'], ['fTab', 'Таблица фурнитуры'], ['cover', 'Лист общего вида'], ['qr', 'QR-код'], ['logo', 'Логотип']];
-const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, cover: true, qr: true, logo: true };
+const FLAGS = [['fac', 'Фасады'], ['furn', 'Фурнитура и крепёж'], ['pCall', 'Номера деталей'], ['fCall', 'Номера фурнитуры'], ['pTab', 'Таблица деталей'], ['fTab', 'Таблица фурнитуры'], ['curv', 'Листы криволинейных деталей'], ['cover', 'Лист общего вида'], ['qr', 'QR-код'], ['logo', 'Логотип']];
+const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true };
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } };
 const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('');
@@ -92,7 +81,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   const all = (model.blocks || []).filter(b => b && b !== '—' && own.some(p => p.block === b));
   if (own.some(p => !p.block || p.block === '—')) all.push('—');
   let blocks = all.filter(b => !per.off.includes(b)); if (!blocks.length && !cfg.cover) blocks = all.slice();
-  const units = hardware(model), numOf = new Map(all.map((b, i) => [b, i + 1]));
+  const glue = glueOf(model), units = hardware(model), numOf = new Map(all.map((b, i) => [b, i + 1]));
   let total = 1;                                    // считается после разбивки блоков на листы
   const sheets = [];
   let cover = () => '', coverN = 1;
@@ -138,7 +127,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     for (const p of own) { const g = mats.get(p.mat) || { q: 0, a: 0 }; g.q++; g.a += partArea(p); mats.set(p.mat, g); }
     const matRows = [...mats].sort((a, b) => b[1].q - a[1].q).map(([m, g]) => `<tr><td>${esc(m)}</td><td>${g.q}</td><td>${f2(g.a)}</td></tr>`).join('');
     const furn = new Map();
-    if (cfg.fTab) for (const u of units) { const k = splitName(u.name).title; furn.set(k, (furn.get(k) || 0) + 1); }
+    if (cfg.fTab) { const nm = new Map(); for (const u of units) { const t = splitName(u.name).title, k = normName(t); if (!nm.has(k)) nm.set(k, t); furn.set(nm.get(k), (furn.get(nm.get(k)) || 0) + 1); } }
     const furnRows = [...furn].sort((a, b) => b[1] - a[1]);
     const furnTot = furnRows.reduce((a, r) => a + r[1], 0);
     const edges = new Map();
@@ -186,14 +175,24 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     if (cfg.pTab) for (const [mat, list] of byMat) {
       const a = list.reduce((x, p) => x + partArea(p), 0);
       rows.push(`<tr class="grp"><td colspan="5">${esc(mat)} — всего: ${list.length} шт. (площадь ${f2(a)} м²)</td></tr>`);
-      for (const p of list) rows.push(`<tr><td>${p.n ?? ''}</td><td>${esc(p.name || p.label || '')}</td><td>${edgeCode(p)}</td><td>${rL(p.L)} x ${rL(p.W)} x ${fmtL(p.t)}</td><td>1</td></tr>`);
+      for (const p of list) {
+        rows.push(`<tr><td>${p.n ?? ''}</td><td>${esc(p.name || p.label || '')}</td><td>${edgeCode(p)}</td><td>${rL(p.L)} x ${rL(p.W)} x ${fmtL(p.t)}</td><td>1</td></tr>`);
+        const g = glue.get(p);                          // склейка: из скольких деталей и какой толщины
+        if (g) rows.push(`<tr class="glue"><td></td><td colspan="4">↳ ${esc(glueText(g))}</td></tr>`);
+      }
       const em = [...new Set(list.flatMap(p => edgesOf(p).map(e => e.mat)).filter(Boolean))];
       if (em.length) rows.push(`<tr class="enote"><td colspan="5">${em.map(m => `${edgeShort(m) ? edgeShort(m) + ' — ' : ''}${esc(m)}`).join(' · ')}</td></tr>`);
     }
     // фурнитура и крепёж блока: позиции Ф1, Ф2… — те же, что у выносок на виде
-    const fm = new Map();
-    for (const u of units) if (u.block === b) { const o = fm.get(u.name) || { ...splitName(u.name), key: u.name, q: 0, k: u.kind }; o.q++; fm.set(u.name, o); }
-    const fall = [...fm.values()].sort((x, y) => (x.k === y.k ? y.q - x.q : x.k === 'furn' ? -1 : 1));
+    // одно изделие — одна позиция, даже если в Базисе имя записано по-разному (регистр, пробелы, артикул)
+    const fm = new Map(), same = new Map();
+    for (const u of units) if (u.block === b) {
+      const s1 = splitName(u.name), k = normName(s1.title), o = same.get(k) || { title: s1.title, arts: new Map(), q: 0, k: u.kind };
+      o.q++; if (s1.art) { const a = normName(s1.art), x = o.arts.get(a) || { t: s1.art, q: 0 }; x.q++; o.arts.set(a, x); }
+      same.set(k, o); fm.set(u.name, o);
+    }
+    for (const o of same.values()) { const a = [...o.arts.values()]; o.art = a.length > 1 ? a.map(x => `${x.t} — ${x.q} шт.`).join('; ') : a.length ? a[0].t : ''; }
+    const fall = [...same.values()].sort((x, y) => (x.k === y.k ? y.q - x.q : x.k === 'furn' ? -1 : 1));
     fall.forEach((o, i) => { o.pos = 'Ф' + (i + 1); });
     const frows = cfg.fTab ? fall : [];
     const furnTbl = frows.length ? `<h3>Спецификация фурнитуры и комплектующих</h3>
@@ -227,6 +226,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
           <div class="sc-tabs">${partTbl(right, ' (продолжение)')}${furnTbl}</div></div>
         ${foot(nn)}</section>`);
     }
+    // криволинейные и гнутые детали блока — полными листами: чертёж, контур, радиусы, отверстия
+    if (cfg.curv) for (const g of groupSame(parts.filter(p => p.k === 'p' && (isCurved(p) || p.bend))))
+      for (const f of partSheets(g.p, { doc: 'Сборочный чертёж', date, logo: cfg.logo && meta.logo, qr: cfg.qr, partUrl: meta.partUrl, parts: g.parts, glue: glue.get(g.p) })) { n++; sheets.push(nn => f(nn, total)); }
   });
   total = n;
   if (cfg.cover) out.push(cover());

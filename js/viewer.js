@@ -21,16 +21,15 @@ function matCategory(p) {
   return 'other';
 }
 
-// Подсветка (эмуляция LED). Светятся ТОЛЬКО явно помеченные элементы — по флагу p.led,
-// по имени детали/материала или по названию паза (выборки). По геометрии не угадываем:
-// конструкционные пазы и четверти под заднюю стенку выглядят так же.
-const LED_RE = /подсвет|подсв\b|led|rgb|\bлент[аыуе]?\b|неон|диод/i;
+// Подсветка (эмуляция LED). У панели светится ТОЛЬКО паз с именем «Подсветка…» или «LED»;
+// криволинейки, выемки и выборки — нет. Покупной светильник (лента, профиль) — по своему имени.
+const LED_RE = /подсвет|(^|[^a-z])led(?![a-z])/i;
 const LED_COLOR = 0xffe4a8; // тёплый белый
+const isGoods = p => !!p.buy || p.k === 'x';
+const ledCuts = p => (Array.isArray(p.cuts) ? p.cuts.filter(c => LED_RE.test(c)).length : 0);
 function isLed(p) {
-  if (p.led) return true;
-  if (LED_RE.test(p.name || '') || LED_RE.test(p.mat || '') || LED_RE.test(p.des || '')) return true;
-  if (Array.isArray(p.cuts) && p.cuts.some(c => LED_RE.test(c))) return true;
-  return false;
+  if (!isGoods(p)) return ledCuts(p) > 0;
+  return !!p.led || LED_RE.test(p.name || '') || LED_RE.test(p.mat || '') || LED_RE.test(p.des || '');
 }
 
 export class Viewer {
@@ -950,7 +949,7 @@ export class Viewer {
       const a = Math.abs(m.axis.dot(f.v)) > 0.7 ? 'u' : 'v', near0 = m.pivot.dot(f[a]) < (f[a + 0] + f[a + 1]) / 2;
       side = m.side || (a === 'u' ? (near0 ? 'left' : 'right') : (near0 ? 'bottom' : 'top'));
     }
-    return { front, side, deg, open: !!m && this.moverOpen(m), see: !!it.see, moved: !!m, saved: !!m && (m.manual || !!m.orig) };
+    return { front, side, deg, open: !!m && this.moverOpen(m), moved: !!m, saved: !!m && (m.manual || !!m.orig) };
   }
   // opt: side — left/right/top/bottom, deg — угол, open — открыть/закрыть.
   setManual(part, opt) {
@@ -1006,8 +1005,7 @@ export class Viewer {
   }
   applyAnim(list) {
     for (const s of Array.isArray(list) ? list : []) {
-      let it = this.items[s.i];
-      if (!it || (it.part.name || '') !== s.k) { const same = this.items.filter(o => (o.part.name || '') === s.k); it = same.length === 1 ? same[0] : null; }
+      const it = this._savedItem(s);
       if (it && ['left', 'right', 'top', 'bottom'].includes(s.side) && s.deg > 0 && s.deg <= 180) this.setManual(it.part, { side: s.side, deg: +s.deg, open: false });
     }
   }
@@ -1026,15 +1024,31 @@ export class Viewer {
       return r.n0 >= f.n0 - (o.part.buy ? 30 : 1) && r.n0 <= f.n1 + 3 && r.n1 >= f.n0 + 1 && r.n1 <= f.n1 + 120;
     });
   }
-  setSee(part, on) {
+  // Прозрачность детали: 0 — как есть, 1 — не видно. Фасад и ящик меняются целиком (кроме фурнитуры на них).
+  setSee(part, k) {
     const it = this.items.find(i => i.part === part); if (!it) return;
-    for (const o of it.mover ? it.mover.items : [it]) if (!o.part.buy || o === it) o.see = on;
+    for (const o of it.mover ? it.mover.items : [it]) if (!o.part.buy || o === it) o.see = +k || 0;
     this.applyVisibility();
+  }
+  seeOf(part) { const it = this.items.find(i => i.part === part); return (it && it.see) || 0; }
+  seeState() { return this.items.map((it, i) => it.see ? { i, k: it.part.name || '', v: it.see } : null).filter(Boolean); }
+  applySee(list) {
+    for (const s of Array.isArray(list) ? list : []) {
+      const it = this._savedItem(s);
+      if (it && s.v > 0 && s.v <= 1) it.see = +s.v;
+    }
+    this.applyVisibility();
+  }
+  // Деталь из сохранённой записи: по номеру, а если модель перевыгрузили и номер уже не тот — по единственному такому имени.
+  _savedItem(s) {
+    const it = this.items[s.i];
+    if (it && (it.part.name || '') === s.k) return it;
+    const same = this.items.filter(o => (o.part.name || '') === s.k);
+    return same.length === 1 ? same[0] : null;
   }
   // Всё открытое вручную — на место, сразу (перед 3D-сборкой).
   resetManual() {
     for (const m of this.manual) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const it of m.items) this.placeItem(it); this.placeFasteners(m); }
-    for (const it of this.items) it.see = false;
   }
   animMover(m, to, delay) {
     const from = m.k;
@@ -1097,7 +1111,7 @@ export class Viewer {
       const geo0 = it.mesh.geometry;
       if (!geo0.boundingBox) geo0.computeBoundingBox();
       // Панель с пазом подсветки: светятся сами грани паза (дно и стенки) по всей длине.
-      const groove = !it.part.buy && it.part.k !== 'x' ? grooveGeometry(geo0) : null;
+      const groove = isGoods(it.part) ? null : grooveGeometry(geo0, ledCuts(it.part));
       if (groove) {
         const gm = new THREE.Mesh(groove, new THREE.MeshBasicMaterial({
           color: LED_COLOR, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
@@ -1106,37 +1120,29 @@ export class Viewer {
         continue;
       }
       const bb = geo0.boundingBox, s = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
-      // Сам светильник (профиль, лента — покупное): светится целиком.
-      if (it.part.buy || it.part.k === 'x') {
+      // Сам светильник (профиль, лента — покупное): светится целиком. Паз в сетке не нашёлся — не светим ничего.
+      if (isGoods(it.part)) {
         const bar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(s.x * 1.02, 1.5), Math.max(s.y * 1.02, 1.5), Math.max(s.z * 1.02, 1.5)),
           new THREE.MeshBasicMaterial({ color: LED_COLOR }));
         bar.position.copy(c); bar.visible = false; bar.renderOrder = 6;
         it.mesh.add(bar); it.glowBar = bar; this.glowStrips.push(bar);
         continue;
       }
-      const axis = s.x >= s.y && s.x >= s.z ? 'x' : (s.y >= s.z ? 'y' : 'z');
-      const thin = Math.max(Math.min(s.x, s.y, s.z) * 0.6, 3);
-      const dx = axis === 'x' ? s.x * 0.98 : thin, dy = axis === 'y' ? s.y * 0.98 : thin, dz = axis === 'z' ? s.z * 0.98 : thin;
-      const bar = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.max(dx, 1), Math.max(dy, 1), Math.max(dz, 1)),
-        new THREE.MeshBasicMaterial({ color: LED_COLOR }));
-      bar.position.copy(c); bar.visible = false; bar.renderOrder = 6;
-      it.mesh.add(bar); it.glowBar = bar; this.glowStrips.push(bar);
     }
   }
   // Подсветка: свечение паза LED-элементов + мягкий свет на соседние детали.
   // Если в модели нет помеченных элементов — кнопка ничего не меняет (это норма).
   setGlow(on) {
     this.glow = on;
-    const leds = this.items.filter(it => it.led);
     if (!this.glowStrips) this.buildGlowStrips();
+    const leds = this.items.filter(it => it.glowBar);
     if (!this.glowLights) { this.glowLights = new THREE.Group(); this.scene.add(this.glowLights); }
     if (on && !this.glowLights.children.length && leds.length) {
       for (const it of leds) {
         const size = it.box.getSize(new THREE.Vector3()), d = Math.max(size.x, size.y, size.z, 50);
         // мягкий свет на соседние детали — от самого паза, слабый, чтобы не «горела» вся панель
         const pl = new THREE.PointLight(LED_COLOR, 0, d * 1.2, 1.4);
-        if (it.glowBar) { it.glowBar.updateWorldMatrix(true, false); new THREE.Box3().setFromObject(it.glowBar).getCenter(pl.position); } else pl.position.copy(it.center);
+        it.glowBar.updateWorldMatrix(true, false); new THREE.Box3().setFromObject(it.glowBar).getCenter(pl.position);
         this.glowLights.add(pl);
       }
     }
@@ -2479,7 +2485,8 @@ export class Viewer {
       const mt = it.mesh.material, xr = this.xray && !sel;
       // Подсветка горит: в рентгене — всегда у помеченных LED, либо по кнопке «Подсветка».
       const ledGlow = it.led && (xr || this.glow);
-      let op = it.dim ? 0.12 : it.see ? Math.min(it.baseOp, 0.28) : it.baseOp, lineOp = it.dim ? 0.08 : 0.45;
+      const see = bs ? 0 : it.see || 0;
+      let op = it.dim ? 0.12 : it.baseOp * (1 - see), lineOp = it.dim ? 0.08 : 0.45 * (1 - see * 0.6);
       if (xr) {
         // Рентген как раньше: детали полупрозрачные (видно насквозь), но КОНТУР красим по материалам
         // (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный). Паз подсветки светится.
@@ -2678,7 +2685,8 @@ function rrect(ctx, x, y, w, h, r) {
 // Грани паза в сетке детали: треугольники, которые НЕ лежат на наружных плоскостях габарита
 // (дно и стенки выборки), сгруппированные по связности; берём вытянутые группы (паз во всю длину),
 // круглые выборки (чашки петель) отбрасываем. Нет таких граней — null.
-function grooveGeometry(geo0) {
+// want — сколько пазов подсветки названо в детали: больше не светим.
+function grooveGeometry(geo0, want = 1) {
   const geo = geo0.index ? geo0.toNonIndexed() : geo0;
   const pos = geo.attributes.position, n = pos.count, bb = geo0.boundingBox, eps = 0.3;
   const lo = [bb.min.x, bb.min.y, bb.min.z], hi = [bb.max.x, bb.max.y, bb.max.z];
@@ -2701,13 +2709,17 @@ function grooveGeometry(geo0) {
   tris.forEach((t, i) => t.forEach(p => { const k = key(p); if (seen.has(k)) par[find(i)] = find(seen.get(k)); else seen.set(k, i); }));
   const comps = new Map();
   tris.forEach((t, i) => { const r = find(i); if (!comps.has(r)) comps.set(r, []); comps.get(r).push(t); });
-  const partLen = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-  const out = [];
+  const found = [];
   for (const list of comps.values()) {
+    const out = [];
     const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
     for (const t of list) for (const p of t) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], p[k]); mx[k] = Math.max(mx[k], p[k]); }
     const ext = [0, 1, 2].map(k => mx[k] - mn[k]).sort((x, y) => y - x);
-    if (!(ext[0] >= partLen * 0.3 && ext[0] >= ext[1] * 4)) continue;
+    // Прямой узкий паз: длинный, не шире 60 мм. Криволинейный край и широкая выемка сюда не проходят.
+    if (!(ext[0] >= 40 && ext[0] >= ext[1] * 4 && ext[1] <= 60)) continue;
+    // Паз открыт с одной стороны; четверть по кромке — с двух, её берём, только если пазов нет.
+    let open = 0;
+    for (let k = 0; k < 3; k++) if (mx[k] - mn[k] < ext[0] - eps) open += (Math.abs(mn[k] - lo[k]) < eps) + (Math.abs(mx[k] - hi[k]) < eps);
     for (const t of list) for (const p of t) out.push(...p);
     // «Рассеиватель»: светящийся прямоугольник вровень с пластью на открытой стороне паза
     for (let k = 0; k < 3; k++) {
@@ -2718,8 +2730,13 @@ function grooveGeometry(geo0) {
       const q = [P(mn[a], mn[b]), P(mx[a], mn[b]), P(mx[a], mx[b]), P(mn[a], mx[b])];
       out.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
     }
+    // Паз под заднюю стенку (3–4 мм) уже светодиодного — он в конце очереди.
+    found.push({ out, rank: (open === 1 ? 0 : 2) + (ext[1] < 5 ? 1 : 0), len: ext[0] });
   }
-  if (!out.length) return null;
+  if (!found.length) return null;
+  found.sort((a, b) => a.rank - b.rank || b.len - a.len);
+  const out = [];
+  for (const f of found.slice(0, Math.max(1, want))) for (const x of f.out) out.push(x);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
   return g;

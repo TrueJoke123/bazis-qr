@@ -829,7 +829,7 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 }
 
 /* Сборочный чертёж (как образец): A4 альбомный, ГОСТ тип А */
-.sc { display: flex; flex-direction: column; gap: 18px; align-items: center; }
+.sc { display: flex; flex-direction: column; gap: 18px; align-items: safe center; }
 .sc-sheet { width: 281mm; min-height: 194mm; background: #fff; color: #111; padding: 7mm 8mm 5mm; box-shadow: 0 4px 24px #0002; display: flex; flex-direction: column;
   font-family: var(--gost); font-style: italic; letter-spacing: .15px; position: relative; break-after: page; page-break-after: always; }
 .sc-sheet:last-child { break-after: auto; page-break-after: auto; }
@@ -846,6 +846,7 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sct th { text-align: left; font-weight: 700; color: #555; border-bottom: 1.2px solid #333; padding: 2px 4px; }
 .sct td { padding: 1.4px 4px; border-bottom: .5px solid #ddd; vertical-align: top; }
 .sct td:last-child, .sct th:last-child { text-align: right; }
+.sct tr.grp { display: table-row; position: static; }
 .sct tr.grp td { font-weight: 700; padding-top: 4px; border-bottom: 1px solid #999; }
 .sct tr.enote td { text-align: right; color: #777; font-size: 9px; border-bottom: 0; }
 .sct tr.tot td { font-weight: 700; border-top: 1px solid #333; }
@@ -884,12 +885,45 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sc-body.cols2 { grid-template-columns: 1fr 1fr; }
 .sct tr.grp td, .sct tr.enote td { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 0; }
 .sct tr.enote td { text-align: right; }
-.sct.pt tr:not(.grp):not(.enote) td:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 0; width: 46%; }
+.sct.pt tr:not(.grp):not(.enote):not(.glue) td:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 0; width: 46%; }
 .sct { font-size: 10px; } .sct td { padding: 1px 4px; } .sc-tabs h3 { margin: 5px 0 2px; }
 .sc-body.solo .sc-view { height: 146mm; }
 /* Листы сборочного печатаются альбомным A4 всегда (и по Ctrl+P) — именованная страница, другие вкладки не трогает */
 @page asm { size: A4 landscape; margin: 7mm; }
 @media print { .sc-sheet { page: asm; } }
+/* Листы деталей, «Деталировка», бланки стекла и зеркал (js/sheets.js) */
+.sc-ruler { position: absolute; left: -9999px; top: 0; visibility: hidden; }
+.sc-body.part { grid-template-columns: 155mm 105mm; }
+.pd-draw { border: .8px solid #bbb; padding: 2mm; display: grid; place-items: center; min-height: 100mm; }
+.pd-draw svg { width: 100%; height: auto; max-height: 132mm; }
+.sct.pd td, .sct.pd th { text-align: left; white-space: normal; }
+.sct.pd.kv td:first-child { white-space: nowrap; color: #555; width: 1%; padding-right: 10px; }
+.sc-body.part .sc-tabs > :first-child, .sc-body.cols2 .sc-tabs > :first-child { margin-top: 0; }
+.pd-e { display: inline-block; width: 12px; height: 4px; margin-right: 5px; vertical-align: middle; }
+.pd-n { font-size: 9px; color: #666; margin: 4px 0 0; line-height: 1.2; }
+.sct tr.glue td { white-space: normal !important; max-width: none !important; text-align: left; color: #444; font-size: 9.5px; }
+.sc-lazy .sc-sheet { content-visibility: auto; contain-intrinsic-size: 281mm 194mm; }
+.sh-set { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 10px 0 16px; }
+.sh-set label { display: inline-flex; align-items: center; gap: 6px; } .sh-set select { width: auto; max-width: 260px; margin: 0; } .sh-set input { width: auto; margin: 0; }
+.bf { display: grid; grid-template-columns: 2fr 2fr 1.4fr 1fr 1fr; gap: 2mm 4mm; margin: 2mm 0 4mm; }
+.bf span { display: block; font-size: 9.5px; color: #666; }
+.bf b { display: block; font-size: 13px; font-weight: 700; min-height: 18px; border-bottom: 1px solid #333; outline: 0; overflow-wrap: anywhere; }
+.bf-note { grid-column: 1 / -1; }
+.sct.bt { font-size: 11px; } .sct.bt th, .sct.bt td { border: .7px solid #777; padding: 3px 4px; text-align: left; white-space: normal; overflow-wrap: anywhere; vertical-align: middle; outline: 0; }
+.sct.bt th { overflow-wrap: normal; color: #333; font-size: 10px; }
+.sct.bt .c-pos { width: 16mm; } .sct.bt .c-h, .sct.bt .c-w, .sct.bt .c-t, .sct.bt .c-q, .sct.bt .c-s { text-align: center; width: 15mm; } .sct.bt .c-q { width: 10mm; }
+.sct.bt [data-c]:focus, .bf b:focus { background: #f3e8ff; box-shadow: inset 0 0 0 1.5px #a855f7; }
+@media screen { .sct.bt [data-c], .bf b { cursor: text; } .sct.bt [data-c]:hover, .bf b:hover { background: #faf5ff; } .sct.bt .mod { background: #fff7d6; } }
+.sct.bt th.noprint, .sct.bt td.noprint { border: 0; width: 8mm; }
+.bx { background: none; border: 0; color: #b91c1c; padding: 2px 6px; font-size: 13px; min-height: 0; cursor: pointer; }
+.sct.bt .bn { text-align: center; color: #666; padding: 8px; border: .7px solid #777; width: auto; }
+.bs { display: flex; gap: 20mm; margin: 10mm 0 2mm; font-size: 12px; } .bs span { flex: 1; border-bottom: 1px solid #333; padding-bottom: 1mm; }
+.sc-blank .sc-foot { margin-top: auto; }
+.sc-body.sk4 { grid-template-columns: 1fr 1fr; gap: 3mm; }
+.sk { border: .8px solid #bbb; padding: 2mm; height: 76mm; display: flex; flex-direction: column; overflow: hidden; }
+.sk b { font-size: 12px; } .sk small { font-size: 10px; color: #555; } .sk .warn { color: #b91c1c; }
+.skd { flex: 1; min-height: 0; } .skd svg { width: 100%; height: 100%; max-height: none; }
+@media print { .sc-lazy .sc-sheet { content-visibility: visible; } .sc-blank { height: auto; min-height: 190mm; overflow: visible; } .sc-ruler { display: none; } }
 .tbl.blist { margin-top: 14px; } .tbl.blist td { vertical-align: middle; } .tbl.blist tr td:first-child b { color: #dc2626; }
 
 /* Управление → История обновлений */
@@ -1218,3 +1252,41 @@ body.nocube #canvas canvas.viewcube { display: none; }
 
 /* Главная в две колонки: прокручиваются сами колонки, у страницы лишней полосы нет (иначе мелькает при появлении). */
 @media (min-width: 1001px) { #home:has(> .homegrid) { overflow: hidden; } }
+
+/* ---- Меню вкладок «⋮», прозрачность детали, углы открывания ---- */
+.tabmenu { position: fixed; z-index: 400; background: var(--panel) !important; display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 210px; max-height: calc(100vh - 90px); overflow-y: auto; border-radius: 16px; animation: riseIn .2s var(--ease); }
+.tabmenu[hidden] { display: none; }
+.tabmenu button { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: var(--ink); border-radius: 10px; padding: 9px 12px; font-size: 14px; font-weight: 600; text-align: left; }
+.tabmenu button:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tabmenu button.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+#tabMore { display: inline-flex; align-items: center; gap: 4px; }
+#tabMore .tx:empty { display: none; }
+.card .oprow { margin-top: 12px; font-size: 13px; color: var(--muted); padding: 0; }
+.card .seg2.mdeg { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); border-radius: 14px; }
+.card .seg2.mdeg button { padding: 6px 2px; }
+
+/* Рендер: свет, вид, четыре сцены */
+.photo-dlg .ph-set { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 9px 16px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.photo-dlg .ph-set label { display: flex; align-items: center; gap: 7px; }
+.photo-dlg .ph-set label > span { color: var(--muted); }
+.photo-dlg .ph-set select { padding: 6px 8px; font-size: 13px; max-width: 190px; }
+.photo-dlg .ph-set button { padding: 6px 11px; font-size: 13px; }
+.photo-dlg .ph-n { display: flex; gap: 4px; }
+.photo-dlg .ph-k { width: 130px; padding: 0; accent-color: #fff; height: 8px; border-radius: 4px; appearance: none; background: linear-gradient(90deg, #ffb46b, #fff3e2 60%, #d7e6ff); }
+.photo-dlg .ph-k::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); cursor: grab; }
+.photo-dlg .ph-kv { min-width: 52px; font-variant-numeric: tabular-nums; }
+.photo-dlg.busy .ph-set { opacity: .45; pointer-events: none; }
+.photo-dlg .ph-cell { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.photo-dlg .ph-pic { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; min-height: 0; }
+.photo-dlg .ph-cap { position: absolute; left: 8px; bottom: 8px; padding: 3px 9px; border-radius: 8px; font-size: 12px; color: #fff; background: rgba(0, 0, 0, .55); pointer-events: none; max-width: calc(100% - 16px); }
+.photo-dlg .ph-view.four { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 8px; }
+.photo-dlg .four .ph-cell { border: 2px solid var(--line); border-radius: 12px; overflow: hidden; cursor: pointer; }
+.photo-dlg .four .ph-cell.on, .photo-dlg .four .ph-cell.now { border-color: var(--accent); }
+.photo-dlg .four .ph-img { border-radius: 0; box-shadow: none; }
+@media (max-width: 640px) {
+  .photo-dlg .ph-set { padding: 8px 10px; gap: 7px 10px; }
+  .photo-dlg .ph-set label { flex: 1 1 45%; }
+  .photo-dlg .ph-set select { flex: 1; min-width: 0; max-width: none; }
+  .photo-dlg .ph-kl { flex-basis: 100% !important; } .photo-dlg .ph-k { flex: 1; }
+  .photo-dlg .ph-view { padding: 6px; } .photo-dlg .ph-cap { font-size: 10.5px; left: 4px; bottom: 4px; }
+}
