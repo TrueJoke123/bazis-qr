@@ -6,6 +6,7 @@ import { renderSmeta } from './smeta.js';
 import * as api from './backend.js';
 import { initI18n } from './i18n.js';
 import { applyLayout, startLayoutEdit } from './layout.js';
+import { makeOrb, mountOrbs } from './orb.js';
 
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -148,7 +149,7 @@ async function refreshMe() {
   try { me = await api.myProfile(); } catch { me = null; }
   if (me) try { api.joinPresence(me); } catch { /* realtime недоступен */ }
   updateAcc();
-  { const br = $('#bRender'); if (br) br.hidden = !(me && me.role === 'admin') || !(viewer && viewer.setRender); }
+  { const br = $('#bRender'); if (br) br.hidden = !(viewer && viewer.setRender); }
   smetaVisible();
   return me;
 }
@@ -420,7 +421,7 @@ async function sharePng(url, info) {
   let u = url; while (u.length > 10 && g.measureText(u).width > W2 - 200) u = u.slice(0, -2);
   g.fillText(u === url ? u : u + '…', W2 / 2, y);
   g.fillStyle = '#141a26'; g.font = '800 34px "GOST A", Arial Narrow, Arial';
-  g.fillText('PROFI3D', W2 / 2, H2 - 110);
+  g.fillText('PROFI.3D', W2 / 2, H2 - 110);
   return new Promise(ok => c.toBlob(ok, 'image/png'));
 }
 function fileName(s) { return String(s).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'model'; }
@@ -628,7 +629,7 @@ function coopEdit() {
 // ---------------------------------------------------------------- «Скачать программы»: добавляют админы, скачивают все (schema7.sql)
 const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
 async function programsPage() {
-  $('#home').hidden = false; START_PAGE = false;
+  $('#home').hidden = false;
   const admin = me && me.role === 'admin';
   $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
   let list = [], fail = '';
@@ -641,7 +642,7 @@ async function programsPage() {
       <div class="sacts">${x.file_path ? `<button class="btn sm grad" data-dl="${x.id}">${ICON.down}<span>Скачать${x.file_size ? ' · ' + fmtSize(x.file_size) : ''}</span></button>` : ''}
         ${x.url ? `<a class="btn sm ${x.file_path ? 'ghost' : 'grad'}" href="${esc(x.url)}" target="_blank" rel="noopener">${ICON.down}<span>${x.file_path ? 'Другая ссылка' : 'Скачать'}</span></a>` : ''}<span class="sp"></span>
         ${admin ? `<button class="btn sm ghost" data-ed="${x.id}">Изменить</button><button class="btn sm ghost" data-rm="${x.id}">Удалить</button>` : ''}</div></div>`;
-  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${admin ? 'Добавляют и меняют только администраторы' : 'PROFI3D'}</small><h1>Скачать программы</h1></div><span class="sp"></span>
+  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${admin ? 'Добавляют и меняют только администраторы' : 'PROFI.3D'}</small><h1>Скачать программы</h1></div><span class="sp"></span>
       ${admin ? `<button class="btn grad sm" id="prAdd">＋ <span>Добавить программу</span></button>` : ''}</div>
     <div class="slist">${list.map(card).join('') || '<p class="muted">Пока пусто.</p>'}</div></div>`;
   if (admin) $('#prAdd').onclick = () => programEdit({ visible: true });
@@ -717,9 +718,9 @@ async function feedInit() {
 }
 
 function landing() {
-  START_PAGE = true; applyStyle();
+  applyStyle();
   $('#home').innerHTML = withFeed(`<div class="hero">
-    <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
+    ${heroLogo()}
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
     <p class="lead">Выгрузите модель скриптом PROFI3D — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
     <p><a class="btn ghost big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a></p>
@@ -731,18 +732,18 @@ function landing() {
       <div class="feat" style="animation-delay:.36s"><span class="ic">${ICON.qr}</span><b>Бирки и чек-лист</b><span>QR на каждую деталь, чертёж с присадкой, сборка по сканеру.</span></div>
     </div>${COOP_HTML}</div>`);
   bindAuth($('#home'), () => { location.href = './'; });
-  coopInit(); feedInit();
+  mountOrbs($('#home')); coopInit(); feedInit();
 }
 
 // Стартовая страница (для вошедших): приветствие и входы во все разделы. Логотип и «Домой» ведут сюда.
 function startPage() {
-  START_PAGE = true; applyStyle();
+  applyStyle();
   const admin = me.role === 'admin';
   const tile = (id, ic, t, s, href) => href
     ? `<a class="stile" href="${href}" id="${id}">${ic}<b>${t}</b><span>${s}</span></a>`
     : `<button class="stile" id="${id}">${ic}<b>${t}</b><span>${s}</span></button>`;
   $('#home').innerHTML = withFeed(`<div class="hero start">
-    <div class="cube3d"><div class="c"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div></div>
+    ${heroLogo()}
     <h1>Здравствуйте, <b>${esc(me.first_name || me.display_name || me.login)}</b></h1>
     <p class="lead">Мебель из Базиса и PRO100 в 3D: ссылки и QR для клиентов, детали, чертежи, бирки и сборка для цеха.</p>
     <div class="stiles">
@@ -756,7 +757,7 @@ function startPage() {
       ${admin ? tile('stScr', ICON.down, 'Скрипты', 'Бесплатные и платные скрипты для Базиса, заказ своего (пока видят только админы)', './?scripts=1') : ''}
       ${admin ? tile('stAdm', ICON.list, 'Управление', 'Пользователи, модели, поддержка (админ)', './?admin=1') : ''}
     </div>${COOP_HTML}</div>`);
-  coopInit(); feedInit();
+  mountOrbs($('#home')); coopInit(); feedInit();
   $('#stBazis').onclick = () => dialog(`<h2>Загрузка из Базиса</h2>
     <ol class="steps"><li>Скачайте скрипт и положите его в папку скриптов Базиса.</li><li>Откройте модель в Базисе и запустите скрипт «PROFI3D_Выгрузка».</li><li>Войдите в аккаунт — модель появится в «Мои работы». Новые версии скрипт ставит сам.</li></ol>
     <p><a class="btn grad big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
@@ -1088,20 +1089,20 @@ async function allFolders(key) {
 function effectiveTheme() {
   const t = document.documentElement.dataset.theme;
   if (t === 'light' || t === 'dark') return t;
-  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return 'dark';                                       // основная тема — тёмная
 }
 // Оформление хранится в атрибутах <html>: data-theme (light|dark), data-neon (on|off — свой для каждой темы),
 // data-ui (icons — значки, text — надписи, both — оба). Начальные значения ставит скрипт в <head> index.html.
 const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } }, del: k => { try { localStorage.removeItem(k); } catch { /* ok */ } } };
-const neonOn = t => LS.get('bqr-neon-' + t) === '1';   // по умолчанию неон выключен
-// Стартовая страница (вход / регистрация, без аккаунта): светлая — как есть, без неона; тёмная — всегда оранжевый неон.
-let START_PAGE = false;
+const neonOn = t => LS.get('bqr-neon-' + t) !== '0';   // по умолчанию неон включён
+const HEX = /^#[0-9a-f]{6}$/i;
 function applyStyle() {
   const d = document.documentElement, t = effectiveTheme();
-  if (START_PAGE) {
-    d.dataset.neon = t === 'dark' ? 'on' : 'off';
-    if (t === 'dark') d.style.setProperty('--neon', '#ff9a1f');
-  } else d.dataset.neon = neonOn(t) ? 'on' : 'off';
+  d.dataset.neon = neonOn(t) ? 'on' : 'off';
+  const pg = LS.get('bqr-bgpage-' + t), sc = LS.get('bqr-scroll');   // свой фон страниц (у каждой темы свой) и цвет прокрутки
+  if (HEX.test(pg || '')) { d.dataset.pg = '1'; d.style.setProperty('--pg', pg); }
+  else { delete d.dataset.pg; d.style.removeProperty('--pg'); }
+  if (HEX.test(sc || '')) d.style.setProperty('--scroll', sc); else d.style.removeProperty('--scroll');
   const bg = LS.get('bqr-bg3d');                         // свой фон 3D (и рендера); нет — как в теме
   if (bg && /^#[0-9a-f]{6}$/i.test(bg)) { d.style.setProperty('--bg3d', bg); d.style.setProperty('--bg3d-base', bg); }
   else { d.style.removeProperty('--bg3d'); d.style.removeProperty('--bg3d-base'); }
@@ -1134,8 +1135,14 @@ function syncStylePop() {
   const bg = LS.get('bqr-bg3d') || '';
   pop.querySelectorAll('#stBg button').forEach(b => b.classList.toggle('on', b.dataset.c === bg));
   const bi = $('#stBg input'); if (bi && bg) bi.value = bg;
+  for (const [sel, key] of [['#stPg', 'bqr-bgpage-' + t], ['#stSc', 'bqr-scroll']]) {
+    const cur = LS.get(key) || '', inp = $(sel + ' input');
+    pop.querySelectorAll(sel + ' button').forEach(b => b.classList.toggle('on', b.dataset.c === cur));
+    if (inp && cur) inp.value = cur;
+  }
 }
 const BG3D = ['', '#ffffff', '#eef0f3', '#e4dccf', '#9aa3ad', '#2b2f36', '#000000'];
+const BGPAGE = ['', '#000000', '#0d0716', '#0c1220', '#1b1d22', '#ffffff', '#f3eefb', '#efe9e1'];
 function initTheme() {
   const btn = $('#themeBtn');
   themeLabel();
@@ -1143,10 +1150,6 @@ function initTheme() {
     setTheme(effectiveTheme() === 'dark' ? 'light' : 'dark');
     btn.animate([{ transform: 'rotate(-90deg) scale(.6)' }, { transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
   };
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
-    if (LS.get('bqr-theme')) return;                   // тему выбрали вручную — системную не слушаем
-    setTheme(e.matches ? 'dark' : 'light', false);
-  });
   // Панель «Оформление»: тема, неон вкл/выкл (отдельно для светлой и тёмной), цвет неона, значки/надписи.
   const pop = $('#stylePop'), sb = $('#styleBtn');
   if (pop && sb) {
@@ -1167,6 +1170,24 @@ function initTheme() {
     const pickBg = c => { if (c) LS.set('bqr-bg3d', c); else LS.del('bqr-bg3d'); applyStyle(); };
     $('#stBg').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pickBg(b.dataset.c); };
     $('#stBg input').oninput = e => pickBg(e.target.value);
+    // Фон страниц. Светлый цвет включает светлую тему, тёмный — тёмную: иначе текст не прочитать.
+    $('#stPg').innerHTML = BGPAGE.map(c => `<button type="button" data-c="${c}" class="${c ? '' : 'auto'}" style="--c:${c || 'transparent'}" title="${c ? 'Фон ' + c : 'Как в теме'}"></button>`).join('') +
+      '<input type="color" title="Свой цвет фона">';
+    const pickPg = c => {
+      if (!c) { LS.del('bqr-bgpage-' + effectiveTheme()); return applyStyle(); }
+      const n = parseInt(c.slice(1), 16), lum = ((n >> 16) * .299 + (n >> 8 & 255) * .587 + (n & 255) * .114) / 255;
+      const t = lum < .5 ? 'dark' : 'light';
+      LS.set('bqr-bgpage-' + t, c);
+      if (t !== effectiveTheme()) setTheme(t); else applyStyle();
+    };
+    $('#stPg').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pickPg(b.dataset.c); };
+    $('#stPg input').oninput = e => pickPg(e.target.value);
+    // Полоса прокрутки: по умолчанию — цвет неона.
+    $('#stSc').innerHTML = ['', ...NEONS.slice(1), '#8a8a8a'].map(c => `<button type="button" data-c="${c}" style="--c:${c || 'var(--neon)'}" title="${c ? 'Цвет ' + c : 'Как неон'}"></button>`).join('') +
+      '<input type="color" title="Свой цвет прокрутки">';
+    const pickSc = c => { if (c) LS.set('bqr-scroll', c); else LS.del('bqr-scroll'); applyStyle(); };
+    $('#stSc').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pickSc(b.dataset.c); };
+    $('#stSc input').oninput = e => pickSc(e.target.value);
   }
   applyStyle();
   initTips();
@@ -1242,7 +1263,7 @@ function showTab(t) {
   if (t === 'parts') renderParts();
   if (t === 'spec') renderSpec();
   if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
-  if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'PROFI3D',
+  if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'PROFI.3D',
     logo: drawLogo(), url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b) });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
@@ -1294,11 +1315,12 @@ function partCard(p) {
     if (a === 'hide') { viewer.select(null); partCard(null); viewer.setHidden([p], true); refreshTree(); toast(`Скрыто: ${esc(p.label || p.name)} · <u data-undo>вернуть</u>`, 4000); lastHidden = [p]; }
     if (a === 'mover') {
       const mi = viewer.manualInfo(p);
-      if (mi) { viewer.setManual(p, { open: !mi.open }); partCard(p); }
+      if (mi) { viewer.setManual(p, { open: !mi.open }); animChanged(); partCard(p); }
       else { viewer.toggleMover(viewer.moverOf(p)); setTimeout(() => partCard(p), 50); }
     }
-    if (a === 'mside') { viewer.setManual(p, { side: e.target.dataset.v }); partCard(p); }
-    if (a === 'mdeg') { viewer.setManual(p, { deg: +e.target.dataset.v, open: true }); partCard(p); }
+    if (a === 'mside') { viewer.setManual(p, { side: e.target.dataset.v }); animChanged(); partCard(p); }
+    if (a === 'mdeg') { viewer.setManual(p, { deg: +e.target.dataset.v, open: true }); animChanged(); partCard(p); }
+    if (a === 'mreset') { viewer.clearManual(p); animChanged(); partCard(p); }
     if (a === 'msee') { viewer.setSee(p, !viewer.manualInfo(p).see); partCard(p); }
   };
 }
@@ -1315,14 +1337,14 @@ function moverBtn(p) {
 }
 
 // Ручное открывание фасада без анимации из Базиса: сторона петель, угол, прозрачность.
-const M_SIDES = [['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['bottom', 'Снизу']], M_DEG = [5, 10, 60, 120];
+const M_SIDES = [['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['bottom', 'Снизу']], M_DEG = [60, 90, 110, 120];
 function manualBox(p) {
   const mi = viewer.manualInfo(p);
   if (!mi || !(mi.front || mi.moved)) return '';
   const b = (act, v, t, on) => `<button data-act="${act}" data-v="${v}"${on ? ' class="on" aria-pressed="true"' : ''}>${t}</button>`;
   return `<div class="mo"><span>Петли</span><div class="seg2">${M_SIDES.map(([v, t]) => b('mside', v, t, mi.side === v)).join('')}</div>
     <span>Угол</span><div class="seg2">${M_DEG.map(v => b('mdeg', v, v + '°', mi.moved && mi.deg === v)).join('')}</div>
-    <span>Вид</span><div class="seg2">${b('msee', 1, 'Прозрачный', mi.see)}</div></div>`;
+    <span>Вид</span><div class="seg2">${b('msee', 1, 'Прозрачный', mi.see)}${mi.saved ? b('mreset', 1, 'Сбросить') : ''}</div></div>`;
 }
 
 // ------------------------------------------------------------ скрыть объекты (дерево по пути из Базиса)
@@ -1689,33 +1711,75 @@ function rememberBrand(b) {
 }
 const drawLogo = () => (BRAND.draw ? BRAND.logo : '');
 // Логотип дорисовывается в уже открытый экран загрузки, как только становится известен.
+// Экран загрузки модели: шар (или логотип владельца), полоса и этапы с процентами.
+// Внутри этапа процент плавно подползает к его концу, переход — когда этап правда закончен.
+const LOAD = { el: null, orb: null, p: 0, to: 0, t: 0 };
 function paintLoading() {
-  const box = document.querySelector('#canvas .loading'); if (!box) return;
-  const old = box.querySelector('.ldlogo'), src = BRAND.load ? BRAND.logo : '';
-  if (old && old.getAttribute('src') === src) return;
-  if (old) old.remove();
-  if (src) box.insertAdjacentHTML('afterbegin', `<img class="ldlogo" src="${esc(src)}" alt="${esc(BRAND.name)}">`);
+  const box = LOAD.el && LOAD.el.querySelector('.lsmark'); if (!box) return;
+  const src = BRAND.load ? BRAND.logo : '', old = box.querySelector('.ldlogo');
+  if (src ? old && old.getAttribute('src') === src : LOAD.orb && LOAD.orb.parentNode === box) return;
+  box.textContent = ''; LOAD.orb = null;
+  if (src) box.innerHTML = `<img class="ldlogo" src="${esc(src)}" alt="${esc(BRAND.name)}">`;
+  else box.append(LOAD.orb = makeOrb({ size: 300, progress: 0 }));
+  drawLoad();
+}
+function drawLoad() {
+  if (!LOAD.el) return;
+  LOAD.el.querySelector('.lsbar i').style.transform = `scaleX(${(LOAD.p / 100).toFixed(3)})`;
+  LOAD.el.querySelector('.lspct').textContent = Math.round(LOAD.p) + '%';
+  if (LOAD.orb) LOAD.orb.setProgress(LOAD.p / 100);
+}
+function loadStep(p, to, text) {
+  if (LOAD.el) {
+    LOAD.p = Math.max(LOAD.p, p); LOAD.to = to;
+    LOAD.el.querySelector('.lstext').textContent = text;
+    drawLoad();
+  }
+  return new Promise(r => setTimeout(r, 30));           // дать экрану обновиться перед тяжёлой работой
+}
+function hideLoading(delay = 0) {
+  const el = LOAD.el; if (!el) return;
+  LOAD.el = LOAD.orb = null; clearInterval(LOAD.t);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, delay);
 }
 function showLoading() {
   document.body.classList.add('has-model');
   if (CLIENT) document.body.classList.add('client');
   $('#tab-3d').hidden = false;
-  if (!document.querySelector('#canvas .loading')) $('#canvas').innerHTML = `<div class="loading">${DOTS}<b>Загружаем модель…</b></div>`;
+  if (!LOAD.el) {
+    const el = document.createElement('div'); el.className = 'loadscr'; el.setAttribute('role', 'status');
+    el.innerHTML = '<div class="lsmark"></div><div class="lsbar"><i></i></div><div class="lsline"><span class="lstext"></span> <span class="lspct"></span></div>';
+    document.body.append(el);
+    Object.assign(LOAD, { el, orb: null, p: 0, to: 0 });
+    clearInterval(LOAD.t);
+    LOAD.t = setInterval(() => { if (LOAD.p < LOAD.to - .3) { LOAD.p += (LOAD.to - LOAD.p) * .05; drawLoad(); } }, 120);
+    loadStep(2, 26, 'Чтение файла модели…');
+    if (!showLoading.on) { showLoading.on = true; window.addEventListener('unhandledrejection', () => hideLoading()); }
+  }
   paintLoading();
 }
 // До ответа сервера берём логотип из прошлого открытия этой же ссылки.
 function earlyBrand() { const c = store.get(brandKey, null); if (c && LOGO_RE.test(c.logo || '')) Object.assign(BRAND, c); }
 
+// Кнопка «Открыть»: анимация из Базиса и заданная вручную на сайте.
+function openBtn() {
+  const b = $('#bOpen'), n = v => (v && v.length) || 0;
+  b.hidden = !(viewer && n(viewer.movers) + n(viewer.manual));
+  const on = !!(viewer && viewer.opened);
+  b.classList.toggle('on', on); (b.querySelector('.tx') || b).textContent = on ? 'Закрыть' : 'Открыть';
+}
 async function openModel(id, opts = {}) {
   showLoading();
   const data = opts.data || await loadModel(id);
   if (data) api.logVisit(opts.supaId || null, CLIENT);
   if (!data) {
+    hideLoading();
     $('#tab-3d').hidden = true;
     $('#home').hidden = false;
     $('#home').innerHTML = `<div class="doc empty"><h1>Модель не найдена</h1><p class="muted">${esc(id)}</p><p><a href="./${W ? '?w=' + W : ''}">← Все модели</a></p></div>`;
     return;
   }
+  await loadStep(28, 54, 'Построение деталей…');
   model = prepare(data);
   model.supaShare = opts.share || null;   // код ссылки для клиента/цеха (?s=)
   model.supaId = opts.supaId || null;
@@ -1728,17 +1792,19 @@ async function openModel(id, opts = {}) {
     b.hidden = !p; if (p) b.onclick = () => toB3d(opts.supaId, model.name); }
   if (CLIENT) { $('#accBtn').hidden = true; $('#bHoles').hidden = true; document.querySelector('.brand').removeAttribute('href'); }
   updateReg();
-  document.title = model.name + ' — PROFI3D';
+  document.title = model.name + ' — PROFI.3D';
   $('#title').textContent = model.name + (model.order ? ' · ' + model.order : '');
   blockOptions($('#blockSel')); blockOptions($('#pBlock'));
   { const nc = model.own.filter(isCurved).length; if (nc) $('#pBlock').insertAdjacentHTML('beforeend', `<option value="\u0001curved">⌒ Фигурные детали · ${nc} дет.</option>`); }
 
   try {
+    await loadStep(56, 82, 'Текстуры и материалы…');
     const { Viewer } = await import('./viewer.js');
     // надписи в 3D рисуются на canvas — ждём шрифт ГОСТ (не дольше 1,5 с), иначе подписи будут запасным шрифтом
     if (document.fonts) await Promise.race([Promise.all([document.fonts.load("700 40px 'GOST A'"), document.fonts.load("600 25px 'GOST A'")]).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
     if (viewer && viewer.dispose) { try { viewer.dispose(); } catch { /* ok */ } }
     $('#canvas').innerHTML = '';
+    await loadStep(84, 96, 'Фурнитура и крепёж…');
     viewer = new Viewer($('#canvas'), model, p => pick(p));
     window.profi3d = viewer; // для отладки в консоли
     // Дверь открыли двойным щелчком в 3D — обновить надпись кнопки в открытой карточке.
@@ -1747,8 +1813,10 @@ async function openModel(id, opts = {}) {
       if (s && b && viewer.moverOf(s.part) === m) b.outerHTML = moverBtn(s.part);
     };
     matLegend(viewer);
+    loadStep(100, 100, 'Модель готова'); hideLoading(450);
     requestAnimationFrame(applyLayout);   // свои места панелей (легенда и куб появляются вместе с 3D)
   } catch (e) {
+    hideLoading();
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
     viewer = { select() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, manualInfo() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
   }
@@ -1765,9 +1833,9 @@ async function openModel(id, opts = {}) {
     bb.onclick = () => { const pop = bb.closest('.pop'); if (pop) pop.classList.remove('open'); go($('#blockSel').value || ''); };
     if (params.has('build') && !CLIENT) setTimeout(() => go(params.get('build') || ''), 900);
   }
-  // «Рендер» — только для админов
+  // «Рендер» — для всех
   { const br = $('#bRender');
-    br.hidden = !(me && me.role === 'admin') || !viewer.setRender;
+    br.hidden = !viewer.setRender;
     br.classList.remove('on');
     br.onclick = () => openPhotoRender();
   }
@@ -1776,10 +1844,8 @@ async function openModel(id, opts = {}) {
   $('#bHoles').onclick = e => { e.target.classList.toggle('on'); viewer.toggleHoles(e.target.classList.contains('on')); };
   $('#bFurn').onclick = e => { e.target.classList.toggle('on'); viewer.toggleFurn(e.target.classList.contains('on')); };
   $('#explode').oninput = e => viewer.setExplode(e.target.value / 100 * 0.8);
-  if (viewer.movers && viewer.movers.length) {
-    $('#bOpen').hidden = false;
-    $('#bOpen').onclick = () => { const on = !viewer.opened; viewer.setOpen(on); $('#bOpen').classList.toggle('on', on); ($('#bOpen .tx') || $('#bOpen')).textContent = on ? 'Закрыть' : 'Открыть'; };
-  }
+  openBtn();
+  $('#bOpen').onclick = () => { viewer.setOpen(!viewer.opened); openBtn(); };
   { const bn = $('#bNotes'); if (bn) { bn.hidden = !noteSrc(); bn.onclick = () => notesDialog(); } }
   // «Выноска»: подписи с линией к детали, сохраняются в модели (callouts.js, schema-callouts.sql).
   { const bc = $('#bCallout');
@@ -1818,9 +1884,11 @@ async function openModel(id, opts = {}) {
   }
   // Кнопки навигации 3D (повернуть / приблизить / сдвинуть). Удержание — повтор.
   { const pad = $('#navPad'), bn = $('#bNav');
-    const show = on => { pad.hidden = !on; bn.classList.toggle('on', on); LS.set('bqr-navpad', on ? '1' : '0'); };
-    show(LS.get('bqr-navpad') !== '0');
-    bn.onclick = () => show(pad.hidden);
+    // На телефоне крестик и куб видов при открытии скрыты: место нужно модели. Включаются этой же кнопкой.
+    const phone = matchMedia('(max-width: 700px), (pointer: coarse) and (max-height: 500px)').matches;
+    const show = on => { pad.hidden = !on; bn.classList.toggle('on', on); document.body.classList.toggle('nocube', phone && !on); };
+    show(phone ? false : LS.get('bqr-navpad') !== '0');
+    bn.onclick = () => { show(pad.hidden); if (!phone) LS.set('bqr-navpad', pad.hidden ? '0' : '1'); };
     pad.querySelectorAll('[data-nav]').forEach(b => {   // ＋/－ (удержание — повтор)
       let t = null;
       const act = () => { const k = b.dataset.nav; if (k === 'fit') viewer.fit('keep'); else if (viewer.nudge) viewer.nudge(k); };
@@ -2351,7 +2419,7 @@ async function openSupaModel(uuid) {
   const brand = api.brandOfModel(uuid).then(b => { rememberBrand(b); return b; }).catch(() => null);
   try { m = await api.getModel(uuid); } catch { /* нет доступа / нет сети */ }
   if (!m) {
-    document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
+    hideLoading(); document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
     $('#home').innerHTML = `<div class="doc empty"><h1>Модель не найдена</h1><p class="muted">Возможно, нужно войти.</p><p><a href="./?my=1">← Мои работы</a></p></div>`;
     return;
   }
@@ -2364,20 +2432,46 @@ async function openSupaModel(uuid) {
 
 // Модель по секретному коду ссылки (клиент/цех, без входа). ?s=<code>, ?f=1 — полный вид.
 // «Обзор» (js/review.js): кнопка видна, если обзор настроен; владельцу/админу — всегда (чтобы настроить).
+// В models.review лежат и «Обзор» (intro, steps), и заданная на сайте анимация фасадов (anim).
+let REV = { id: null, edit: false, data: null, t: 0 };
+async function saveRev(patch) {
+  const R0 = REV, d = { ...(R0.data || {}), ...patch };
+  if (!d.steps || !d.steps.length) { d.steps = []; d.intro = ''; }
+  if (!d.anim || !d.anim.length) delete d.anim;
+  const val = d.steps.length || d.anim ? d : null;
+  await api.setReview(R0.id, val);
+  R0.data = val;
+}
+// Открывание поменяли в карточке: владелец и админ — сразу сохраняем в модель, остальные меняют только у себя.
+function animChanged() {
+  openBtn();
+  const R0 = REV; if (!R0.edit || !R0.id || !viewer.animState) return;
+  clearTimeout(R0.t);
+  R0.t = setTimeout(async () => {
+    if (R0 !== REV) return;
+    try { await saveRev({ anim: viewer.animState() }); toast('✓ Анимация сохранена в модели'); }
+    catch (e) { toast('Анимация не сохранилась: ' + e.message); }
+  }, 900);
+}
 function setupReview(review, canEdit, id) {
+  REV = { id, edit: !!canEdit && !!id, data: review || null, t: 0 };
+  if (viewer && viewer.applyAnim && review && review.anim) { try { viewer.applyAnim(review.anim); } catch (e) { console.warn('anim', e); } openBtn(); }
   const b = $('#bReview'); if (!b || !viewer || !viewer.blockBoxOf) return;
-  let cur = review && review.steps ? review : null;
-  b.hidden = !(cur && cur.steps.length) && !canEdit;
-  b.classList.toggle('empty', !(cur && cur.steps.length));
+  let cur = review && review.steps && review.steps.length ? review : null;
+  // Обзор не настроен — гостю показываем простой: шкафы по очереди, с открытыми дверями.
+  const auto = () => ({ intro: '', steps: model.blocks.filter(Boolean).map(x => ({ block: x, title: x, store: '', use: '', open: true, sec: 6 })) });
+  b.hidden = !cur && !canEdit && !model.blocks.filter(Boolean).length;
+  b.classList.toggle('empty', !cur && !!canEdit);
   const R = () => import('./review.js');
   const edit = (draft) => R().then(m => m.editReview(model, draft || cur, {
     dialog, closeDialog, toast,
-    save: async v => { await api.setReview(id, v); cur = v; b.classList.toggle('empty', !v); },
+    save: async v => { await saveRev({ intro: (v && v.intro) || '', steps: (v && v.steps) || [] }); cur = v; b.classList.toggle('empty', !v); },
     preview: v => m.playReview(viewer, model, v, { canEdit: true, onEdit: () => edit(v) }),
   }));
   b.onclick = () => {
     if (cur && cur.steps.length) R().then(m => m.playReview(viewer, model, cur, { canEdit, onEdit: () => edit() }));
     else if (canEdit) edit();
+    else R().then(m => m.playReview(viewer, model, auto(), { canEdit: false }));
   };
   if (params.get('review') && cur && cur.steps.length) setTimeout(() => b.click(), 1200);
 }
@@ -2389,7 +2483,7 @@ async function openShared(code, full) {
   api.brandByShare(code).then(b => { if (b && !sh) rememberBrand(b); }).catch(() => {});
   try { sh = await api.modelByShare(code); } catch { /* нет */ }
   if (!sh) {
-    document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
+    hideLoading(); document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
     $('#home').innerHTML = `<div class="doc empty"><h1>Ссылка недействительна</h1><p><a href="./">← На главную</a></p></div>`;
     return;
   }
@@ -2646,19 +2740,27 @@ async function supportAdminList(root) {
 // --- #7 Свой бренд: название и логотип вместо «PROFI3D» (клиент видит их по ссылке).
 // Цвет неона для тёмной темы: из бренда владельца модели (клиент видит его по ссылке) или свой.
 const NEON_RE = /^#[0-9a-f]{6}$/i;
-const NEONS = ['#ff9a1f', '#ffd21f', '#ff3b3b', '#ff3dcf', '#b04dff', '#3d6bff', '#27c4ff', '#2bff88'];
+const NEONS = ['#a855f7', '#ff9a20', '#ffd21f', '#ff3b3b', '#ff3dcf', '#3d6bff', '#27c4ff', '#2bff88'];
+// #ff9a1f был цветом по умолчанию и сохранялся сам — считаем, что цвет не выбирали.
+const ownNeon = c => NEON_RE.test(c || '') && c.toLowerCase() !== '#ff9a1f' ? c : '';
 function setNeon(c, persist) {
-  if (!NEON_RE.test(c || '')) return;
+  if (!ownNeon(c)) return;
   document.documentElement.style.setProperty('--neon', c);
   if (persist) { try { localStorage.setItem('bqr-neon', c); } catch { /* приватный режим */ } }
   if (viewer) viewer.updateTheme();
 }
+// Знак на главной: логотип пользователя или вращающийся шар.
+function heroLogo() {
+  const l = me && me.brand_logo;
+  return l && LOGO_RE.test(l) ? `<img class="herologo" src="${esc(l)}" alt="">` : '<div class="heroorb" data-orb="190"></div>';
+}
 function applyBrand(b) {
   const el = document.querySelector('.brand'); if (!el || !b || (!b.brand && !b.logo)) return;
   const name = b.brand || '';
-  const logo = b.logo ? `<img class="logo" src="${esc(b.logo)}" alt="">` : (el.querySelector('.logo') || {}).outerHTML || '';
-  el.innerHTML = logo + (name ? `<span class="bname">${esc(name)}</span>` : '');
-  el.title = name || 'PROFI3D';
+  const logo = b.logo ? `<img class="logo" src="${esc(b.logo)}" alt="">` : '<span class="logo" data-orb="28" data-small="1"></span>';
+  el.innerHTML = logo + (name ? `<span class="bname">${esc(name)}</span>` : '<span class="bt">PROFI.<b>3D</b></span>');
+  mountOrbs(el);
+  el.title = name || 'PROFI.3D';
   el.classList.add('custom');
   if (model && model.name) document.title = model.name + (name ? ' — ' + name : '');
 }
@@ -2686,9 +2788,9 @@ function brandDialog() {
   let logo = me.brand_logo || '';
   const lo = brandOpts(me.brand_opts || store.get('bqr-brand-opts', null));
   const neon0 = getComputedStyle(document.documentElement).getPropertyValue('--neon').trim() || NEONS[0];
-  let neon = me.brand_neon || neon0;
+  let neon = ownNeon(me.brand_neon) || neon0;
   dialog(`<h2>Профиль и бренд</h2>
-    <p class="muted">Название и логотип показываются в шапке вместо «PROFI3D» — у вас и у клиентов по вашим ссылкам.</p>
+    <p class="muted">Название и логотип показываются в шапке вместо «PROFI.3D» и вместо шара на главной и на экране загрузки — у вас и у клиентов по вашим ссылкам.</p>
     <form class="form" id="brForm">
       ${infoReady() ? infoFields(me) : ''}
       <label>Подпись для клиентов<input name="display" value="${esc(me.display_name || '')}" maxlength="60" placeholder="${esc(me.first_name || me.login)}"></label>
@@ -2698,10 +2800,10 @@ function brandDialog() {
         <button type="button" class="btn sm ghost" id="lDel">Убрать</button></div>
       <label class="chk"><input type="checkbox" name="lLoad"${lo.load ? ' checked' : ''}> Показывать логотип при загрузке модели</label>
       <label class="chk"><input type="checkbox" name="lDraw"${lo.draw ? ' checked' : ''}> Показывать логотип на листах чертежей</label>
-      <label>Цвет неона (тёмная тема)</label>
+      <label>Цвет неона</label>
       <div class="neonpal" id="nPal">${NEONS.map(c => `<button type="button" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
         <input type="color" id="nCustom" title="Свой цвет" value="${esc(neon)}"></div>
-      <div class="neonprev" id="nPrev">${esc(me.brand_name || 'PROFI3D')}</div>
+      <div class="neonprev" id="nPrev">${esc(me.brand_name || 'PROFI.3D')}</div>
       <div class="err"></div>
       <button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button>
     </form>`, box => {
@@ -2718,7 +2820,7 @@ function brandDialog() {
     };
     pal.onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pick(b.dataset.c); };
     nCustom.oninput = () => pick(nCustom.value);
-    f.brand.oninput = () => { nPrev.textContent = f.brand.value.trim() || 'PROFI3D'; };
+    f.brand.oninput = () => { nPrev.textContent = f.brand.value.trim() || 'PROFI.3D'; };
     pick(neon);
     f.onsubmit = async e => {
       e.preventDefault();
@@ -2764,6 +2866,7 @@ function passwordDialog() {
 }
 
 const mid = params.get('m');
+mountOrbs();
 initTheme();
 initI18n();
 { const hb = $('#helpBtn'); if (hb) hb.onclick = helpDialog; }
@@ -2791,7 +2894,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (infoMissing() && !params.get('s') && !params.get('reset')) setTimeout(infoDialog, 1800);
   refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) { refreshBell(); refreshAdmBadge(); } }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
-  if (me && me.brand_neon && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
+  if (me && ownNeon(me.brand_neon) && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
   if (me && !params.get('s') && !params.get('id')) rememberBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (me && !params.get('s') && !params.get('id')) applyBrand({ brand: me.brand_name, logo: me.brand_logo });
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }

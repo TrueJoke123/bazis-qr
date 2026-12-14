@@ -2,7 +2,7 @@
 /* Светлая тема «Студия»: тёплая бежевая стена шоурума, графитовые акценты, много воздуха.
    Тёмная тема «Неон»: кирпичная стена, неоновые контуры; цвет неона (--neon) — в «Профиль и бренд». */
 :root {
-  --neon: #ff9a1f;
+  --neon: #a855f7; --scroll: var(--neon);
   --bg: #efe9e1; --bg2: #e8e1d7; --panel: #fbf9f6; --ink: #1f1b17; --muted: #81786d; --line: #e0d8cc;
   --accent: #2b2724; --accent2: #8c7a66; --accent-ink: #fff; --ok: #3f8f5f; --bad: #c8463f;
   --grad: linear-gradient(135deg, #2b2724 0%, #4a423a 100%);
@@ -31,7 +31,7 @@
   --glow: 0 0 6px color-mix(in srgb, var(--neon) 80%, transparent), 0 0 16px color-mix(in srgb, var(--neon) 45%, transparent);
 }
 :root[data-neon="on"][data-theme="dark"] {
-  --neon-ink: color-mix(in srgb, var(--neon) 40%, #fff);
+  --neon-ink: color-mix(in srgb, var(--neon) 62%, #fff);
   --accent-ink: #000;
   --shadow: 0 0 18px color-mix(in srgb, var(--neon) 24%, transparent), 0 10px 30px rgba(0,0,0,.6);
   --glow: 0 0 2px #fff8, 0 0 8px var(--neon), 0 0 18px var(--neon), 0 0 36px color-mix(in srgb, var(--neon) 60%, transparent);
@@ -69,7 +69,6 @@ svg { flex: none; }
 .brand { color: var(--top-ink); text-decoration: none; font-size: 19px; font-weight: 800; letter-spacing: -.3px; display: flex; align-items: center; gap: 9px; }
 .brand b { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .logo { width: 28px; height: 28px; transition: transform .6s var(--ease); }
-.brand:hover .logo { transform: rotate(-12deg) scale(1.08); }
 .title { flex: 1; min-width: 100px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tabs { position: relative; display: flex; gap: 2px; padding: 4px; background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 12px; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
 .tabs button { position: relative; z-index: 1; background: transparent; color: var(--muted); border: 0; border-radius: 9px; white-space: nowrap; padding: 6px 13px; }
@@ -232,15 +231,6 @@ h2 small { font-weight: 500; }
 .hero h1 { font-size: clamp(34px, 6vw, 60px); line-height: 1.05; margin: 18px 0 12px; letter-spacing: -1.5px; animation: riseIn .7s var(--ease) both; }
 .hero h1 b { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hero p.lead { font-size: 18px; color: var(--muted); max-width: 620px; margin: 0 auto 26px; animation: riseIn .7s var(--ease) .08s both; }
-.cube3d { width: 120px; height: 120px; margin: 0 auto; perspective: 600px; animation: riseIn .7s var(--ease) both; }
-.cube3d .c { width: 100%; height: 100%; position: relative; transform-style: preserve-3d; animation: cube 14s linear infinite; }
-.cube3d .f { position: absolute; inset: 22px; border-radius: 10px; border: 2px solid rgba(255,255,255,.5); background: var(--grad); opacity: .88; }
-.cube3d .f:nth-child(1) { transform: translateZ(38px); }
-.cube3d .f:nth-child(2) { transform: rotateY(180deg) translateZ(38px); }
-.cube3d .f:nth-child(3) { transform: rotateY(90deg) translateZ(38px); filter: brightness(.85); }
-.cube3d .f:nth-child(4) { transform: rotateY(-90deg) translateZ(38px); filter: brightness(.85); }
-.cube3d .f:nth-child(5) { transform: rotateX(90deg) translateZ(38px); filter: brightness(1.15); }
-.cube3d .f:nth-child(6) { transform: rotateX(-90deg) translateZ(38px); filter: brightness(.7); }
 .loginbox { max-width: 380px; margin: 0 auto; padding: 22px; text-align: left; animation: riseIn .7s var(--ease) .16s both; }
 .loginbox h3 { margin: 0 0 12px; }
 .form { display: grid; gap: 10px; }
@@ -669,7 +659,6 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .hero h1 { font-weight: 500; letter-spacing: -.5px; }
 .hero h1 b { background: none; color: var(--accent2); -webkit-background-clip: initial; background-clip: initial; }
 .num { border-radius: 50%; min-width: 30px; }
-.cube3d .f { background: linear-gradient(135deg, #efe7dc, #c9b9a5); border-color: rgba(255,255,255,.7); }
 .modal { background: rgba(40,32,24,.35); }
 .dots i:nth-child(1) { background: #2b2724; } .dots i:nth-child(2) { background: #8c7a66; }
 .dots i:nth-child(3) { background: #c9b9a5; } .dots i:nth-child(4) { background: #5d544b; }
@@ -702,7 +691,6 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 :root[data-neon="on"] .mcard::before { background: var(--neon); box-shadow: 0 0 10px var(--neon); }
 :root[data-neon="on"] .mcard .mi, :root[data-neon="on"] .feat .ic { background: transparent; color: var(--neon-ink); box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 10px var(--neon); }
 :root[data-neon="on"] .num { background: transparent; color: var(--neon-ink); box-shadow: inset 0 0 0 1.5px var(--neon), 0 0 8px var(--neon); text-shadow: 0 0 5px var(--neon); }
-:root[data-neon="on"] .cube3d .f { background: transparent; border: 2px solid var(--neon); box-shadow: 0 0 12px var(--neon), inset 0 0 12px var(--neon); }
 :root[data-neon="on"] .hero::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--neon) 26%, transparent), transparent); }
 :root[data-neon="on"] input:focus { box-shadow: 0 0 0 1px var(--neon), 0 0 12px color-mix(in srgb, var(--neon) 50%, transparent); }
 :root[data-neon="on"] .mbox { box-shadow: 0 0 0 1px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 40px color-mix(in srgb, var(--neon) 18%, transparent), 0 30px 80px rgba(0,0,0,.6); }
@@ -1090,7 +1078,7 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .mcard .mcard-acts { position: static; opacity: 1; transform: none; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .mbtn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: background .2s, border-color .2s, color .2s; }
 .mbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.mbtn.mb3d { background: linear-gradient(135deg, #6d8bff, #b06dff); border-color: transparent; color: #fff; }
+.mbtn.mb3d { background: var(--neon); border-color: transparent; color: #fff; }
 .mbtn.mb3d:hover { filter: brightness(1.08); }
 .mbtn.share:hover { border-color: var(--accent, #6d8bff); color: var(--accent, #6d8bff); }
 .mbtn.del { flex: 0 1 auto; color: #d9484d; }
@@ -1185,3 +1173,47 @@ a.mbtn { text-decoration: none; }
   #shareBtn span, .sitenav:not([hidden]) ~ .actions #regBtn span { display: none; }
   .top:has(#shareBtn:not([hidden])) .bname { max-width: 100px; }
 }
+
+/* ---- Фирменный знак: шар, цвета, прокрутка, свой фон страниц, экран загрузки ---- */
+:root[data-pg] {
+  --bg: var(--pg); --stage: var(--pg); --bg3d-base: var(--pg);
+  --bg2: color-mix(in srgb, var(--pg) 95%, var(--ink)); --panel: color-mix(in srgb, var(--pg) 93%, var(--ink));
+  --line: color-mix(in srgb, var(--pg) 84%, var(--ink)); --top: color-mix(in srgb, var(--pg) 70%, transparent);
+  --glass: color-mix(in srgb, color-mix(in srgb, var(--pg) 94%, var(--ink)) 80%, transparent);
+}
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--scroll); border: 2px solid transparent; background-clip: padding-box; border-radius: 10px; }
+  ::-webkit-scrollbar-thumb:hover { border-width: 1px; }
+  ::-webkit-scrollbar-button { display: none; }
+}
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-color: var(--scroll) transparent; }
+}
+.neonpal.sm button, .neonpal.sm input[type=color] { width: 28px; height: 28px; }
+.orb { display: block; width: 100%; height: 100%; }
+.brand span.logo { display: block; width: 30px; height: 30px; flex: none; filter: none; }
+.brand .bt, :root[data-neon="on"] .brand .bt { color: #000; text-shadow: none; text-transform: none; letter-spacing: 1.5px; white-space: nowrap; }
+:root[data-theme="dark"] .brand .bt { color: #fff; }
+:root .brand .bt b { color: var(--neon); font-weight: 700; }
+:root[data-neon="on"] .brand { text-shadow: none; animation: none; }
+:root[data-neon="on"][data-theme="dark"] .brand .bt b, :root[data-neon="on"][data-theme="dark"] .brand .bname { text-shadow: 0 0 12px color-mix(in srgb, var(--neon) 55%, transparent); }
+.brand.custom .bname, #accName { color: var(--neon); }
+.heroorb { width: 190px; height: 190px; margin: 0 auto; animation: riseIn .7s var(--ease) both; }
+.herologo { display: block; margin: 0 auto; max-width: min(260px, 60vw); max-height: 170px; object-fit: contain; animation: riseIn .7s var(--ease) both; }
+#b3dBtn { color: #fff; background: var(--neon); border-color: transparent; }
+.micon.b3d { color: var(--neon); }
+body.nocube #canvas canvas.viewcube { display: none; }
+.loadscr { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--neon) 20%, transparent), transparent 58%), var(--bg); transition: opacity .4s; }
+.loadscr.out { opacity: 0; pointer-events: none; }
+.lsmark { width: min(300px, 62vw, 46vh); aspect-ratio: 1; display: flex; align-items: center; justify-content: center; }
+.lsmark .ldlogo { max-width: 100%; max-height: 100%; margin: 0; }
+.lsbar { width: min(560px, 72vw); height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--neon) 22%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--neon) 45%, transparent); overflow: hidden; }
+.lsbar i { display: block; height: 100%; border-radius: 4px; background: var(--neon); transform: scaleX(0); transform-origin: 0 50%; transition: transform .25s linear; }
+.lsline { color: color-mix(in srgb, var(--neon) 45%, var(--ink)); font-size: 15px; font-weight: 600; letter-spacing: .3px; font-variant-numeric: tabular-nums; }
+@media print { .loadscr { display: none; } }
+
+/* Главная в две колонки: прокручиваются сами колонки, у страницы лишней полосы нет (иначе мелькает при появлении). */
+@media (min-width: 1001px) { #home:has(> .homegrid) { overflow: hidden; } }

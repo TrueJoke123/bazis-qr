@@ -809,7 +809,7 @@ export class Viewer {
   moverDur(m) { return (m.type === 'door' ? 1500 : 1150) / (this.openSpeed || 1); }
   setOpen(on) {
     this.opened = on;
-    if (!on) for (const m of this.manual) if (m.k > 0 || this.moverOpen(m)) this.animMover(m, 0, 0);   // «закрыть всё» — и открытые вручную
+    for (const m of this.manual) if (on || m.k > 0 || this.moverOpen(m)) this.animMover(m, on ? 1 : 0, 0);   // и заданные вручную
     const doors = this.movers.filter(m => m.type === 'door'), boxes = this.movers.filter(m => m.type !== 'door');
     const cen = m => { if (!m._c) { const b = new THREE.Box3(); for (const it of m.items) b.union(it.box); m._c = b.getCenter(new THREE.Vector3()); } return m._c; };
     const cols = new Map();
@@ -833,7 +833,7 @@ export class Viewer {
     for (const it of this.items) { const p = it.part; if (!p || p.buy || it.cat === 'room' || !it.box) continue; if (!b || (p.block || '—') === b) box.union(it.box); }
     return box.isEmpty() ? null : box;
   }
-  openBlock(b, on) { for (const m of this.movers) if (!b || (m.items[0].part.block || '—') === b) { if (on ? m.k < 1 : m.k > 0) this.animMover(m, on ? 1 : 0, 0); } }
+  openBlock(b, on) { for (const m of [...this.movers, ...this.manual]) if (!b || (m.items[0].part.block || '—') === b) { if (on ? m.k < 1 : m.k > 0) this.animMover(m, on ? 1 : 0, 0); } }
   // Перелёт к блоку (вид спереди-сбоку-сверху) и медленный облёт вокруг него dur мс — как видеосъёмка.
   reviewShot(box, dur, side = 1) {
     if (this._tour) { this.tour(0); if (this.onTourEnd) this.onTourEnd(); }
@@ -950,7 +950,7 @@ export class Viewer {
       const a = Math.abs(m.axis.dot(f.v)) > 0.7 ? 'u' : 'v', near0 = m.pivot.dot(f[a]) < (f[a + 0] + f[a + 1]) / 2;
       side = m.side || (a === 'u' ? (near0 ? 'left' : 'right') : (near0 ? 'bottom' : 'top'));
     }
-    return { front, side, deg, open: !!m && this.moverOpen(m), see: !!it.see, moved: !!m };
+    return { front, side, deg, open: !!m && this.moverOpen(m), see: !!it.see, moved: !!m, saved: !!m && (m.manual || !!m.orig) };
   }
   // opt: side — left/right/top/bottom, deg — угол, open — открыть/закрыть.
   setManual(part, opt) {
@@ -964,6 +964,7 @@ export class Viewer {
       this.bindFast(m);
     }
     const side = opt.side || info.side, deg = opt.deg || info.deg, open = opt.open ?? info.open;
+    if (!m.manual && !m.orig && (opt.side || opt.deg)) m.orig = { side: m.side, pivot: m.pivot, axis: m.axis, angle: m.angle };
     const turn = !m.side || side !== info.side;
     if (turn && (m.manual || side !== info.side)) {
       // Новая сторона петель: ставим на место и открываем заново уже с неё. Ось — у наружной плоскости фасада.
@@ -984,6 +985,31 @@ export class Viewer {
       m.k = m.k * m.angle / a; m.angle = a;
     }
     this.animMover(m, open ? 1 : 0, 0);
+  }
+  // Вернуть фасад как был: ручное движение убрать, у двери с автоматическими петлями — прежние петли.
+  clearManual(part) {
+    const it = this.items.find(i => i.part === part), m = it && it.mover; if (!m || !(m.manual || m.orig)) return;
+    this.tweens = this.tweens.filter(t => t.mover !== m);
+    m.k = 0;
+    for (const o of m.items) this.placeItem(o);
+    this.placeFasteners(m);
+    if (m.manual) { this.manual = this.manual.filter(x => x !== m); for (const o of m.items) o.mover = null; }
+    else { Object.assign(m, m.orig); delete m.orig; }
+    this.render();
+  }
+  // Заданное вручную открывание — для хранения в модели: номер детали, имя (проверка), петли, угол.
+  animState() {
+    return [...this.manual, ...this.movers.filter(m => m.orig)].map(m => {
+      const it = this._frontRoot(m.items[0]), f = this.manualInfo(it.part);
+      return f && { i: this.items.indexOf(it), k: it.part.name || '', side: f.side, deg: f.deg };
+    }).filter(Boolean);
+  }
+  applyAnim(list) {
+    for (const s of Array.isArray(list) ? list : []) {
+      let it = this.items[s.i];
+      if (!it || (it.part.name || '') !== s.k) { const same = this.items.filter(o => (o.part.name || '') === s.k); it = same.length === 1 ? same[0] : null; }
+      if (it && ['left', 'right', 'top', 'bottom'].includes(s.side) && s.deg > 0 && s.deg <= 180) this.setManual(it.part, { side: s.side, deg: +s.deg, open: false });
+    }
   }
   // Ручки и накладки, лежащие на фасаде, едут вместе с ним; петли и доводчики остаются на корпусе.
   _frontAttached(it, f) {
@@ -1050,7 +1076,7 @@ export class Viewer {
   // Цвет неона из темы (настройки бренда) — для кольца подиума.
   neonColor() {
     const v = getComputedStyle(document.documentElement).getPropertyValue('--neon').trim();
-    return v || '#ff9a1f';
+    return v || '#a855f7';
   }
 
   // Режим просмотра: 'color' — обычный, 'xray' — рентген (всё полупрозрачное, видно внутренности и присадку).
