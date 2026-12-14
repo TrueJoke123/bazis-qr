@@ -947,7 +947,8 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .spdrow input { flex: 1; min-width: 80px; accent-color: var(--accent); }
 .spdrow b { min-width: 30px; text-align: right; }
 /* стартовая страница: плитки входов; навигация в шапке */
-.hero.start h1 b { background: linear-gradient(90deg, #6d8bff, #b06dff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* имя — цветом логотипа (неона), в обеих темах */
+.hero.start h1 b, :root[data-theme="light"][data-neon="on"] .hero.start h1 b { background: none; color: var(--neon); }
 .stiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; max-width: 920px; margin: 26px auto 0; text-align: left; }
 .stile { display: flex; flex-direction: column; gap: 6px; padding: 18px 18px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); color: inherit; text-decoration: none; cursor: pointer; font: inherit; text-align: left; transition: transform .18s, box-shadow .18s, border-color .18s; }
 .stile:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: 0 10px 28px -14px color-mix(in srgb, var(--accent) 60%, transparent); }

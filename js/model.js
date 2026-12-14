@@ -259,6 +259,56 @@ export const fmtL = v => UNIT === 'in' ? inch(v) : fmt(v);       // длина �
 export const rL = v => UNIT === 'in' ? inch(v) : String(Math.round(v));   // целые мм / дюймы
 export const uSfx = () => UNIT === 'in' ? '' : ' мм';
 
+// Гнутая панель, чью форму Базис не отдал: контур приходит развёрткой (прямой полосой), а габарит —
+// уже согнутый. Если длина развёртки и габарит сходятся с одной дугой, сгибаем полосу по ней.
+// Не сходятся (прямые участки, несколько радиусов) — форму не выдумываем, остаётся плоской.
+export function bendStrip(p, bb) {
+  const m = p.m, g = p.gab, t = Math.abs(p.t || 0);
+  if (!(t > 0) || p.loops.length !== 1) return null;
+  if (p.outer.some(q => Math.min(q[0] - bb.x0, bb.x1 - q[0]) > 0.1 && Math.min(q[1] - bb.y0, bb.y1 - q[1]) > 0.1)) return null;
+  let area = 0;
+  p.outer.forEach((q, i) => { const r = p.outer[(i + 1) % p.outer.length]; area += (q[0] * r[1] - r[0] * q[1]) / 2; });
+  if (Math.abs(Math.abs(area) - p.dw * p.dh) > 1) return null;            // только прямоугольная полоса
+  // Габарит в осях детали: точен, когда её оси идут вдоль осей модели.
+  for (let k = 3; k < 12; k++) if (Math.abs(m[k]) > 1e-3 && Math.abs(m[k]) < 0.999) return null;
+  const a = toLocal(m, g.slice(0, 3)), b = toLocal(m, g.slice(3, 6));
+  const lo = a.map((v, i) => Math.min(v, b[i])), hi = a.map((v, i) => Math.max(v, b[i])), size = hi.map((v, i) => v - lo[i]);
+  if (size[2] < t + 3) return null;
+  const u = p.dw - size[0] > p.dh - size[1] ? 0 : 1, len = u ? p.dh : p.dw;
+  if (Math.abs(size[1 - u] - (u ? p.dw : p.dh)) > 2 || len - size[u] < 1) return null;
+  const s = hi[2] > -lo[2] ? 1 : -1;                                      // куда выгнута: +Z или −Z детали
+  // Контур лежит на наружной (out) или внутренней стороне дуги; ang — половина угла дуги.
+  const ext = (ang, out) => {
+    const r = len / (2 * ang), R = out ? r : r + t, q = R - t;
+    return [2 * R * (ang < Math.PI / 2 ? Math.sin(ang) : 1), R - Math.min(q * Math.cos(ang), R * Math.cos(ang)), R, q];
+  };
+  let best = null;
+  for (const out of [true, false]) for (let ang = 0.02; ang < 3.1; ang += 0.0005) {
+    const e = ext(ang, out);
+    if (e[3] <= 0) continue;
+    const err = Math.max(Math.abs(e[0] - size[u]), Math.abs(e[1] - size[2]));
+    if (!best || err < best.err) best = { err, ang, R: e[2], q: e[3] };
+  }
+  if (!best || best.err > Math.max(1.5, len * 0.002)) return null;
+  const { ang, R, q } = best, n = Math.max(8, Math.ceil(ang * 2 / (Math.PI / 60)));
+  const cu = (lo[u] + hi[u]) / 2, cz = (s > 0 ? hi[2] : lo[2]) - s * R, w0 = lo[1 - u], w1 = hi[1 - u];
+  const v = [], f = [];
+  for (let i = 0; i <= n; i++) {
+    const c = -ang + 2 * ang * i / n;
+    for (const [r, w] of [[R, w0], [R, w1], [q, w1], [q, w0]]) {
+      const x = cu + r * Math.sin(c);
+      v.push(u ? w : x, u ? x : w, cz + s * r * Math.cos(c));
+    }
+  }
+  const quad = (A, B, C, D) => (s > 0) === (u === 0) ? f.push(A, B, C, A, C, D) : f.push(A, C, B, A, D, C);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) {
+    const A = i * 4 + k, B = i * 4 + (k + 1) % 4;
+    quad(A, A + 4, B + 4, B);
+  }
+  quad(0, 1, 2, 3); quad(n * 4 + 3, n * 4 + 2, n * 4 + 1, n * 4);
+  return { v, f };
+}
+
 export function prepare(model) {
   // Служебные объекты Базиса (габаритная рамка модели, материал «~$$$ModelLimits») — не изделие:
   // раздувают габарит и камеру. Старые выгрузки их содержат, новый скрипт уже отсекает.
@@ -307,6 +357,7 @@ export function prepare(model) {
     p.L = Math.max(p.dw, p.dh); p.W = Math.min(p.dw, p.dh);
     if (meshZ) { [p.z0, p.ed] = meshZ; if (!(p.t > 0)) p.t = r1(meshZ[1]); }
     else [p.z0, p.ed] = pickZ(p, bb);
+    if (p.k === 'p' && !p.mesh && p.gab) p.mesh = bendStrip(p, bb);
     p.holes = [];
     p.label = p.des || p.name || ('Деталь ' + (p.n || ''));
   }
