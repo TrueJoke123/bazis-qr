@@ -442,7 +442,11 @@ export function matColor(name) {
 }
 
 export function esc(s) {
-  return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+// Адрес из чужих данных годится для ссылки, только если он http(s): «javascript:…» выполнил бы код на сайте.
+export function safeUrl(u) {
+  try { const x = new URL(String(u ?? '').trim()); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; }
 }
 
 // Фурнитура и крепёж модели по экземплярам: {name, block, p: [x,y,z], kind: 'furn'|'fast', fi}.

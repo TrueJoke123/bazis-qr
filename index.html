@@ -2,13 +2,14 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net https://cdn.sheetjs.com https://unpkg.com; connect-src 'self' data: blob: https://bdrgkzucrqnrpjsettpb.supabase.co wss://bdrgkzucrqnrpjsettpb.supabase.co https://api.github.com http://localhost:*; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PROFI.3D</title>
 <meta name="description" content="3D-модели мебели из Базиса: детали, чертежи, бирки с QR и просмотр для клиента.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='%23a855f7'><circle cx='16' cy='16' r='4.6'/><circle cx='16' cy='5.5' r='3'/><circle cx='16' cy='26.5' r='3'/><circle cx='6.5' cy='11' r='3.1'/><circle cx='25.5' cy='11' r='3.1'/><circle cx='6.5' cy='21' r='3.1'/><circle cx='25.5' cy='21' r='3.1'/></g></svg>">
 <link rel="preload" href="fonts/gost_a.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/app.css?v=202612141353">
+<link rel="stylesheet" href="css/app.css?v=202612141543">
 <script>try { var L = localStorage, t = L.getItem('bqr-theme'), n = L.getItem('bqr-neon'), d = document.documentElement;
   if (t !== 'light' && t !== 'dark') t = 'dark';
   if (n === '#ff9a1f') { L.removeItem('bqr-neon'); n = ''; }   // прежний цвет по умолчанию
@@ -20,25 +21,25 @@
   if (hex.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612141353",
-  "./js/sheets.js": "./js/sheets.js?v=202612141353",
-  "./js/assembly.js": "./js/assembly.js?v=202612141353",
-  "./js/review.js": "./js/review.js?v=202612141353",
-  "./js/orb.js": "./js/orb.js?v=202612141353",
-  "./js/callouts.js": "./js/callouts.js?v=202612141353",
-  "./js/build3d.js": "./js/build3d.js?v=202612141353",
-  "./js/backend.js": "./js/backend.js?v=202612141353",
-  "./js/drawing.js": "./js/drawing.js?v=202612141353",
-  "./js/i18n.js": "./js/i18n.js?v=202612141353",
-  "./js/geom.js": "./js/geom.js?v=202612141353",
-  "./js/labels.js": "./js/labels.js?v=202612141353",
-  "./js/layout.js": "./js/layout.js?v=202612141353",
-  "./js/model.js": "./js/model.js?v=202612141353",
-  "./js/smeta.js": "./js/smeta.js?v=202612141353",
-  "./js/photo.js": "./js/photo.js?v=202612141353",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612141353",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612141353",
-  "./js/viewer.js": "./js/viewer.js?v=202612141353",
+  "./js/app.js": "./js/app.js?v=202612141543",
+  "./js/sheets.js": "./js/sheets.js?v=202612141543",
+  "./js/assembly.js": "./js/assembly.js?v=202612141543",
+  "./js/review.js": "./js/review.js?v=202612141543",
+  "./js/orb.js": "./js/orb.js?v=202612141543",
+  "./js/callouts.js": "./js/callouts.js?v=202612141543",
+  "./js/build3d.js": "./js/build3d.js?v=202612141543",
+  "./js/backend.js": "./js/backend.js?v=202612141543",
+  "./js/drawing.js": "./js/drawing.js?v=202612141543",
+  "./js/i18n.js": "./js/i18n.js?v=202612141543",
+  "./js/geom.js": "./js/geom.js?v=202612141543",
+  "./js/labels.js": "./js/labels.js?v=202612141543",
+  "./js/layout.js": "./js/layout.js?v=202612141543",
+  "./js/model.js": "./js/model.js?v=202612141543",
+  "./js/smeta.js": "./js/smeta.js?v=202612141543",
+  "./js/photo.js": "./js/photo.js?v=202612141543",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612141543",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612141543",
+  "./js/viewer.js": "./js/viewer.js?v=202612141543",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
@@ -46,7 +47,7 @@
   "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/build/index.module.js"
 } }
 </script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
 </head>
 <body>
 <header class="top">
@@ -223,6 +224,6 @@
 </div>
 <div id="tip" class="tip" hidden></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612141353"></script>
+<script type="module" src="js/app.js?v=202612141543"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 // Правило для листовых (ЛДСП/МДФ/ХДФ): точное совпадение названия декора и толщины — берём эту цену,
 // иначе — средняя цена за м² такого материала той же толщины. Фурнитура/крепёж: точное совпадение
 // (по артикулу или полному названию), иначе «не найдено» — цену можно вписать руками (запоминается).
-import { edgesOf, fmt, esc } from './model.js';
+import { edgesOf, fmt, esc, safeUrl } from './model.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
 
 const SITE_NAME = { profikz: 'profikz.kz', mebelschik: 'mebelschik.kz' };
@@ -206,15 +206,15 @@ export function renderSmeta(root, model, { toast } = {}) {
   const money = v => (Math.round(v) || 0).toLocaleString('ru-RU') + ' ₸';
   const srcHtml = (r, p) => {
     const o = over[r.key];
-    if (o && typeof o === 'object') return `<a class="sm-src hand" href="${esc(o.url)}" target="_blank" rel="noopener" title="${esc(o.name)}">выбрано: ${SITE_NAME[o.site] || o.site}</a> <button class="sm-reset" data-k="${esc(r.key)}" title="Сбросить выбор">×</button>`;
+    if (o && typeof o === 'object') return `<a class="sm-src hand" href="${esc(safeUrl(o.url))}" target="_blank" rel="noopener" title="${esc(o.name)}">выбрано: ${esc(SITE_NAME[o.site] || o.site)}</a> <button class="sm-reset" data-k="${esc(r.key)}" title="Сбросить выбор">×</button>`;
     if (o != null) return `<span class="sm-src hand">вручную</span> <button class="sm-reset" data-k="${esc(r.key)}" title="Сбросить ручную цену">×</button>`;
     if (!p) return busy ? '<span class="sm-src wait">ищу…</span>' : '<span class="sm-src none">—</span>';
-    if (p.mode === 'exact') return `<a class="sm-src ok" href="${esc(p.it.url)}" target="_blank" rel="noopener" title="${esc(p.it.name)}">${SITE_NAME[p.it.site] || p.it.site}</a>`;
+    if (p.mode === 'exact') return `<a class="sm-src ok" href="${esc(safeUrl(p.it.url))}" target="_blank" rel="noopener" title="${esc(p.it.name)}">${esc(SITE_NAME[p.it.site] || p.it.site)}</a>`;
     if (p.mode === 'avg') return `<span class="sm-src avg" title="Точного названия на сайтах нет — средняя по ${p.n} позициям${p.near ? ', такой толщины на сайтах нет — взята ближайшая (' + fmt(p.near) + ' мм) с пересчётом на толщину' : ''}">средняя (${p.n})${p.near ? ' · ' + fmt(p.near) + ' мм' : ''}</span>`;
     const q = encodeURIComponent(r.art || r.name);
     if (p.mode === 'similar') {
       const groups = Object.keys(SITE_NAME).map(site => [site, p.cands.map((it, i) => [it, i]).filter(([it]) => it.site === site)]).filter(g => g[1].length);
-      return `<a class="sm-src avg" href="${esc(p.it.url)}" target="_blank" rel="noopener" title="Точного товара на сайтах нет — взят самый похожий: ${esc(p.it.name)}">похожий · ${SITE_NAME[p.it.site] || p.it.site}</a>
+      return `<a class="sm-src avg" href="${esc(safeUrl(p.it.url))}" target="_blank" rel="noopener" title="Точного товара на сайтах нет — взят самый похожий: ${esc(p.it.name)}">похожий · ${esc(SITE_NAME[p.it.site] || p.it.site)}</a>
         <select class="sm-pick" data-k="${esc(r.key)}" title="Выбрать другой товар этой категории"><option value="">другой… (${p.cands.length})</option>${groups.map(([site, l]) => `<optgroup label="${SITE_NAME[site]}">${l.map(([it, i]) => `<option value="${i}">${esc(it.name)} — ${Math.round(it.price).toLocaleString('ru-RU')} ₸</option>`).join('')}</optgroup>`).join('')}</select>`;
     }
     if (p.cands && p.cands.length) {
@@ -257,7 +257,7 @@ export function renderSmeta(root, model, { toast } = {}) {
       h += `<h2>${g}</h2><table class="tbl sm"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Цена за ед.</th><th>Сумма</th><th>Цена с сайта</th></tr></thead><tbody>`;
       for (const r of list) {
         const c = calc(r); sub += c.sum; if (!c.per) missing++;
-        h += `<tr><td>${esc(r.name)}${c.note ? `<br><small class="muted">${esc(c.note)}</small>` : ''}</td><td>${fmt(c.qty)} ${c.unit}</td>
+        h += `<tr><td>${esc(r.name)}${c.note ? `<br><small class="muted">${esc(c.note)}</small>` : ''}</td><td>${fmt(c.qty)} ${esc(c.unit)}</td>
           <td><input class="sm-pr" data-k="${esc(r.key)}" type="number" min="0" step="1" value="${c.per ? Math.round(c.per) : ''}" placeholder="—"></td>
           <td class="sm-sum">${c.sum ? money(c.sum) : '—'}</td><td>${srcHtml(r, res.get(r.key))}</td></tr>`;
       }

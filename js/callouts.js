@@ -1,7 +1,8 @@
 // PROFI3D — «Выноски»: текстовая подпись с линией к точке на детали.
 // Точка хранится в координатах самой детали, поэтому выноска едет вместе с дверью, ящиком
 // и при разнесении. Подпись — HTML поверх 3D, стоит со сдвигом от точки (сдвиг можно перетащить).
-// Сохраняются на сервере (таблица callouts) — видны всем, кто открыл модель, и все могут их править.
+// Сохраняются на сервере (таблица callouts) — видны всем, кто открыл модель. Поставить выноску может любой,
+// а править и удалять — владелец модели, админ и вошедший автор (c.can; проверяет и сервер, schema9.sql).
 
 import * as THREE from 'three';
 import * as api from './backend.js';
@@ -32,7 +33,7 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     c.dot.setAttribute('r', '4'); svg.append(c.line, c.dot); layer.appendChild(c.el);
     fill(c); bindDrag(c);
   }
-  function fill(c) { c.el.textContent = c.body; c.el.title = (c.name ? c.name + ' · ' : '') + 'щёлкните, чтобы изменить или удалить; перетащите, чтобы сдвинуть'; }
+  function fill(c) { c.el.textContent = c.body; c.el.title = (c.name ? c.name + ' · ' : '') + (c.can ? 'щёлкните, чтобы изменить или удалить; перетащите, чтобы сдвинуть' : 'щёлкните, чтобы прочитать'); }
   function drop(c) { c.el && c.el.remove(); c.line && c.line.remove(); c.dot && c.dot.remove(); }
 
   function place() {
@@ -66,6 +67,7 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     c.el.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
       e.stopPropagation(); e.preventDefault();
+      if (!c.can) { openEditor(c); return; }
       const x0 = e.clientX, y0 = e.clientY, o0 = (c.off || [60, -50]).slice();
       let moved = false;
       c.el.setPointerCapture(e.pointerId);
@@ -87,13 +89,16 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
   async function save(c) {
     const row = { id: c.id, part_idx: c.part_idx, part_n: c.part_n, pt: c.pt, off: c.off, body: c.body, name: who ? who() : '' };
     const id = await api.saveCallout(src, row);
-    c.id = id || c.id; c.name = row.name;
+    const fresh = !c.id;
+    c.id = id || c.id; if (fresh) c.name = row.name;
+    if (fresh) { c.can = canEdit(await api.myCallouts(src), c.id); fill(c); }
   }
+  const canEdit = (mine, id) => mine ? mine.includes(Number(id)) : !!src.model;
   async function load() {
-    const rows = await api.listCallouts(src);
+    const [rows, mine] = await Promise.all([api.listCallouts(src), api.myCallouts(src)]);
     if (!alive) return;
     list.forEach(drop);
-    list = rows.map(r => ({ ...r, pt: r.pt, off: r.off }));
+    list = rows.map(r => ({ ...r, can: canEdit(mine, r.id) }));
     list.forEach(make); place(); onChange && onChange(list.length);
   }
 
@@ -102,14 +107,14 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
   function openEditor(c) {
     if (editor) closeEditor();
     const el = document.createElement('div'); el.className = 'co-ed glass';
-    el.innerHTML = `<textarea maxlength="500" rows="3" placeholder="Текст выноски"></textarea>
+    el.innerHTML = `<textarea maxlength="500" rows="3" placeholder="Текст выноски"${c.can ? '' : ' readonly'}></textarea>
       ${c.id && c.name ? `<small class="muted">${esc(c.name)}${c.updated_at ? ' · ' + new Date(c.updated_at).toLocaleDateString('ru-RU') : ''}</small>` : ''}
-      <div class="co-btns"><button class="btn grad" data-a="ok">Сохранить</button>${c.id ? '<button class="btn ghost" data-a="del">Удалить</button>' : ''}<button class="btn ghost" data-a="no">Отмена</button></div>`;
+      <div class="co-btns">${c.can ? `<button class="btn grad" data-a="ok">Сохранить</button>${c.id ? '<button class="btn ghost" data-a="del">Удалить</button>' : ''}<button class="btn ghost" data-a="no">Отмена</button>` : '<button class="btn ghost" data-a="no">Закрыть</button>'}</div>`;
     el.addEventListener('pointerdown', e => e.stopPropagation());
     el.addEventListener('keydown', e => {
       e.stopPropagation();
       if (e.key === 'Escape') closeEditor();
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) el.querySelector('[data-a=ok]').click();
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && c.can) el.querySelector('[data-a=ok]').click();
     });
     layer.appendChild(el);
     const ta = el.querySelector('textarea'); ta.value = c.id ? c.body : '';
@@ -158,7 +163,7 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     if (!hit) { toast && toast('Щёлкните по детали'); return; }
     const it = hit.object.userData.item;
     const loc = it.mesh.worldToLocal(hit.point.clone());
-    const c = { id: null, part_idx: parts.indexOf(it.part), part_n: it.part.n ?? null, pt: loc.toArray().map(n => Math.round(n * 10) / 10),
+    const c = { id: null, can: true, part_idx: parts.indexOf(it.part), part_n: it.part.n ?? null, pt: loc.toArray().map(n => Math.round(n * 10) / 10),
       off: [e.clientX - r.left > r.width * 0.6 ? -70 : 70, -50], body: '…', it };
     list.push(c); make(c); place(); setPlacing(false); openEditor(c);
   };

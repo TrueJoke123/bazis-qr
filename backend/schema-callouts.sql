@@ -1,7 +1,8 @@
 -- ====================================================================
 -- «Выноски» в 3D — текстовые подписи с линией к точке на детали.
--- Ставят, правят и удаляют все, кто открыл модель: владелец, админ,
--- и любой по ссылке «Поделиться» (код share_code).
+-- Ставят все, кто открыл модель: владелец, админ и любой по ссылке
+-- «Поделиться» (код share_code). Правят и удаляют: владелец модели,
+-- админ и вошедший автор.
 -- Вставьте целиком в Supabase → SQL Editor → Run. Один раз.
 -- Можно запускать повторно.
 -- ====================================================================
@@ -44,6 +45,23 @@ language sql stable security definer set search_path = public as $$
 $$;
 grant execute on function public.callouts_list(text, uuid) to anon, authenticated;
 
+-- Кто может править и удалять выноску: владелец модели, админ или вошедший автор.
+-- Гость по ссылке только добавляет: после сохранения изменить её сам он не может.
+create or replace function public.callout_can(p_owner uuid, p_author uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null and not coalesce(public.i_am_blocked(), false)
+     and (p_owner = auth.uid() or coalesce(p_author = auth.uid(), false) or public.is_admin());
+$$;
+revoke execute on function public.callout_can(uuid, uuid) from public, anon, authenticated;
+
+-- Номера выносок, которые вызывающий может править (для кнопок на сайте).
+create or replace function public.callouts_mine(p_code text, p_model uuid)
+returns setof bigint language sql stable security definer set search_path = public as $$
+  select c.id from public.callouts c join public.models m on m.id = c.model
+  where c.model = public.callout_model(p_code, p_model) and public.callout_can(m.owner, c.author);
+$$;
+grant execute on function public.callouts_mine(text, uuid) to anon, authenticated;
+
 -- Добавить (p_id = null) или изменить выноску. Возвращает её id.
 create or replace function public.callout_save(p_code text, p_model uuid, p_id bigint,
   p_part_idx int, p_part_n int, p_pt jsonb, p_off jsonb, p_body text, p_name text)
@@ -71,10 +89,11 @@ begin
   else
     update public.callouts set
       part_idx = coalesce(p_part_idx, part_idx), part_n = coalesce(p_part_n, part_n),
-      pt = p_pt, off = p_off, body = p_body, name = who, updated_at = now()
+      pt = p_pt, off = p_off, body = p_body, name = case when author = auth.uid() then who else name end, updated_at = now()
     where id = p_id and model = mid
+      and public.callout_can((select owner from public.models where id = mid), author)
     returning id into cid;
-    if cid is null then raise exception 'выноска не найдена'; end if;
+    if cid is null then raise exception 'менять выноску может владелец модели или её автор'; end if;
   end if;
   return cid;
 end; $$;
@@ -86,6 +105,8 @@ declare mid uuid;
 begin
   mid := public.callout_model(p_code, p_model);
   if mid is null then raise exception 'модель не найдена'; end if;
-  delete from public.callouts where id = p_id and model = mid;
+  delete from public.callouts where id = p_id and model = mid
+     and public.callout_can((select owner from public.models where id = mid), author);
+  if not found then raise exception 'удалить выноску может владелец модели или её автор'; end if;
 end; $$;
 grant execute on function public.callout_delete(text, uuid, bigint) to anon, authenticated;

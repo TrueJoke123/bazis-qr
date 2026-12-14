@@ -487,7 +487,8 @@ export async function setReview(id, review) {
   if (error) throw new Error(/review/.test(error.message) ? 'Обзор ещё не включён на сервере: нужно выполнить backend/schema7.sql в Supabase.' : error.message);
 }
 
-// «Выноски» в 3D (таблица callouts, backend/schema-callouts.sql): ставят, правят и удаляют все, кто открыл модель.
+// «Выноски» в 3D (таблица callouts, backend/schema-callouts.sql): ставят все, кто открыл модель;
+// правят и удаляют владелец модели, админ и вошедший автор (schema9.sql).
 // src = { code } (по ссылке) или { model } (своя модель / админ).
 const coErr = e => new Error(/callout/.test((e && e.message) || '') && /function|schema cache/i.test(e.message)
   ? 'Выноски ещё не включены на сервере: нужно выполнить backend/schema-callouts.sql в Supabase.' : (e && e.message) || 'Ошибка сервера');
@@ -495,6 +496,11 @@ export async function listCallouts(src) {
   const { data, error } = await sb.rpc('callouts_list', { p_code: src.code || null, p_model: src.model || null });
   if (error) throw coErr(error);
   return data || [];
+}
+// Номера выносок, которые вошедший может править. null — сервер ещё без schema9.sql.
+export async function myCallouts(src) {
+  const { data, error } = await sb.rpc('callouts_mine', { p_code: src.code || null, p_model: src.model || null });
+  return error ? null : (data || []).map(Number);
 }
 export async function saveCallout(src, c) {
   const { data, error } = await sb.rpc('callout_save', { p_code: src.code || null, p_model: src.model || null, p_id: c.id || null,

@@ -1,4 +1,4 @@
-import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc } from './model.js';
+import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl } from './model.js';
 import { drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
@@ -641,7 +641,7 @@ async function programsPage() {
         ${admin ? `<span class="srctag ${x.visible ? 'p100' : 'bz'}">${x.visible ? 'видна всем' : 'скрыта'}</span>` : ''}</div>
       <p>${esc(x.descr || '').replace(/\n/g, '<br>')}</p>
       <div class="sacts">${x.file_path ? `<button class="btn sm grad" data-dl="${x.id}">${ICON.down}<span>Скачать${x.file_size ? ' · ' + fmtSize(x.file_size) : ''}</span></button>` : ''}
-        ${x.url ? `<a class="btn sm ${x.file_path ? 'ghost' : 'grad'}" href="${esc(x.url)}" target="_blank" rel="noopener">${ICON.down}<span>${x.file_path ? 'Другая ссылка' : 'Скачать'}</span></a>` : ''}<span class="sp"></span>
+        ${safeUrl(x.url) ? `<a class="btn sm ${x.file_path ? 'ghost' : 'grad'}" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${ICON.down}<span>${x.file_path ? 'Другая ссылка' : 'Скачать'}</span></a>` : ''}<span class="sp"></span>
         ${admin ? `<button class="btn sm ghost" data-ed="${x.id}">Изменить</button><button class="btn sm ghost" data-rm="${x.id}">Удалить</button>` : ''}</div></div>`;
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${admin ? 'Добавляют и меняют только администраторы' : 'PROFI.3D'}</small><h1>Скачать программы</h1></div><span class="sp"></span>
       ${admin ? `<button class="btn grad sm" id="prAdd">＋ <span>Добавить программу</span></button>` : ''}</div>
@@ -798,7 +798,7 @@ async function scriptsPage() {
       ${x.kind === 'paid' ? `<div class="sprice">${esc(x.price || 'цена по запросу')}</div>` : ''}
       <p>${esc(x.descr || '').replace(/\n/g, '<br>')}</p>
       <div class="sacts">${x.file_path ? `<button class="btn sm grad" data-dl="${x.id}">${ICON.down}<span>${esc(x.file_name || 'Скачать')}</span></button>` : ''}
-        ${x.video_url ? `<a class="btn sm ghost" href="${esc(x.video_url)}" target="_blank" rel="noopener">▶ Видео</a>` : ''}<span class="sp"></span>
+        ${safeUrl(x.video_url) ? `<a class="btn sm ghost" href="${esc(safeUrl(x.video_url))}" target="_blank" rel="noopener">▶ Видео</a>` : ''}<span class="sp"></span>
         <button class="btn sm ghost" data-ed="${x.id}">Изменить</button><button class="btn sm ghost" data-rm="${x.id}">Удалить</button></div></div>`;
   const ocard = o => `<div class="scard ocard st-${o.status}" data-id="${o.id}">
       <div class="sch"><b>${esc(o.title)}</b><span class="muted">${esc(who[o.author] || '—')} · ${new Date(o.created_at).toLocaleString('ru-RU')}</span><span class="sp"></span><span class="ost">${ORDER_ST[o.status] || o.status}</span></div>
@@ -1041,50 +1041,6 @@ async function home() {
   if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
 }
 
-// ------------------------------------------------------------ все папки (для владельца сайта)
-// Страница открывается по ссылке ?all=<ключ>. Сверяется хэш ключа из config.json.
-// Это не настоящая защита: репозиторий публичный, она лишь скрывает список от случайных людей.
-async function sha256(t) {
-  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
-  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
-}
-function repoInfo() {
-  const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
-  const repo = location.pathname.split('/').filter(Boolean)[0];
-  return m && repo ? { owner: m[1], repo } : null;
-}
-async function allFolders(key) {
-  $('#home').hidden = false;
-  const deny = () => { $('#home').innerHTML = '<div class="doc"><h1>Нет доступа</h1><p><a href="./">← На главную</a></p></div>'; };
-  let cfg = {};
-  try { cfg = await (await fetch('config.json', { cache: 'no-cache' })).json(); } catch { /* нет */ }
-  if (!cfg.admin || await sha256(key) !== cfg.admin) return deny();
-  $('#home').innerHTML = '<div class="doc"><h1>Все папки</h1><p class="muted">Загрузка…</p></div>';
-
-  // Список папок: из GitHub API (публичный репозиторий, без токена).
-  let dirs = [];
-  const ri = repoInfo();
-  if (ri) {
-    try {
-      const r = await fetch(`https://api.github.com/repos/${ri.owner}/${ri.repo}/contents/models?ref=main`, { cache: 'no-store' });
-      if (r.ok) dirs = (await r.json()).filter(x => x.type === 'dir').map(x => x.name);
-    } catch { /* нет сети */ }
-  }
-  const folders = await Promise.all(dirs.map(async d => {
-    let list = [];
-    try { list = await (await fetch(`models/${d}/index.json`, { cache: 'no-cache' })).json(); } catch { list = []; }
-    const last = list.reduce((a, m) => Math.max(a, +new Date(m.date) || 0), 0);
-    return { d, list, last };
-  }));
-  folders.sort((a, b) => b.last - a.last);
-  const pc = d => d.replace(/-[a-z0-9]{8}$/, '').toUpperCase();
-  $('#home').innerHTML = `<div class="doc"><h1>Все папки</h1>
-    <p class="muted">Компьютеров: ${folders.length}, моделей: ${folders.reduce((a, f) => a + f.list.length, 0)}.${ri ? '' : ' Список папок доступен только на опубликованном сайте.'}</p>
-    <div class="folders">${folders.map((f, i) => `<section class="folder" style="animation-delay:${i * 60}ms">
-      <h2>${esc(pc(f.d))} <small>${f.list.length} мод.${f.last ? ' · последняя ' + new Date(f.last).toLocaleString('ru-RU') : ''}</small> <a href="?w=${f.d}"><small>открыть папку</small></a></h2>
-      ${f.list.length ? '<div class="mlist">' + f.list.map((m, i) => mcard(f.d, m, i)).join('') + '</div>' : '<p class="muted">Пусто</p>'}
-    </section>`).join('')}</div></div>`;
-}
 
 // ------------------------------------------------------------ тема
 function effectiveTheme() {
@@ -1576,7 +1532,7 @@ const ckKey = () => 'bqr-check-' + wq + model.id;
 const modeKey = () => 'bqr-checkmode-' + wq + model.id;
 function markScanned(n) {
   const p = model.byN.get(n);
-  if (!p) { toast(`Детали №${n} нет в этой модели`); return false; }
+  if (!p) { toast(`Детали №${esc(n)} нет в этой модели`); return false; }
   const c = store.get(ckKey(), {}); const was = c[n]; c[n] = Date.now(); store.set(ckKey(), c);
   const done = Object.keys(c).length;
   toast(`${was ? 'Уже отмечена' : '✓ Отмечена'}: №${n} ${esc(p.label)} <b>${done}/${model.own.length}</b>`);
@@ -2757,7 +2713,7 @@ async function supportAdminList(root) {
         <button type="button" class="supdel" data-del="${r.id}" title="Удалить обращение">🗑</button></h2>
       <div class="nb">${br(r.body)}</div>
       ${(r.files || []).length ? `<div class="supfiles">${r.files.map(x => `<button type="button" class="chip" data-path="${esc(x.path)}" data-name="${esc(x.name)}" data-img="${/^image\//.test(x.type || '') ? 1 : ''}">${/^image\//.test(x.type || '') ? '<img alt="">' : '📎'} ${esc(x.name)}</button>`).join('')}</div>` : ''}
-      ${r.page ? `<p class="muted"><small>Страница: <a href="${esc(r.page)}" target="_blank" rel="noopener">${esc(r.page)}</a></small></p>` : ''}
+      ${r.page ? `<p class="muted"><small>Страница: ${safeUrl(r.page).startsWith(location.origin + '/') ? `<a href="${esc(safeUrl(r.page))}" target="_blank" rel="noopener">${esc(r.page)}</a>` : esc(r.page)}</small></p>` : ''}
       ${r.reply ? `<div class="reply"><b>Ответ:</b> ${br(r.reply)}</div>` : ''}
       ${r.author ? `<form class="rform"><textarea rows="2" maxlength="4000" placeholder="${r.reply ? 'Ответить ещё раз' : 'Ответ — придёт пользователю в уведомления'}"></textarea><button class="btn sm grad" type="submit">Ответить</button></form>`
         : '<p class="muted"><small>Гость без аккаунта — ответьте по контакту выше.</small></p>'}
@@ -2965,7 +2921,6 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (params.get('admin') === '1') return adminPage();
   if (params.get('scripts')) return scriptsPage();
   if (params.get('programs')) return programsPage();
-  if (params.get('all')) return allFolders(params.get('all'));
   if (params.get('p100')) return pro100Bridge(params.get('p100'), params.get('k') || '');
   if (params.get('id')) return openSupaModel(params.get('id'));
   if (mid) return openModel(mid);
