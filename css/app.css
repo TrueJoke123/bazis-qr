@@ -1238,6 +1238,7 @@ a.mbtn { text-decoration: none; }
 .kl { overflow: visible; --k1: #e8399f; --k2: #7c4ddb; --k3: #0aa6c2; }
 :root[data-theme="dark"] .kl { --k1: #ff5ccf; --k2: #dcc6ff; --k3: #3fe4ff; }
 .kl path { fill: none; stroke-width: var(--kls); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; }
+.kl.spinner { --kls: 2.4; }
 .kl .k1 { stroke: var(--k1); } .kl .k2 { stroke: var(--k2); } .kl .k3 { stroke: var(--k3); }
 :root:not([data-theme="dark"]) .kl .klg { filter: none; }
 .brand .kt { letter-spacing: 3px; font-weight: 700; }

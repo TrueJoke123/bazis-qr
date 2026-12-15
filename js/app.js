@@ -55,7 +55,7 @@ const ICON = {
   key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>'
 };
-const LOGO = '<svg class="spinner" viewBox="0 0 32 32"><defs><linearGradient id="lg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d8bff"/><stop offset="1" stop-color="#b06dff"/></linearGradient></defs><path d="M16 2 29 9v14l-13 7-13-7V9z" fill="url(#lg2)"/><path d="M16 16 29 9M16 16 3 9M16 16v14" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" fill="none"/></svg>';
+const LOGO = '<svg class="kl spinner" viewBox="0 0 32 32"><g fill="none"><path pathLength="1" class="k1" d="M3 23L16 29L29 23L16 17Z"/><path pathLength="1" class="k2" d="M3 16L16 22L29 16L16 10Z"/><path pathLength="1" class="k3" d="M3 9L16 15L29 9L16 3Z"/></g></svg>';
 // Анимированные точки загрузки (синяя, красная, бирюзовая, фиолетовая).
 const DOTS = '<div class="dots" aria-label="Загрузка"><i></i><i></i><i></i><i></i></div>';
 
