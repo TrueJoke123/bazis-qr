@@ -9,7 +9,7 @@ const SITES = {
   profikz: 'https://profikz.kz',
   mebelschik: 'https://mebelschik.kz',
 };
-const ORIGINS = [/^https:\/\/truejoke123\.github\.io$/, /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/];
+const ORIGINS = [/^https:\/\/truejoke123\.github\.io$/, /^https?:\/\/(www\.)?kontur-3d\.asia$/, /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/];
 const UA = 'Mozilla/5.0 (compatible; PROFI3D-smeta/1.0)';
 
 const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
