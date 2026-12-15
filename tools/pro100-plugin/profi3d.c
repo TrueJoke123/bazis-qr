@@ -1,12 +1,12 @@
-// PROFI3D — плагин для PRO100 6.x (64 бита): кнопка «PROFI3D ▶ на сайт» в строке меню PRO100
-// и пункт «Файл → Экспорт → PROFI3D — выгрузить на сайт».
+// KONTUR — плагин для PRO100 6.x (64 бита): кнопка «KONTUR ▶ на сайт» в строке меню PRO100
+// и пункт «Файл → Экспорт → KONTUR — выгрузить на сайт».
 //
 // Что делает по нажатию:
 //   1) сам вызывает штатный «Файл → Экспорт → OBJ…» PRO100 и проходит его окна
 //      (путь — %LOCALAPPDATA%\PROFI3D\PRO100\<проект>\<проект>.obj, «только выбранное» снято,
 //      «копировать текстуры» включено, стены комнаты не выгружаются);
 //   2) ждёт окончания экспорта и запускает помощник profi3d.cmd (лежит рядом с плагином),
-//      который отдаёт .obj/.mtl/текстуры сайту PROFI3D — сайт входит в аккаунт, переводит модель
+//      который отдаёт .obj/.mtl/текстуры сайту KONTUR — сайт входит в аккаунт, переводит модель
 //      (js/pro100.js) и сохраняет её в «Мои работы».
 //
 // Интерфейс плагинов PRO100 (papi.plugins, Delphi safecall, восстановлен по плагину «Новый Раскрой»):
@@ -44,8 +44,8 @@ static HHOOK g_hookMsg, g_hookCall;
 static volatile LONG g_busy;     // идёт выгрузка
 static volatile LONG g_watch;    // запущен поток, следящий за меню
 
-static const wchar_t *TITLE = L"PROFI3D для PRO100";
-static const wchar_t *MENU_TEXT = L"PROFI3D \x25B6 на сайт";
+static const wchar_t *TITLE = L"KONTUR для PRO100";
+static const wchar_t *MENU_TEXT = L"KONTUR \x25B6 на сайт";
 
 // ---------------------------------------------------------------- журнал (для разбора, если что-то пойдёт не так)
 static wchar_t g_log[MAX_PATH];
@@ -154,7 +154,7 @@ static DWORD WINAPI exportThread(LPVOID p) {
 
   // 1. Окно «Экспорт в obj» (сохранение файла): путь и «Сохранить».
   HWND dlg = waitObjWindow(&j->before, 1, 15000, NULL);
-  if (!dlg) { logf(L"нет окна сохранения OBJ"); msg(L"PRO100 не открыл окно «Экспорт в obj».\n\nВыгрузите вручную: Файл → Экспорт → OBJ…, затем запустите помощник PROFI3D.", MB_ICONWARNING); goto done; }
+  if (!dlg) { logf(L"нет окна сохранения OBJ"); msg(L"PRO100 не открыл окно «Экспорт в obj».\n\nВыгрузите вручную: Файл → Экспорт → OBJ…, затем запустите помощник KONTUR.", MB_ICONWARNING); goto done; }
   Sleep(300);
   if (!SetDlgItemTextW(dlg, 0x47C, j->obj) && !SetDlgItemTextW(dlg, 0x480, j->obj)) logf(L"не нашёл поле имени файла");
   Sleep(150);
@@ -190,14 +190,14 @@ static DWORD WINAPI exportThread(LPVOID p) {
   if (!okFiles) { logf(L"экспорт не закончился"); msg(L"Экспорт OBJ не закончился или был отменён.", MB_ICONWARNING); goto done; }
   logf(L"экспорт готов");
 
-  // 4. Помощник: отдаёт файлы сайту PROFI3D и открывает сайт.
+  // 4. Помощник: отдаёт файлы сайту KONTUR и открывает сайт.
   {
     wchar_t me[MAX_PATH], cmd[MAX_PATH], line[MAX_PATH * 2 + 64];
     GetModuleFileNameW(g_self, me, MAX_PATH);
     wcscpy(cmd, me); wchar_t *dot = wcsrchr(cmd, L'.'); if (dot) wcscpy(dot, L".cmd");
     if (GetFileAttributesW(cmd) == INVALID_FILE_ATTRIBUTES) {
       logf(L"нет помощника %s", cmd);
-      msg(L"Рядом с плагином нет файла profi3d.cmd — переустановите плагин PROFI3D.", MB_ICONERROR); goto done;
+      msg(L"Рядом с плагином нет файла profi3d.cmd — переустановите плагин KONTUR.", MB_ICONERROR); goto done;
     }
     SetEnvironmentVariableW(L"PROFI3D_OBJ", j->obj);
     _snwprintf(line, MAX_PATH * 2 + 60, L"cmd.exe /c \"\"%s\"\"", cmd);
@@ -206,7 +206,7 @@ static DWORD WINAPI exportThread(LPVOID p) {
     BOOL ok = CreateProcessW(NULL, line, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, j->dir, &si, &pi);
     SetEnvironmentVariableW(L"PROFI3D_OBJ", NULL);
     if (ok) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); logf(L"помощник запущен"); }
-    else { logf(L"не запустился помощник: %lu", GetLastError()); msg(L"Не удалось запустить помощник PROFI3D.", MB_ICONERROR); }
+    else { logf(L"не запустился помощник: %lu", GetLastError()); msg(L"Не удалось запустить помощник KONTUR.", MB_ICONERROR); }
   }
 done:
   HeapFree(GetProcessHeap(), 0, j);
@@ -269,7 +269,7 @@ static void startExport(void) {
   logf(L"команда OBJ = %u", j->objCmd);
   if (!j->objCmd) {
     HeapFree(GetProcessHeap(), 0, j); InterlockedExchange(&g_busy, 0);
-    msg(L"Не нашёл пункт «Файл → Экспорт → OBJ…».\n\nВыгрузите вручную и запустите помощник PROFI3D.", MB_ICONWARNING);
+    msg(L"Не нашёл пункт «Файл → Экспорт → OBJ…».\n\nВыгрузите вручную и запустите помощник KONTUR.", MB_ICONWARNING);
     return;
   }
   EnumWindows(collectVisible, (LPARAM)&j->before);
@@ -352,9 +352,9 @@ static ULONG STDMETHODCALLTYPE P_Release(Plugin *s) { return InterlockedDecremen
 static HRESULT STDMETHODCALLTYPE P_GetName(Plugin *s, BSTR *out) { (void)s; *out = SysAllocString(L"PROFI3DExport"); return S_OK; }
 // 4-й метод: у IExportPlugin — подпись пункта меню; у IInitPlugin — init(app); у IDonePlugin — done().
 // Различить их по вызову нельзя, поэтому у каждого интерфейса своя таблица.
-static HRESULT STDMETHODCALLTYPE P_Caption(Plugin *s, BSTR *out) { (void)s; *out = SysAllocString(L"PROFI3D \x2014 выгрузить на сайт"); startWatch(); return S_OK; }
+static HRESULT STDMETHODCALLTYPE P_Caption(Plugin *s, BSTR *out) { (void)s; *out = SysAllocString(L"KONTUR \x2014 выгрузить на сайт"); startWatch(); return S_OK; }
 static HRESULT STDMETHODCALLTYPE P_Export(Plugin *s, void *arg) {
-  (void)s; (void)arg; logf(L"Экспорт → PROFI3D");
+  (void)s; (void)arg; logf(L"Экспорт → KONTUR");
   HWND m = mainWindow();
   // Подменю «Экспорт» сейчас выполняет наш пункт — пересобирать его нельзя, выполняем из очереди.
   if (m) PostMessageW(m, WM_COMMAND, MAKEWPARAM(CMD_PROFI3D, 0), 0);

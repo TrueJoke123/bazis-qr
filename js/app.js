@@ -176,7 +176,7 @@ function readInfo(f) {
 }
 // Обязательная анкета для тех, кто зарегистрировался раньше (или через скрипт Базиса).
 function infoDialog() {
-  dialog(`<h2>Расскажите о себе</h2><p class="muted">Заполните, пожалуйста, анкету — это обязательно для всех аккаунтов PROFI3D.</p>
+  dialog(`<h2>Расскажите о себе</h2><p class="muted">Заполните, пожалуйста, анкету — это обязательно для всех аккаунтов KONTUR.</p>
     <form class="form" id="infoForm">${infoFields(me)}<div class="err"></div><button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button></form>`, box => {
     const f = box.querySelector('#infoForm'), err = f.querySelector('.err');
     f.onsubmit = async e => {
@@ -258,8 +258,8 @@ function accDialog() {
         box.querySelector('#logout').onclick = async () => { try { await api.signOut(); } catch {} me = null; closeDialog(); updateAcc(); location.href = './'; };
       });
   } else {
-    dialog(`<h2 class="authttl" data-in="Вход в PROFI3D" data-up="Регистрация в PROFI3D">Вход в PROFI3D</h2>${authForm()}
-      <p class="hint">Аккаунт также создаёт скрипт PROFI3D в Базисе после выгрузки.</p>`,
+    dialog(`<h2 class="authttl" data-in="Вход в KONTUR" data-up="Регистрация в KONTUR">Вход в KONTUR</h2>${authForm()}
+      <p class="hint">Аккаунт также создаёт скрипт KONTUR в Базисе после выгрузки.</p>`,
       box => { bindAuth(box, () => { closeDialog(); location.href = './'; }); box.querySelector('input').focus(); });
   }
 }
@@ -366,7 +366,7 @@ function updateReg() {
   const b = $('#regBtn'); if (!b) return;
   b.hidden = !!me || !model;
   b.onclick = () => {
-    dialog(`<h2 class="authttl" data-in="Вход в PROFI3D" data-up="Регистрация в PROFI3D">Регистрация в PROFI3D</h2>${authForm()}
+    dialog(`<h2 class="authttl" data-in="Вход в KONTUR" data-up="Регистрация в KONTUR">Регистрация в KONTUR</h2>${authForm()}
       <p class="hint">Бесплатно. Свои модели из Базиса и PRO100, ссылки и QR-коды для клиентов.</p>`,
       box => {
         bindAuth(box, () => { closeDialog(); location.reload(); });
@@ -422,7 +422,7 @@ async function sharePng(url, info) {
   let u = url; while (u.length > 10 && g.measureText(u).width > W2 - 200) u = u.slice(0, -2);
   g.fillText(u === url ? u : u + '…', W2 / 2, y);
   g.fillStyle = '#141a26'; g.font = '800 34px "GOST A", Arial Narrow, Arial';
-  g.fillText('PROFI.3D', W2 / 2, H2 - 110);
+  g.fillText('KONTUR', W2 / 2, H2 - 110);
   return new Promise(ok => c.toBlob(ok, 'image/png'));
 }
 function fileName(s) { return String(s).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'model'; }
@@ -502,19 +502,19 @@ async function modelCardAction(e, after) {
   return true;
 }
 
-// «Скачать b3d» (модели из PRO100): файл .b3d создаёт сам Базис скриптом PROFI3D (с 4.9).
-// Сайт кладёт в буфер обмена «PROFI3D:b3d:<id>»; PROFI3D, запущенный в новой модели Базиса, видит это,
-// скачивает модель из аккаунта, строит её и сохраняет готовый .b3d в «Документы → PROFI3D».
+// «Скачать b3d» (модели из PRO100): файл .b3d создаёт сам Базис скриптом KONTUR (с 4.9).
+// Сайт кладёт в буфер обмена «PROFI3D:b3d:<id>»; KONTUR, запущенный в новой модели Базиса, видит это,
+// скачивает модель из аккаунта, строит её и сохраняет готовый .b3d в «Документы → KONTUR».
 async function toB3d(id, name) {
   const tag = 'PROFI3D:b3d:' + id + ':' + Date.now();   // время — чтобы скрипт не брал старый выбор
   const ok = await copyText(tag);
   dialog(`<h2>Скачать b3d</h2><p class="muted">${esc(name || '')}</p>
-    <p>${ok ? '✓ Модель выбрана для Базиса (скопирована в буфер обмена).' : 'Не удалось записать в буфер обмена — в Базисе PROFI3D покажет список ваших моделей PRO100.'}</p>
+    <p>${ok ? '✓ Модель выбрана для Базиса (скопирована в буфер обмена).' : 'Не удалось записать в буфер обмена — в Базисе KONTUR покажет список ваших моделей PRO100.'}</p>
     <ol class="steps"><li>Откройте Базис-Мебельщик и создайте <b>новую модель</b> («Файл → Создать → Модель»).</li>
-      <li>Запустите скрипт <b>PROFI3D</b> из меню «Скрипты» — тот же, которым выгружаете модели на сайт. В списке будет выделена «${esc(name || '')}» — нажмите «Построить».</li>
-      <li>Выберите материалы и нажмите «Построить и сохранить .b3d». Готовый файл <b>.b3d</b> появится в папке «Документы → PROFI3D» — папка откроется сама.</li></ol>
-    <p class="muted">Скачивать для этого ничего не нужно. Нужен скрипт PROFI3D версии 4.9 или новее: старый скрипт сам предложит обновиться. Ещё нет скрипта — скачайте его:</p>
-    <div class="sharebtns"><a class="btn big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скрипт PROFI3D</span></a>
+      <li>Запустите скрипт <b>KONTUR</b> из меню «Скрипты» — тот же, которым выгружаете модели на сайт. В списке будет выделена «${esc(name || '')}» — нажмите «Построить».</li>
+      <li>Выберите материалы и нажмите «Построить и сохранить .b3d». Готовый файл <b>.b3d</b> появится в папке «Документы → KONTUR» — папка откроется сама.</li></ol>
+    <p class="muted">Скачивать для этого ничего не нужно. Нужен скрипт KONTUR версии 4.9 или новее: старый скрипт сам предложит обновиться. Ещё нет скрипта — скачайте его:</p>
+    <div class="sharebtns"><a class="btn big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скрипт KONTUR</span></a>
       <button class="btn grad big" data-ok>Понятно</button></div>`, box => { box.querySelector('[data-ok]').onclick = closeDialog; });
 }
 
@@ -574,7 +574,7 @@ const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Mat
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
-    ${isP100(m) ? `<button class="mbtn mb3d" data-act="b3d" title="Скачать b3d: Базис построит эту модель скриптом PROFI3D и сохранит файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
+    ${isP100(m) ? `<button class="mbtn mb3d" data-act="b3d" title="Скачать b3d: Базис построит эту модель скриптом KONTUR и сохранит файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
     ${m.published !== undefined ? `<button class="mbtn pub${m.published ? ' on' : ''}" data-act="pub" title="Показывать модель всем в ленте «Работы пользователей» на главной">${ICON.feed}<span>${m.published ? 'В ленте ✓' : 'В ленту'}</span></button>` : ''}
     ${m.thumb !== undefined ? `<a class="mbtn" href="?id=${encodeURIComponent(m.id)}&cover=1" title="Выбрать вид на обложку для лент «Работы» и «Работы пользователей»">${ICON.cover}<span>Обложка</span></a>` : ''}
     <button class="mbtn share" data-act="share" title="Ссылка и QR для клиента или цеха">${ICON.share}<span>Поделиться</span></button>
@@ -603,7 +603,7 @@ function coopDialog() {
     <div class="coopcard">${row('Контакт', v.name)}${row('Почта', v.email, v.email ? 'mailto:' + v.email : '')}${row('Телефон', v.phone, tel ? 'tel:' + tel : '')}
       ${tel ? row('WhatsApp', 'Написать в WhatsApp', 'https://wa.me/' + tel.replace(/^\+/, '')) : ''}
       ${none ? `<p class="muted">${admin ? 'Контакты ещё не заполнены — нажмите «Изменить».' : 'Контакты скоро появятся.'}</p>` : ''}</div>
-    ${v.email ? `<p><a class="btn grad big" href="mailto:${esc(v.email)}?subject=${encodeURIComponent('PROFI3D: сотрудничество')}">${ICON.share}<span>Написать письмо</span></a></p>` : ''}
+    ${v.email ? `<p><a class="btn grad big" href="mailto:${esc(v.email)}?subject=${encodeURIComponent('KONTUR: сотрудничество')}">${ICON.share}<span>Написать письмо</span></a></p>` : ''}
     ${admin ? '<p><button class="btn ghost" id="coopEd">✎ Изменить (видят только админы)</button></p>' : ''}`, box => {
     const ed = box.querySelector('#coopEd'); if (ed) ed.onclick = () => coopEdit();
   });
@@ -643,7 +643,7 @@ async function programsPage() {
       <div class="sacts">${x.file_path ? `<button class="btn sm grad" data-dl="${x.id}">${ICON.down}<span>Скачать${x.file_size ? ' · ' + fmtSize(x.file_size) : ''}</span></button>` : ''}
         ${safeUrl(x.url) ? `<a class="btn sm ${x.file_path ? 'ghost' : 'grad'}" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${ICON.down}<span>${x.file_path ? 'Другая ссылка' : 'Скачать'}</span></a>` : ''}<span class="sp"></span>
         ${admin ? `<button class="btn sm ghost" data-ed="${x.id}">Изменить</button><button class="btn sm ghost" data-rm="${x.id}">Удалить</button>` : ''}</div></div>`;
-  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${admin ? 'Добавляют и меняют только администраторы' : 'PROFI.3D'}</small><h1>Скачать программы</h1></div><span class="sp"></span>
+  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${admin ? 'Добавляют и меняют только администраторы' : 'KONTUR'}</small><h1>Скачать программы</h1></div><span class="sp"></span>
       ${admin ? `<button class="btn grad sm" id="prAdd">＋ <span>Добавить программу</span></button>` : ''}</div>
     <div class="slist">${list.map(card).join('') || '<p class="muted">Пока пусто.</p>'}</div></div>`;
   if (admin) $('#prAdd').onclick = () => programEdit({ visible: true });
@@ -723,10 +723,10 @@ function landing() {
   $('#home').innerHTML = withFeed(`<div class="hero">
     ${heroLogo()}
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
-    <p class="lead">Выгрузите модель скриптом PROFI3D — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
+    <p class="lead">Выгрузите модель скриптом KONTUR — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
     <p><a class="btn ghost big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a></p>
     <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
-      <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт PROFI3D в Базисе после выгрузки.</p></div>
+      <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт KONTUR в Базисе после выгрузки.</p></div>
     <div class="feats">
       <div class="feat" style="animation-delay:.2s"><span class="ic">${ICON.cube}</span><b>3D как в Базисе</b><span>Текстуры и цвета материалов, выборки на фасадах, зеркала, режим «Рентген».</span></div>
       <div class="feat" style="animation-delay:.28s"><span class="ic">${ICON.share}</span><b>Ссылка для клиента</b><span>QR-картинка и ссылка: клиент крутит модель на телефоне без лишних деталей.</span></div>
@@ -749,7 +749,7 @@ function startPage() {
     <p class="lead">Мебель из Базиса и PRO100 в 3D: ссылки и QR для клиентов, детали, чертежи, бирки и сборка для цеха.</p>
     <div class="stiles">
       ${tile('stWorks', ICON.list, 'Мои работы', 'Все ваши модели: открыть, поделиться, удалить', './?my=1')}
-      ${tile('stBazis', ICON.down, 'Загрузить из Базиса', 'Скачать скрипт PROFI3D и выгрузить модель одним запуском', '')}
+      ${tile('stBazis', ICON.down, 'Загрузить из Базиса', 'Скачать скрипт KONTUR и выгрузить модель одним запуском', '')}
       ${tile('stP100', ICON.cube, 'Загрузить из PRO100', 'Кнопкой прямо в PRO100 (плагин) или перетащите экспорт OBJ', '')}
       ${tile('stOpen', ICON.qr, 'Открыть по ссылке', 'Вставьте ссылку на модель или код из QR', '')}
       ${tile('stBrand', ICON.user, 'Профиль и бренд', 'Логотип и название — в ссылках для клиентов', '')}
@@ -765,13 +765,13 @@ function startPage() {
   $('#stP100').onclick = pro100Dialog;
   $('#stBrand').onclick = () => brandDialog();
   $('#stHelp').onclick = () => helpDialog();
-  $('#stOpen').onclick = () => dialog(`<h2>Открыть модель</h2><p class="muted">Ссылка на модель PROFI3D (…?id=… или …?s=…) или код из QR.</p>
+  $('#stOpen').onclick = () => dialog(`<h2>Открыть модель</h2><p class="muted">Ссылка на модель KONTUR (…?id=… или …?s=…) или код из QR.</p>
     <div class="frow"><input id="opL" type="search" placeholder="Вставьте ссылку" style="flex:1"><button class="btn grad" id="opGo">Открыть</button></div><p id="opMsg" class="muted"></p>`, box => {
     const inp = box.querySelector('#opL'); setTimeout(() => inp.focus(), 30);
     const go = () => {
       const v = inp.value.trim(); if (!v) return;
       const m = v.match(/[?&](id|s)=([\w-]+)/) || (/^[0-9a-f-]{36}$/i.test(v) ? [0, 'id', v] : /^[0-9a-f]{12,20}$/i.test(v) ? [0, 's', v] : null);
-      if (!m) { box.querySelector('#opMsg').textContent = 'Не похоже на ссылку PROFI3D.'; return; }
+      if (!m) { box.querySelector('#opMsg').textContent = 'Не похоже на ссылку KONTUR.'; return; }
       location.href = './?' + m[1] + '=' + encodeURIComponent(m[2]);
     };
     box.querySelector('#opGo').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
@@ -923,7 +923,7 @@ async function savePro100(files, prog) {
   location.href = './?id=' + row.id;
 }
 
-// Программа-помощник «PROFI3D для PRO100» (script/PROFI3D_PRO100.cmd) находит свежий экспорт OBJ,
+// Программа-помощник «KONTUR для PRO100» (script/PROFI3D_PRO100.cmd) находит свежий экспорт OBJ,
 // раздаёт его только этой странице на http://localhost:<порт>/<ключ>/ и открывает ./?p100=<порт>&k=<ключ>.
 // Сайт сам забирает файлы, переводит и сохраняет модель — как скрипт в Базисе, одним нажатием.
 async function pro100Bridge(port, key) {
@@ -968,7 +968,7 @@ async function pro100Bridge(port, key) {
 function pro100Dialog() {
   dialog(`<div class="help p100">
     <h2>Загрузить из PRO100</h2>
-    <p>${ICON.down} <a href="script/pro100/PROFI3D_PRO100_install.cmd" download="PROFI3D_PRO100_install.cmd"><b>Установить плагин для PRO100</b></a> — в меню PRO100 появится кнопка <b>«PROFI3D ▶ на сайт»</b>: одно нажатие, и открытый проект в «Моих работах». Нужен PRO100 6.x (64 бита).</p>
+    <p>${ICON.down} <a href="script/pro100/PROFI3D_PRO100_install.cmd" download="PROFI3D_PRO100_install.cmd"><b>Установить плагин для PRO100</b></a> — в меню PRO100 появится кнопка <b>«KONTUR ▶ на сайт»</b>: одно нажатие, и открытый проект в «Моих работах». Нужен PRO100 6.x (64 бита).</p>
     <p class="muted">Без плагина — вручную (или после экспорта запустите <a href="script/PROFI3D_PRO100.cmd" download="PROFI3D_PRO100.cmd">помощник</a>):</p>
     <ol>
       <li>В PRO100: <b>Файл → Экспорт → OBJ…</b></li>
@@ -1232,7 +1232,7 @@ function showTab(t) {
   if (t === 'parts') renderParts();
   if (t === 'spec') renderSpec();
   if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
-  if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'PROFI.3D',
+  if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'KONTUR',
     logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b) });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
@@ -1769,7 +1769,7 @@ async function openModel(id, opts = {}) {
     b.hidden = !p; if (p) b.onclick = () => toB3d(opts.supaId, model.name); }
   if (CLIENT) $('#bHoles').hidden = true;
   updateReg();
-  document.title = model.name + ' — PROFI.3D';
+  document.title = model.name + ' — KONTUR';
   $('#title').textContent = model.name + (model.order ? ' · ' + model.order : '');
   blockOptions($('#blockSel')); blockOptions($('#pBlock'));
   { const nc = model.own.filter(isCurved).length; if (nc) $('#pBlock').insertAdjacentHTML('beforeend', `<option value="\u0001curved">⌒ Фигурные детали · ${nc} дет.</option>`); }
@@ -2742,7 +2742,7 @@ async function supportAdminList(root) {
   };
 }
 
-// --- #7 Свой бренд: название и логотип вместо «PROFI3D» (клиент видит их по ссылке).
+// --- #7 Свой бренд: название и логотип вместо «KONTUR» (клиент видит их по ссылке).
 // Цвет неона для тёмной темы: из бренда владельца модели (клиент видит его по ссылке) или свой.
 const NEON_RE = /^#[0-9a-f]{6}$/i;
 const NEONS = ['#a855f7', '#ff9a20', '#ffd21f', '#ff3b3b', '#ff3dcf', '#3d6bff', '#27c4ff', '#2bff88'];
@@ -2795,7 +2795,7 @@ function brandDialog() {
   const neon0 = getComputedStyle(document.documentElement).getPropertyValue('--neon').trim() || NEONS[0];
   let neon = ownNeon(me.brand_neon) || neon0;
   dialog(`<h2>Профиль и бренд</h2>
-    <p class="muted">Название и логотип показываются в шапке вместо «PROFI.3D» и вместо шара на главной и на экране загрузки — у вас и у клиентов по вашим ссылкам.</p>
+    <p class="muted">Название и логотип показываются в шапке вместо «KONTUR» и вместо шара на главной и на экране загрузки — у вас и у клиентов по вашим ссылкам.</p>
     <form class="form" id="brForm">
       ${infoReady() ? infoFields(me) : ''}
       <label>Подпись для клиентов<input name="display" value="${esc(me.display_name || '')}" maxlength="60" placeholder="${esc(me.first_name || me.login)}"></label>
@@ -2808,7 +2808,7 @@ function brandDialog() {
       <label>Цвет неона</label>
       <div class="neonpal" id="nPal">${NEONS.map(c => `<button type="button" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
         <input type="color" id="nCustom" title="Свой цвет" value="${esc(neon)}"></div>
-      <div class="neonprev" id="nPrev">${esc(me.brand_name || 'PROFI.3D')}</div>
+      <div class="neonprev" id="nPrev">${esc(me.brand_name || 'KONTUR')}</div>
       <div class="err"></div>
       <button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button>
     </form>`, box => {
@@ -2825,7 +2825,7 @@ function brandDialog() {
     };
     pal.onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pick(b.dataset.c); };
     nCustom.oninput = () => pick(nCustom.value);
-    f.brand.oninput = () => { nPrev.textContent = f.brand.value.trim() || 'PROFI.3D'; };
+    f.brand.oninput = () => { nPrev.textContent = f.brand.value.trim() || 'KONTUR'; };
     pick(neon);
     f.onsubmit = async e => {
       e.preventDefault();

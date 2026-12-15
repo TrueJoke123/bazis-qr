@@ -1,4 +1,4 @@
-// PROFI3D — клиент бэкенда (Supabase).
+// KONTUR — клиент бэкенда (Supabase).
 // Вход по логину (почта по желанию), модели, посещения, админ.
 // Этот файл — единственное место, где сайт общается с базой.
 import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';

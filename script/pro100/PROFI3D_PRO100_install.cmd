@@ -1,16 +1,16 @@
 @echo off
-rem PROFI3D for PRO100: installs the PROFI3D plugin into PRO100\plugins.
+rem KONTUR for PRO100: installs the KONTUR plugin into PRO100\plugins.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$f='%~f0'; iex ((Get-Content -LiteralPath $f -Raw -Encoding UTF8) -split '#=PS=#',3)[2]"
 exit /b
 #=PS=#
-# Установщик плагина PROFI3D для PRO100 6.x (64 бита).
+# Установщик плагина KONTUR для PRO100 6.x (64 бита).
 # Скачивает с сайта profi3d.plg (плагин) и profi3d.cmd (помощник выгрузки) и кладёт их в папку plugins программы PRO100.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 [Windows.Forms.Application]::EnableVisualStyles()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $SITE = if ($env:PROFI3D_SITE) { $env:PROFI3D_SITE.TrimEnd('/') } else { 'https://truejoke123.github.io/bazis-qr' }
-$TITLE = 'PROFI3D для PRO100 — установка'
+$TITLE = 'KONTUR для PRO100 — установка'
 function Say($t, $icon) { [Windows.Forms.MessageBox]::Show($t, $TITLE, 'OK', $icon) | Out-Null }
 
 # 1. Где PRO100: запущенная программа, ярлыки, обычные папки — или спросить.
@@ -35,7 +35,7 @@ foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, 'C:\')) {
 $dirs = @($dirs | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'PRO100.exe') } | Select-Object -Unique)
 $dir = $null
 if ($dirs.Count -eq 1) {
-  if ([Windows.Forms.MessageBox]::Show("Установить плагин PROFI3D в PRO100?`n`n$($dirs[0])", $TITLE, 'OKCancel', 'Question') -ne 'OK') { exit 0 }
+  if ([Windows.Forms.MessageBox]::Show("Установить плагин KONTUR в PRO100?`n`n$($dirs[0])", $TITLE, 'OKCancel', 'Question') -ne 'OK') { exit 0 }
   $dir = $dirs[0]
 } else {
   $dlg = New-Object Windows.Forms.FolderBrowserDialog
@@ -78,5 +78,5 @@ $okCopy = $true
 foreach ($n in 'profi3d.plg', 'profi3d.cmd') { $d = Join-Path $plugins $n; if (-not (Test-Path -LiteralPath $d) -or (Get-FileHash -LiteralPath $d).Hash -ne (Get-FileHash -LiteralPath (Join-Path $tmp $n)).Hash) { $okCopy = $false } }
 if (-not $okCopy) { Say "Не удалось записать плагин в`n$plugins" 'Error'; exit 1 }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
-Say ("Готово! Плагин PROFI3D установлен.`n`nЗапустите PRO100 — в строке меню появится кнопка «PROFI3D ▶ на сайт» " +
-     "(и пункт «Файл → Экспорт → PROFI3D — выгрузить на сайт»). Нажмите её — модель выгрузится в ваш аккаунт PROFI3D и откроется на сайте.") 'Information'
+Say ("Готово! Плагин KONTUR установлен.`n`nЗапустите PRO100 — в строке меню появится кнопка «KONTUR ▶ на сайт» " +
+     "(и пункт «Файл → Экспорт → KONTUR — выгрузить на сайт»). Нажмите её — модель выгрузится в ваш аккаунт KONTUR и откроется на сайте.") 'Information'

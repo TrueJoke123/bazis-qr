@@ -1,14 +1,14 @@
 @echo off
-rem PROFI3D for PRO100: converts a PRO100 OBJ export and uploads it to the user's PROFI3D account.
+rem KONTUR for PRO100: converts a PRO100 OBJ export and uploads it to the user's KONTUR account.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$f='%~f0'; iex ((Get-Content -LiteralPath $f -Raw -Encoding UTF8) -split '#=PS=#',3)[2]"
 exit /b
 #=PS=#
 # ---------------------------------------------------------------------------------------------
-# «PROFI3D для PRO100» — помощник выгрузки (версия 2).
-# Запускается плагином PROFI3D из PRO100 (кнопка «PROFI3D ▶ на сайт») — путь к OBJ в PROFI3D_OBJ,
+# «KONTUR для PRO100» — помощник выгрузки (версия 2).
+# Запускается плагином KONTUR из PRO100 (кнопка «KONTUR ▶ на сайт») — путь к OBJ в PROFI3D_OBJ,
 # или вручную: тогда берёт последний экспорт OBJ (Рабочий стол, Документы, Загрузки) или даёт выбрать файл.
 # 1) Переводит OBJ + MTL + текстуры в формат сайта (тот же разбор, что js/pro100.js на сайте).
-# 2) Входит в аккаунт PROFI3D (сессия общая со скриптом для Базиса: %APPDATA%\BazisQR\session.txt).
+# 2) Входит в аккаунт KONTUR (сессия общая со скриптом для Базиса: %APPDATA%\BazisQR\session.txt).
 # 3) Сохраняет модель в «Мои работы» (Supabase, upsert по owner+slug) и открывает её на сайте.
 # ---------------------------------------------------------------------------------------------
 $ErrorActionPreference = 'Stop'
@@ -21,7 +21,7 @@ $SITE = if ($env:PROFI3D_SITE) { $env:PROFI3D_SITE.TrimEnd('/') } else { 'https:
 $SB_URL = 'https://bdrgkzucrqnrpjsettpb.supabase.co'
 $SB_KEY = 'sb_publishable_ztqG6WteHFWmZXOAb6o8NQ_kv_dwPvX'
 $SB_SYNTH = 'users.profi3d.app'
-$TITLE = 'PROFI3D для PRO100'
+$TITLE = 'KONTUR для PRO100'
 $CFG = Join-Path $env:APPDATA 'BazisQR'
 $LOG = Join-Path $env:LOCALAPPDATA 'PROFI3D\pro100-helper.log'
 function Log($t) { try { New-Item -ItemType Directory -Force (Split-Path $LOG) | Out-Null; Add-Content -LiteralPath $LOG -Value ((Get-Date -Format 'dd.MM HH:mm:ss') + '  ' + $t) -Encoding UTF8 } catch {} }
@@ -379,7 +379,7 @@ Log "OBJ: $objPath"
 # ---------------------------------------------------------------- Supabase
 function Sb($method, $path, $body, $token, $prefer) {
   $req = [Net.HttpWebRequest]::Create($SB_URL + $path)
-  $req.Method = $method; $req.Timeout = 600000; $req.ReadWriteTimeout = 600000; $req.UserAgent = 'PROFI3D-PRO100'
+  $req.Method = $method; $req.Timeout = 600000; $req.ReadWriteTimeout = 600000; $req.UserAgent = 'KONTUR-PRO100'
   $req.Headers.Add('apikey', $SB_KEY)
   if ($token) { $req.Headers.Add('Authorization', 'Bearer ' + $token) }
   if ($prefer) { $req.Headers.Add('Prefer', $prefer) }
@@ -428,7 +428,7 @@ function SignIn($login, $password) {
 }
 function AskLogin($hint) {
   $f = New-Object Windows.Forms.Form
-  $f.Text = 'PROFI3D — вход'; $f.ClientSize = New-Object Drawing.Size(400, 230); $f.StartPosition = 'CenterScreen'
+  $f.Text = 'KONTUR — вход'; $f.ClientSize = New-Object Drawing.Size(400, 230); $f.StartPosition = 'CenterScreen'
   $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.TopMost = $true
   $f.Font = New-Object Drawing.Font('Segoe UI', 10)
   $l0 = New-Object Windows.Forms.Label; $l0.SetBounds(16, 10, 368, 40); $l0.Text = $hint
@@ -436,7 +436,7 @@ function AskLogin($hint) {
   $t1 = New-Object Windows.Forms.TextBox; $t1.SetBounds(100, 55, 284, 26)
   $l2 = New-Object Windows.Forms.Label; $l2.SetBounds(16, 96, 80, 24); $l2.Text = 'Пароль'
   $t2 = New-Object Windows.Forms.TextBox; $t2.SetBounds(100, 93, 284, 26); $t2.UseSystemPasswordChar = $true
-  $lk = New-Object Windows.Forms.LinkLabel; $lk.SetBounds(16, 134, 368, 24); $lk.Text = 'Нет аккаунта? Зарегистрируйтесь на сайте PROFI3D'
+  $lk = New-Object Windows.Forms.LinkLabel; $lk.SetBounds(16, 134, 368, 24); $lk.Text = 'Нет аккаунта? Зарегистрируйтесь на сайте KONTUR'
   $lk.Add_LinkClicked({ Start-Process ($SITE + '/') })
   $b1 = New-Object Windows.Forms.Button; $b1.Text = 'Войти'; $b1.SetBounds(164, 176, 110, 34); $b1.DialogResult = 'OK'
   $b2 = New-Object Windows.Forms.Button; $b2.Text = 'Отмена'; $b2.SetBounds(284, 176, 100, 34); $b2.DialogResult = 'Cancel'
@@ -449,9 +449,9 @@ function AskLogin($hint) {
 
 # ---------------------------------------------------------------- ход работы
 $pf.Show(); $pf.Activate()
-Step 'Вход в аккаунт PROFI3D…' -1
+Step 'Вход в аккаунт KONTUR…' -1
 $sess = Resume
-$hint = 'Войдите в аккаунт PROFI3D — модель сохранится в «Мои работы».'
+$hint = 'Войдите в аккаунт KONTUR — модель сохранится в «Мои работы».'
 while (-not $sess) {
   $pf.Hide()
   $a = AskLogin $hint
