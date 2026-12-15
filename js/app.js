@@ -2754,7 +2754,7 @@ function setNeon(c, persist) {
   if (persist) { try { localStorage.setItem('bqr-neon', c); } catch { /* приватный режим */ } }
   if (viewer) viewer.updateTheme();
 }
-// Знак на главной: логотип пользователя или вращающийся шар.
+// Знак на главной: логотип пользователя или неоновые слои KONTUR.
 function heroLogo() {
   const l = me && me.brand_logo;
   return l && LOGO_RE.test(l) ? `<img class="herologo" src="${esc(l)}" alt="">` : '<div class="heroorb" data-orb="190"></div>';
@@ -2763,9 +2763,9 @@ function applyBrand(b) {
   const el = document.querySelector('.brand'); if (!el || !b || (!b.brand && !b.logo)) return;
   const name = b.brand || '';
   const logo = b.logo ? `<img class="logo" src="${esc(b.logo)}" alt="">` : '<span class="logo" data-orb="28" data-small="1"></span>';
-  el.innerHTML = logo + (name ? `<span class="bname">${esc(name)}</span>` : '<span class="bt">PROFI.<b>3D</b></span>');
+  el.innerHTML = logo + (name ? `<span class="bname">${esc(name)}</span>` : '<span class="bt kt" data-type>KONTUR</span>');
   mountOrbs(el);
-  el.title = name || 'PROFI.3D';
+  el.title = name || 'KONTUR';
   el.classList.add('custom');
   if (model && model.name) document.title = model.name + (name ? ' — ' + name : '');
 }

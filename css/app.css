@@ -1235,6 +1235,15 @@ a.mbtn { text-decoration: none; }
 :root[data-neon="on"] .brand { text-shadow: none; animation: none; }
 :root[data-neon="on"][data-theme="dark"] .brand .bt b, :root[data-neon="on"][data-theme="dark"] .brand .bname { text-shadow: 0 0 12px color-mix(in srgb, var(--neon) 55%, transparent); }
 .brand.custom .bname, #accName { color: var(--neon); }
+.kl { overflow: visible; --k1: #e8399f; --k2: #7c4ddb; --k3: #0aa6c2; }
+:root[data-theme="dark"] .kl { --k1: #ff5ccf; --k2: #dcc6ff; --k3: #3fe4ff; }
+.kl path { fill: none; stroke-width: var(--kls); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; }
+.kl .k1 { stroke: var(--k1); } .kl .k2 { stroke: var(--k2); } .kl .k3 { stroke: var(--k3); }
+:root:not([data-theme="dark"]) .kl .klg { filter: none; }
+.brand .kt { letter-spacing: 3px; font-weight: 700; }
+.brand .kt i { display: inline-block; font-style: normal; }
+:root[data-theme="dark"] .brand .kt { text-shadow: 0 0 10px rgba(255,255,255,.45), 0 0 18px color-mix(in srgb, #dcc6ff 40%, transparent); }
+:root[data-neon="on"] .brand span.logo { filter: none; }
 .heroorb { width: 190px; height: 190px; margin: 0 auto; animation: riseIn .7s var(--ease) both; }
 .herologo { display: block; margin: 0 auto; max-width: min(260px, 60vw); max-height: 170px; object-fit: contain; animation: riseIn .7s var(--ease) both; }
 #b3dBtn { color: #fff; background: var(--neon); border-color: transparent; }
