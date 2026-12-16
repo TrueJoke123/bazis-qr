@@ -5,6 +5,7 @@
 import { edgesOf, fmt, fmtL, rL, esc, hardware } from './model.js';
 import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets } from './sheets.js';
 import { isCurved } from './drawing.js';
+import { initAnnotations } from './annotate.js';
 
 const rmm = v => String(Math.round(v || 0));
 const f1 = v => (Math.round((v || 0) * 10) / 10).toLocaleString('ru-RU');
@@ -255,4 +256,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     document.head.appendChild(st);
     try { print(); } finally { st.remove(); }
   };
+  // Редактор пометок поверх листов (текст, картинки, выноски, цвета). Изолирован: ошибка не ломает чертёж.
+  try {
+    const akey = 'bqr-asm-ann:' + (model.name || '');
+    initAnnotations(root, { get: () => load(akey), set: v => save(akey, v) });
+  } catch (e) { console.warn('annotate', e); }
 }
