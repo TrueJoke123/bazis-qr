@@ -1236,7 +1236,10 @@ function showTab(t) {
     logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b) });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
-  if (t === 'detail') renderDetail($('#tab-detail'), model, { logo: drawLogo(), partUrl });
+  if (t === 'detail') renderDetail($('#tab-detail'), model, { logo: drawLogo(), partUrl, check: {
+    get: () => store.get(ckKey(), {}),
+    toggle: (ns, on) => { const c = store.get(ckKey(), {}); for (const n of ns) { if (on) c[n] = Date.now(); else delete c[n]; } store.set(ckKey(), c); if (current === 'check') refreshCheck(); },
+  } });
   if (t === 'glass' || t === 'mirror') renderBlank($('#tab-' + t), model, t, blankCtx());
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);

@@ -172,25 +172,70 @@ export function printSheets() {
 }
 
 // ------------------------------------------------------------ вкладка «Деталировка»
-const DET = { b: null, curv: false };
+const DET = { b: null, curv: false, view: 'table' };
+function procText(p) {
+  const r = [];
+  const cuts = (p.cuts || []).filter(Boolean);
+  if (cuts.length) r.push('пазы: ' + cuts.map(esc).join(', '));
+  const co = cutoutsOf(p).length; if (co) r.push('вырезы: ' + co);
+  const ho = (p.holes || []).length; if (ho) r.push('отв.: ' + ho);
+  return r.join('; ') || '—';
+}
 export function renderDetail(root, model, meta) {
   const own = model.own.filter(p => p.k === 'p' && !isRoom(p));
   const blocks = [...new Set(own.map(p => p.block || '—'))];
-  if (DET.id !== model.id) { DET.id = model.id; DET.b = null; DET.curv = false; }
+  if (DET.id !== model.id) { DET.id = model.id; DET.b = null; DET.curv = false; DET.view = 'table'; }
   if (DET.b === null) DET.b = groupSame(own).length <= 150 || blocks.length < 2 ? '' : blocks[0];
   const list = groupSame(own.filter(p => (!DET.b || (p.block || '—') === DET.b) && (!DET.curv || isCurved(p) || p.bend)));
-  const glue = glueOf(model), sheets = [];
-  for (const g of list) sheets.push(...partSheets(g.p, { ...meta, doc: 'Деталировка', date: today(), parts: g.parts, glue: glue.get(g.p) }));
+
+  const tabbar = `<div class="row noprint sh-set">
+      <span class="seg2"><button data-p="vt"${DET.view === 'table' ? ' class="on" aria-pressed="true"' : ''}>Таблица</button><button data-p="vd"${DET.view === 'draw' ? ' class="on" aria-pressed="true"' : ''}>Чертежи</button></span>
+      <label>Блок <select data-p="b"><option value="">Все блоки</option>${blocks.map(b => `<option value="${esc(b)}"${b === DET.b ? ' selected' : ''}>${esc(b === '—' ? 'Без блока' : b)}</option>`).join('')}</select></label>
+      <label class="chk"><input type="checkbox" data-p="curv"${DET.curv ? ' checked' : ''}> Только криволинейные</label></div>`;
+
+  let body;
+  if (DET.view === 'table') {
+    const chk = (meta.check && meta.check.get && meta.check.get()) || {};
+    const rows = list.map((g, i) => {
+      const p = g.p, d = hw(p), h = d[0], w = d[1], qn = g.parts.length;
+      const ed = edgesOf(p);
+      const em = [...new Set(ed.map(e => e.mat).filter(Boolean))].join(', ');
+      const edge = ed.length ? `${ed.length} ст.${em ? ' · ' + esc(em) : ''}` : '—';
+      const ns = g.parts.map(x => x.n);
+      const have = ns.filter(n => chk[n]).length, all = qn > 0 && have === qn;
+      return `<tr>
+        <td style="text-align:center">${i + 1}</td>
+        <td>${esc(title1(p))}${qn > 1 ? ` <small class="muted">№${ns.join(', ')}</small>` : ''}</td>
+        <td style="text-align:center;white-space:nowrap">${fmtL(h)} × ${fmtL(w)} × ${fmtL(p.t)}</td>
+        <td style="text-align:center">${qn}</td>
+        <td>${edge}</td>
+        <td>${procText(p)}</td>
+        <td style="text-align:center"><label class="chk" style="justify-content:center"><input type="checkbox" data-ns="${ns.join(',')}"${all ? ' checked' : ''}>${qn > 1 ? ` <small class="muted">${have}/${qn}</small>` : ''}</label></td>
+      </tr>`;
+    }).join('');
+    body = `<div style="overflow:auto"><table class="tbl det-tbl"><thead><tr>
+        <th>№</th><th>Наименование</th><th>Размеры, мм<br><small class="muted">В×Ш×Т</small></th><th>Кол-во</th><th>Кромка</th><th>Пазы / обработка</th><th>Наличие</th>
+      </tr></thead><tbody>${rows || '<tr><td colspan="7" class="muted">Ничего не найдено.</td></tr>'}</tbody></table></div>`;
+  } else {
+    const glue = glueOf(model), sheets = [];
+    for (const g of list) sheets.push(...partSheets(g.p, { ...meta, doc: 'Деталировка', date: today(), parts: g.parts, glue: glue.get(g.p) }));
+    body = `<div class="sc sc-lazy">${sheets.map((f, i) => f(i + 1, sheets.length)).join('') || '<p class="muted">Ничего не найдено.</p>'}</div>`;
+  }
+
   root.innerHTML = `<div class="dochead noprint"><h1>Деталировка</h1>
-      <span class="muted">${esc(model.name || '')} · ${list.length} поз. · ${sheets.length} лист(ов)</span>
-      <button class="primary" data-p="print">🖨 Печать в PDF</button></div>
-    <div class="row noprint sh-set"><label>Блок <select data-p="b"><option value="">Все блоки</option>${blocks.map(b => `<option value="${esc(b)}"${b === DET.b ? ' selected' : ''}>${esc(b === '—' ? 'Без блока' : b)}</option>`).join('')}</select></label>
-      <label class="chk"><input type="checkbox" data-p="curv"${DET.curv ? ' checked' : ''}> Только криволинейные</label></div>
-    <div class="sc sc-lazy">${sheets.map((f, i) => f(i + 1, sheets.length)).join('') || '<p class="muted">Ничего не найдено.</p>'}</div>`;
+      <span class="muted">${esc(model.name || '')} · ${list.length} поз.</span>
+      <button class="primary" data-p="print">🖨 ${DET.view === 'table' ? 'Печать таблицы' : 'Печать в PDF'}</button></div>
+    ${tabbar}${body}`;
   const q = k => root.querySelector(`[data-p="${k}"]`);
-  q('print').onclick = printSheets;
+  q('print').onclick = () => { if (DET.view === 'table') window.print(); else printSheets(); };
   q('b').onchange = e => { DET.b = e.target.value; renderDetail(root, model, meta); };
   q('curv').onchange = e => { DET.curv = e.target.checked; renderDetail(root, model, meta); };
+  const vt = q('vt'), vd = q('vd');
+  if (vt) vt.onclick = () => { DET.view = 'table'; renderDetail(root, model, meta); };
+  if (vd) vd.onclick = () => { DET.view = 'draw'; renderDetail(root, model, meta); };
+  if (meta.check && meta.check.toggle) root.querySelectorAll('input[data-ns]').forEach(cb => {
+    cb.onchange = () => { meta.check.toggle(cb.dataset.ns.split(',').map(Number), cb.checked); renderDetail(root, model, meta); };
+  });
 }
 
 // ------------------------------------------------------------ бланки стекла и зеркал
