@@ -1300,3 +1300,11 @@ body.nocube #canvas canvas.viewcube { display: none; }
   .photo-dlg .ph-kl { flex-basis: 100% !important; } .photo-dlg .ph-k { flex: 1; }
   .photo-dlg .ph-view { padding: 6px; } .photo-dlg .ph-cap { font-size: 10.5px; left: 4px; bottom: 4px; }
 }
+
+/* 21: кнопки «В начало» / «В конец» на длинных документах */
+#scrollends { position: fixed; right: 16px; bottom: 84px; z-index: 40; display: flex; flex-direction: column; gap: 8px; }
+#scrollends[hidden] { display: none; }
+#scrollends button { width: 42px; height: 42px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--shadow); backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); color: var(--ink); }
+#scrollends button:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); transform: translateY(-1px); }
+#scrollends svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#scrollends.at-top button[data-se="top"], #scrollends.at-bot button[data-se="bot"] { opacity: .35; pointer-events: none; }
