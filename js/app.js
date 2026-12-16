@@ -1244,6 +1244,7 @@ function showTab(t) {
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
   history.replaceState(null, '', u);
+  if (window.__seUpd) { window.__seUpd(); setTimeout(window.__seUpd, 300); }
 }
 
 function blockOptions(sel, val) {
@@ -2058,6 +2059,18 @@ async function openModel(id, opts = {}) {
   }
   document.querySelectorAll(TAB_BTNS).forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
   $('#tabMore').onclick = () => tabMenu($('#tabMenu').hidden);
+  if (!window.__scrollEnds) { window.__scrollEnds = true;
+    const box = document.createElement('div');
+    box.id = 'scrollends'; box.className = 'noprint'; box.hidden = true;
+    box.innerHTML = '<button data-se="top" title="В начало" aria-label="В начало"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button data-se="bot" title="В конец" aria-label="В конец"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>';
+    document.body.appendChild(box);
+    const pane = () => { const p = document.querySelector('.page:not([hidden])'); return p && p.id !== 'tab-3d' && p.scrollHeight - p.clientHeight > 600 ? p : null; };
+    const upd = () => { const p = pane(); box.hidden = !p; if (p) { box.classList.toggle('at-top', p.scrollTop < 40); box.classList.toggle('at-bot', p.scrollTop + p.clientHeight > p.scrollHeight - 40); } };
+    box.onclick = e => { const b = e.target.closest('[data-se]'); if (!b) return; const p = document.querySelector('.page:not([hidden])'); if (!p) return; p.scrollTo({ top: b.dataset.se === 'top' ? 0 : p.scrollHeight, behavior: 'smooth' }); };
+    document.addEventListener('scroll', upd, true);
+    addEventListener('resize', upd);
+    window.__seUpd = upd;
+  }
   if (!window.__tabOut) { window.__tabOut = true;
     document.addEventListener('pointerdown', e => { if (!e.target.closest('#tabMenu, #tabMore')) tabMenu(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') tabMenu(false); });
