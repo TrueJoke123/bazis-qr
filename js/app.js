@@ -514,7 +514,7 @@ async function toB3d(id, name) {
       <li>Запустите скрипт <b>KONTUR</b> из меню «Скрипты» — тот же, которым выгружаете модели на сайт. В списке будет выделена «${esc(name || '')}» — нажмите «Построить».</li>
       <li>Выберите материалы и нажмите «Построить и сохранить .b3d». Готовый файл <b>.b3d</b> появится в папке «Документы → KONTUR» — папка откроется сама.</li></ol>
     <p class="muted">Скачивать для этого ничего не нужно. Нужен скрипт KONTUR версии 4.9 или новее: старый скрипт сам предложит обновиться. Ещё нет скрипта — скачайте его:</p>
-    <div class="sharebtns"><a class="btn big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скрипт KONTUR</span></a>
+    <div class="sharebtns"><a class="btn big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скрипт KONTUR</span></a>
       <button class="btn grad big" data-ok>Понятно</button></div>`, box => { box.querySelector('[data-ok]').onclick = closeDialog; });
 }
 
@@ -724,7 +724,7 @@ function landing() {
     ${heroLogo()}
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
     <p class="lead">Выгрузите модель скриптом KONTUR — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
-    <p><a class="btn ghost big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a></p>
+    <p><a class="btn ghost big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a></p>
     <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
       <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт KONTUR в Базисе после выгрузки.</p></div>
     <div class="feats">
@@ -761,7 +761,7 @@ function startPage() {
   mountOrbs($('#home')); coopInit(); feedInit();
   $('#stBazis').onclick = () => dialog(`<h2>Загрузка из Базиса</h2>
     <ol class="steps"><li>Скачайте скрипт и положите его в папку скриптов Базиса.</li><li>Откройте модель в Базисе и запустите скрипт «PROFI3D_Выгрузка».</li><li>Войдите в аккаунт — модель появится в «Мои работы». Новые версии скрипт ставит сам.</li></ol>
-    <p><a class="btn grad big" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
+    <p><a class="btn grad big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
   $('#stP100').onclick = pro100Dialog;
   $('#stBrand').onclick = () => brandDialog();
   $('#stHelp').onclick = () => helpDialog();
@@ -903,7 +903,7 @@ async function myWorks() {
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
   const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».';
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
-      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${tabs}
     ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
   if (list.length) { draw(''); $('#mGrid').onclick = e => modelCardAction(e, myWorks); }
@@ -1035,7 +1035,7 @@ async function home() {
     $('#mGrid').innerHTML = rows.map((m, i) => mcard(W, m, i)).join('') || '<p class="muted">Ничего не найдено.</p>';
   };
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>Папка ${esc(W.replace(/-[a-z0-9]{8}$/, '').toUpperCase())}</small><h1>Работы</h1></div>
-      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/PROFI3D_Выгрузка.js" download="PROFI3D_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Запустите в Базисе скрипт «PROFI3D_Выгрузка».</p></div>`}</div>`;
   if (list.length) draw('');
   if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
