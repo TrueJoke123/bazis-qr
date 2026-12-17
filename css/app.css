@@ -1329,6 +1329,8 @@ body.nocube #canvas canvas.viewcube { display: none; }
 .annl { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
 .annl svg.annlead { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .annl .annobj { position: absolute; }
+/* обёртка выноски не задаёт позицию — .annlab/.anntip считают % от листа (.annl), а не от схлопнутой обёртки */
+.annl .annlead-o { position: static; }
 .annl .anntext { max-width: 70%; width: max-content; white-space: pre; line-height: 1.25; font-style: normal; font-family: var(--gost); font-weight: 600; }
 .annl .annimg img { display: block; width: 100%; height: auto; border: .5px solid #9994; }
 .annl .annres { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: var(--accent); border: 2px solid #fff; border-radius: 3px; display: none; box-shadow: 0 1px 3px #0005; }
