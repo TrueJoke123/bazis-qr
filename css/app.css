@@ -1302,7 +1302,7 @@ body.nocube #canvas canvas.viewcube { display: none; }
 }
 
 /* 21: кнопки «В начало» / «В конец» на длинных документах */
-#scrollends { position: fixed; right: 16px; bottom: 84px; z-index: 40; display: flex; flex-direction: column; gap: 8px; }
+#scrollends { position: fixed; right: 16px; bottom: 150px; z-index: 40; display: flex; flex-direction: column; gap: 8px; }
 #scrollends[hidden] { display: none; }
 #scrollends button { width: 42px; height: 42px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--shadow); backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); color: var(--ink); }
 #scrollends button:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); transform: translateY(-1px); }
@@ -1356,7 +1356,7 @@ body.nocube #canvas canvas.viewcube { display: none; }
 }
 
 /* ---- Кнопка и окно «Группа WhatsApp» (зелёная всегда, в любой теме) ---- */
-#wabtn { position: fixed; right: 16px; bottom: 16px; z-index: 45; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px 10px 13px; border: 0; border-radius: 999px; background: #25d366; color: #fff; font: 600 14px/1 system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.28); transition: transform .12s ease, box-shadow .12s ease; }
+#wabtn { position: fixed; right: 16px; bottom: 86px; z-index: 45; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px 10px 13px; border: 0; border-radius: 999px; background: #25d366; color: #fff; font: 600 14px/1 system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.28); transition: transform .12s ease, box-shadow .12s ease; }
 #wabtn:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(0,0,0,.34); }
 #wabtn:active { transform: translateY(0); }
 #wabtn svg { width: 22px; height: 22px; flex: none; }
