@@ -1941,6 +1941,13 @@ async function openModel(id, opts = {}) {
   $('#bDims').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setDims(e.currentTarget.classList.contains('on')); };
   const bFacade = $('#bFacade');
   if (bFacade) bFacade.onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setHideFacades(e.currentTarget.classList.contains('on')); };
+  const bFacadeTop = $('#bFacadeTop');
+  if (bFacadeTop && bFacade) {
+    const syncFacTop = () => bFacadeTop.classList.toggle('on', bFacade.classList.contains('on'));
+    bFacadeTop.onclick = () => { bFacade.click(); syncFacTop(); };
+    bFacade.addEventListener('click', () => setTimeout(syncFacTop, 0));
+    syncFacTop();
+  }
   const bFit = $('#bFit');
   if (bFit) bFit.onclick = e => {
     const on = !e.currentTarget.classList.contains('on');
