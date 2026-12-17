@@ -193,12 +193,17 @@ export async function deleteModel(id) {
 }
 
 // ---------------------------------------------------------------- посещения
-export async function logVisit(modelId, client) {
-  let v = '';
+// Постоянный id устройства гостя (без входа). По нему гость опознаётся как автор своих выносок.
+function visitorId() {
   try {
-    v = localStorage.getItem('profi3d-vid') || (Math.random().toString(36).slice(2) + Date.now().toString(36));
-    localStorage.setItem('profi3d-vid', v);
-  } catch { v = ''; }
+    let v = localStorage.getItem('profi3d-vid');
+    if (!v) { v = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('profi3d-vid', v); }
+    return v;
+  } catch { return ''; }
+}
+
+export async function logVisit(modelId, client) {
+  const v = visitorId();
   try { await sb.rpc('log_visit', { p_model: modelId || null, p_visitor: v, p_client: !!client }); } catch { /* не критично */ }
 }
 
@@ -499,16 +504,16 @@ export async function listCallouts(src) {
 }
 // Номера выносок, которые вошедший может править. null — сервер ещё без schema9.sql.
 export async function myCallouts(src) {
-  const { data, error } = await sb.rpc('callouts_mine', { p_code: src.code || null, p_model: src.model || null });
+  const { data, error } = await sb.rpc('callouts_mine', { p_code: src.code || null, p_model: src.model || null, p_vid: visitorId() });
   return error ? null : (data || []).map(Number);
 }
 export async function saveCallout(src, c) {
   const { data, error } = await sb.rpc('callout_save', { p_code: src.code || null, p_model: src.model || null, p_id: c.id || null,
-    p_part_idx: c.part_idx ?? null, p_part_n: c.part_n ?? null, p_pt: c.pt, p_off: c.off || null, p_body: c.body, p_name: c.name || '' });
+    p_part_idx: c.part_idx ?? null, p_part_n: c.part_n ?? null, p_pt: c.pt, p_off: c.off || null, p_body: c.body, p_name: c.name || '', p_vid: visitorId() });
   if (error) throw coErr(error);
   return data;
 }
 export async function deleteCallout(src, id) {
-  const { error } = await sb.rpc('callout_delete', { p_code: src.code || null, p_model: src.model || null, p_id: id });
+  const { error } = await sb.rpc('callout_delete', { p_code: src.code || null, p_model: src.model || null, p_id: id, p_vid: visitorId() });
   if (error) throw coErr(error);
 }
