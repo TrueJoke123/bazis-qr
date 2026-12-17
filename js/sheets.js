@@ -214,7 +214,7 @@ export function renderDetail(root, model, meta) {
         <td style="text-align:center"><label class="chk" style="justify-content:center"><input type="checkbox" data-ns="${ns.join(',')}"${all ? ' checked' : ''}>${qn > 1 ? ` <small class="muted">${have}/${qn}</small>` : ''}</label></td>
       </tr>`;
     }).join('');
-    body = `<div style="overflow:auto"><table class="tbl det-tbl"><thead><tr>
+    body = `<div class="det-wrap"><table class="tbl det-tbl"><thead><tr>
         <th>№</th><th>Наименование</th><th>Материал</th><th>Размеры, мм<br><small class="muted">В×Ш×Т</small></th><th>Кол-во</th><th>Кромка</th><th>Пазы / обработка</th><th>Наличие</th>
       </tr></thead><tbody>${rows || '<tr><td colspan="8" class="muted">Ничего не найдено.</td></tr>'}</tbody></table></div>`;
   } else {
