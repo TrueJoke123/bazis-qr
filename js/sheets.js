@@ -206,6 +206,7 @@ export function renderDetail(root, model, meta) {
       return `<tr>
         <td style="text-align:center">${i + 1}</td>
         <td>${esc(title1(p))}${qn > 1 ? ` <small class="muted">№${ns.join(', ')}</small>` : ''}</td>
+        <td>${p.mat ? esc(p.mat) : '<span class="muted">—</span>'}</td>
         <td style="text-align:center;white-space:nowrap">${fmtL(h)} × ${fmtL(w)} × ${fmtL(p.t)}</td>
         <td style="text-align:center">${qn}</td>
         <td>${edge}</td>
@@ -214,8 +215,8 @@ export function renderDetail(root, model, meta) {
       </tr>`;
     }).join('');
     body = `<div style="overflow:auto"><table class="tbl det-tbl"><thead><tr>
-        <th>№</th><th>Наименование</th><th>Размеры, мм<br><small class="muted">В×Ш×Т</small></th><th>Кол-во</th><th>Кромка</th><th>Пазы / обработка</th><th>Наличие</th>
-      </tr></thead><tbody>${rows || '<tr><td colspan="7" class="muted">Ничего не найдено.</td></tr>'}</tbody></table></div>`;
+        <th>№</th><th>Наименование</th><th>Материал</th><th>Размеры, мм<br><small class="muted">В×Ш×Т</small></th><th>Кол-во</th><th>Кромка</th><th>Пазы / обработка</th><th>Наличие</th>
+      </tr></thead><tbody>${rows || '<tr><td colspan="8" class="muted">Ничего не найдено.</td></tr>'}</tbody></table></div>`;
   } else {
     const glue = glueOf(model), sheets = [];
     for (const g of list) sheets.push(...partSheets(g.p, { ...meta, doc: 'Деталировка', date: today(), parts: g.parts, glue: glue.get(g.p) }));
