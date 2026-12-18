@@ -829,8 +829,8 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 }
 
 /* Сборочный чертёж (как образец): A4 альбомный, ГОСТ тип А */
-.sc { display: flex; flex-direction: column; gap: 18px; align-items: safe center; }
-.sc-sheet { width: 281mm; min-height: 194mm; background: #fff; color: #111; padding: 7mm 8mm 5mm; box-shadow: 0 4px 24px #0002; display: flex; flex-direction: column;
+.sc { display: flex; flex-direction: column; gap: 18px; }
+.sc-sheet { width: 281mm; min-height: 194mm; margin-left: auto; margin-right: auto; background: #fff; color: #111; padding: 7mm 8mm 5mm; box-shadow: 0 4px 24px #0002; display: flex; flex-direction: column;
   font-family: var(--gost); font-style: italic; letter-spacing: .15px; position: relative; break-after: page; page-break-after: always; }
 .sc-sheet:last-child { break-after: auto; page-break-after: auto; }
 .sc-head { display: flex; align-items: flex-start; gap: 14px; border-bottom: 1.4px solid #222; padding-bottom: 4px; }
