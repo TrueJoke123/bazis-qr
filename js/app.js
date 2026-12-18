@@ -3097,32 +3097,44 @@ async function openPhotoRender() {
   build();
 }
 
-// ------------------------------------------------------------ Кнопка «Группа WhatsApp»
+// ------------------------------------------------------------ Кнопки мессенджеров (WhatsApp / Telegram / MAX)
 (function () {
-  const WA_URL = 'https://chat.whatsapp.com/EXs393T14q5G5SvevxKSBh';
   const WA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M.057 24l1.687-6.163a11.867 11.867 0 01-1.587-5.945C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 018.413 3.488 11.824 11.824 0 013.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 01-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.82 9.82 0 001.588 5.335l-.999 3.648 3.911-1.026zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/></svg>';
-  function place() {
-    if (document.getElementById('wabtn')) return;
-    const actions = document.querySelector('header.top .actions');
-    if (!actions) { setTimeout(place, 120); return; }
-    const btn = document.createElement('button');
-    btn.id = 'wabtn';
-    btn.type = 'button';
-    btn.className = 'noprint';
-    btn.setAttribute('aria-label', 'Вступить в группу WhatsApp');
-    btn.title = 'Группа KONTUR в WhatsApp';
-    btn.innerHTML = WA_ICON;
-    const bell = document.getElementById('bellBtn');
-    actions.insertBefore(btn, bell || null);
-    btn.onclick = () => dialog(
+  const TG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>';
+  const MAX_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.3c0 3.9-3.7 7-8.3 7-.9 0-1.8-.1-2.6-.4L4.5 19.5l1.4-3.6C4.1 14.6 3.2 13 3.2 11.3c0-3.9 3.7-7 8.3-7s9 3.1 9 7z"/><path d="M8.6 11c.8 1.6 1.9 2.5 3.1 2.5s2.3-.9 3.1-2.5"/></svg>';
+  const SERVICES = [
+    { id: 'wabtn',  name: 'WhatsApp', url: 'https://chat.whatsapp.com/EXs393T14q5G5SvevxKSBh',                        color: '#25d366', shadow: '37,211,102',  icon: WA_ICON,  label: 'Открыть в WhatsApp' },
+    { id: 'tgbtn',  name: 'Telegram', url: 'https://t.me/+Eac8U5VH5fwyODQy',                                          color: '#229ED9', shadow: '34,158,217', icon: TG_ICON,  label: 'Открыть в Telegram' },
+    { id: 'maxbtn', name: 'MAX',      url: 'https://max.ru/join/NXKFJQioFOgr9Ckryu4g85xihxxUUkNj-lmu1O57MzE',          color: '#2A7CFF', shadow: '42,124,255', icon: MAX_ICON, label: 'Открыть в MAX' },
+  ];
+  function openDlg(s) {
+    dialog(
     `<div class="wa-dlg">
-       <div class="wa-ico">${WA_ICON}</div>
-       <h2>Группа KONTUR в WhatsApp</h2>
-       <div class="wa-qr">${qrSvg(WA_URL)}</div>
+       <div class="wa-ico" style="background:${s.color}">${s.icon}</div>
+       <h2>Группа KONTUR в ${s.name}</h2>
+       <div class="wa-qr">${qrSvg(s.url)}</div>
        <p>Отсканируйте QR-код камерой телефона или нажмите кнопку ниже, чтобы вступить в группу.</p>
-       <a class="wa-join" href="${WA_URL}" target="_blank" rel="noopener">${WA_ICON}<span>Открыть в WhatsApp</span></a>
+       <a class="wa-join" style="background:${s.color};box-shadow:0 4px 14px rgba(${s.shadow},.4)" href="${s.url}" target="_blank" rel="noopener">${s.icon}<span>${s.label}</span></a>
      </div>`
     );
+  }
+  function place() {
+    const actions = document.querySelector('header.top .actions');
+    if (!actions) { setTimeout(place, 120); return; }
+    if (document.getElementById('wabtn')) return;
+    const bell = document.getElementById('bellBtn');
+    SERVICES.forEach(s => {
+      const btn = document.createElement('button');
+      btn.id = s.id;
+      btn.type = 'button';
+      btn.className = 'noprint';
+      btn.style.background = s.color;
+      btn.setAttribute('aria-label', 'Группа KONTUR в ' + s.name);
+      btn.title = 'Группа KONTUR в ' + s.name;
+      btn.innerHTML = s.icon;
+      actions.insertBefore(btn, bell || null);
+      btn.onclick = () => openDlg(s);
+    });
   }
   place();
 })();
