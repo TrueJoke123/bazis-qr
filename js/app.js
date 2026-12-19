@@ -9,6 +9,7 @@ import { initI18n } from './i18n.js';
 import { applyLayout, startLayoutEdit } from './layout.js';
 import { makeOrb, mountOrbs } from './orb.js';
 import { startTour, MODEL_STEPS, HOME_STEPS } from './tour.js';
+import { drillSheet, hasDrill } from './drill.js';
 
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -1290,13 +1291,14 @@ function partCard(p) {
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
       <div class="cm">Блок: ${esc(p.block)}${p.group && p.group !== p.block ? ' / ' + esc(p.group) : ''} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
-      <div class="cb"><button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}${opBox(p)}`;
+      <div class="cb">${hasDrill(p) ? '<button data-act="drill" class="drillbtn">Показать присадку</button>' : ''}<button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}${opBox(p)}`;
   }
   if (card.hidden) { card.hidden = false; } else card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' });
   card.onclick = e => {
     const a = e.target.dataset.act; if (!a) return;
     if (a === 'close') { viewer.select(null); partCard(null); }
     if (a === 'draw') openDrawing(p);
+    if (a === 'drill') openDrill(p);
     if (a === 'note') notesDialog(p);
     if (a === 'ghost') { viewer.select(p, { ghost: !viewer.ghost }); partCard(p); }
     if (a === 'mark') { markScanned(p.n); partCard(p); }
@@ -1414,7 +1416,7 @@ function pick(p, opts) {
 // ------------------------------------------------------------ чертёж
 function openDrawing(p, mirror = false) {
   $('#mTitle').textContent = `№${p.n} · ${p.label} · ${fmtL(p.L)}×${fmtL(p.W)}×${fmtL(p.t)}`;
-  $('#mTools').innerHTML = `<button id="mZo" title="Мельче">－</button><button id="mZi" title="Крупнее">＋</button><button id="mMir">${mirror ? 'Сторона A' : 'Сторона B'}</button><button id="mPrint">Печать</button>`;
+  $('#mTools').innerHTML = `<button id="mZo" title="Мельче">－</button><button id="mZi" title="Крупнее">＋</button><button id="mMir">${mirror ? 'Сторона A' : 'Сторона B'}</button>${hasDrill(p) ? '<button id="mDrill">Присадка</button>' : ''}<button id="mPrint">Печать</button>`;
   $('#mBody').innerHTML = partSheet(p, mirror);
   $('#modal').hidden = false;
   // масштаб чертежа: 100–400 %, запоминается; двойной щелчок по чертежу — крупнее/обратно
@@ -1426,6 +1428,26 @@ function openDrawing(p, mirror = false) {
   dw.ondblclick = e => { const r = dw.getBoundingClientRect(), fx = (e.clientX - r.left + dw.scrollLeft) / dw.scrollWidth, fy = (e.clientY - r.top + dw.scrollTop) / dw.scrollHeight;
     zi = zoom(zi ? 0 : 2); dw.scrollLeft = fx * dw.scrollWidth - r.width / 2; dw.scrollTop = fy * dw.scrollHeight - r.height / 2; };
   $('#mMir').onclick = () => openDrawing(p, !mirror);
+  if ($('#mDrill')) $('#mDrill').onclick = () => openDrill(p);
+  $('#mPrint').onclick = () => { document.body.classList.add('print-modal'); print(); document.body.classList.remove('print-modal'); };
+}
+// «Показать присадку»: деталь в режиме чертежа — пласти, торцы, обозначения крепежа, ординаты всех отверстий.
+function openDrill(p) {
+  $('#mTitle').textContent = `Присадка · №${p.n} · ${p.label} · ${fmtL(p.L)}×${fmtL(p.W)}×${fmtL(p.t)}`;
+  $('#mTools').innerHTML = `<button id="mZo" title="Мельче">－</button><button id="mZi" title="Крупнее">＋</button><button id="mDraw">Чертёж детали</button><button id="mPrint">Печать</button>`;
+  $('#mBody').innerHTML = `<div class="dhead"><div class="dhq">${qrSVG(partUrl(p))}</div><div class="dht">
+      <div class="dhn">№${p.n} · ${esc(p.label)} · присадка</div>
+      <div class="dhd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
+      <div>${esc(p.mat)}</div>
+      <div class="muted">${esc(model.name || '')}${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''} · отверстий: ${p.holes.length}</div></div>${drawLogo() ? `<img class="dhlogo" src="${esc(drawLogo())}" alt="">` : ''}</div>${drillSheet(p)}`;
+  $('#modal').hidden = false;
+  $('#mBody').scrollTop = 0;
+  const ZS = [1, 1.5, 2, 3, 4], dws = [...document.querySelectorAll('#mBody .drv')];
+  const zoom = i => { i = Math.max(0, Math.min(ZS.length - 1, i)); store.set('bqr-dz', i); for (const dw of dws) { dw.style.setProperty('--dz', ZS[i]); dw.classList.toggle('zm', i > 0); } return i; };
+  let zi = zoom(store.get('bqr-dz', 0));
+  $('#mZi').onclick = () => { zi = zoom(zi + 1); };
+  $('#mZo').onclick = () => { zi = zoom(zi - 1); };
+  $('#mDraw').onclick = () => openDrawing(p);
   $('#mPrint').onclick = () => { document.body.classList.add('print-modal'); print(); document.body.classList.remove('print-modal'); };
 }
 // Лист чертежа детали: шапка с индивидуальным QR, чертёж, для фигурных — контур, радиусы, углы, вырезы.
@@ -1762,8 +1784,13 @@ function openBtn() {
   const on = !!(viewer && viewer.opened);
   b.classList.toggle('on', on); (b.querySelector('.tx') || b).textContent = on ? 'Закрыть' : 'Открыть';
 }
+// 3D-модуль и шрифт ГОСТ грузим сразу, параллельно с файлом модели (раньше — только после него).
+let viewerMod = null;
+const loadViewerMod = () => viewerMod || (viewerMod = import('./viewer.js').catch(e => { viewerMod = null; throw e; }));
+const gostFont = () => document.fonts ? Promise.all([document.fonts.load("700 40px 'GOST A'"), document.fonts.load("600 25px 'GOST A'")]).catch(() => {}) : Promise.resolve();
 async function openModel(id, opts = {}) {
   showLoading();
+  loadViewerMod().catch(() => {}); const fontP = gostFont();
   const data = opts.data || await loadModel(id);
   if (data) api.logVisit(opts.supaId || null, CLIENT);
   if (!data) {
@@ -1793,9 +1820,9 @@ async function openModel(id, opts = {}) {
 
   try {
     await loadStep(56, 82, 'Текстуры и материалы…');
-    const { Viewer } = await import('./viewer.js');
+    const { Viewer } = await loadViewerMod();
     // надписи в 3D рисуются на canvas — ждём шрифт ГОСТ (не дольше 1,5 с), иначе подписи будут запасным шрифтом
-    if (document.fonts) await Promise.race([Promise.all([document.fonts.load("700 40px 'GOST A'"), document.fonts.load("600 25px 'GOST A'")]).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+    await Promise.race([fontP, new Promise(r => setTimeout(r, 1500))]);
     if (viewer && viewer.dispose) { try { viewer.dispose(); } catch { /* ok */ } }
     $('#canvas').innerHTML = '';
     await loadStep(84, 96, 'Фурнитура и крепёж…');
@@ -1807,7 +1834,9 @@ async function openModel(id, opts = {}) {
       if (s && b && viewer.moverOf(s.part) === m) b.outerHTML = moverBtn(s.part);
     };
     matLegend(viewer);
-    loadStep(100, 100, 'Модель готова'); hideLoading(450);
+    // шейдеры и текстуры — до показа, чтобы модель появилась сразу целиком и без подёргиваний
+    if (viewer.warmup) { await loadStep(97, 99, 'Подготовка 3D…'); await viewer.warmup(2500); }
+    loadStep(100, 100, 'Модель готова'); hideLoading(150);
     requestAnimationFrame(applyLayout);   // свои места панелей (легенда и куб появляются вместе с 3D)
   } catch (e) {
     hideLoading();
@@ -1881,10 +1910,14 @@ async function openModel(id, opts = {}) {
   // Кнопки навигации 3D (повернуть / приблизить / сдвинуть). Удержание — повтор.
   { const pad = $('#navPad'), bn = $('#bNav');
     // На телефоне крестик и куб видов при открытии скрыты: место нужно модели. Включаются этой же кнопкой.
-    const phone = matchMedia('(max-width: 700px), (pointer: coarse) and (max-height: 500px)').matches;
-    const show = on => { pad.hidden = !on; bn.classList.toggle('on', on); document.body.classList.toggle('nocube', phone && !on); };
+    // Мобильная версия: телефон, а также сенсорный экран без мыши (планшет, телефон в режиме «для ПК»).
+    const phone = matchMedia('(max-width: 700px), (pointer: coarse) and (max-height: 500px), (hover: none) and (pointer: coarse)').matches;
+    const tg = $('#navTg');
+    const show = on => { pad.hidden = !on; bn.classList.toggle('on', on); if (tg) { tg.classList.toggle('on', on); tg.setAttribute('aria-pressed', on); } document.body.classList.toggle('nocube', phone && !on); };
     show(phone ? false : LS.get('bqr-navpad') !== '0');
     bn.onclick = () => { show(pad.hidden); if (!phone) LS.set('bqr-navpad', pad.hidden ? '0' : '1'); };
+    // На телефоне — отдельная кнопка прямо на 3D-окне: включить / выключить крестик и куб видов.
+    if (tg) { tg.hidden = !phone; tg.onclick = () => show(pad.hidden); }
     pad.querySelectorAll('[data-nav]').forEach(b => {   // ＋/－ (удержание — повтор)
       let t = null;
       const act = () => { const k = b.dataset.nav; if (k === 'fit') viewer.fit('keep'); else if (viewer.nudge) viewer.nudge(k); };
@@ -2100,7 +2133,7 @@ async function openModel(id, opts = {}) {
   const d = +params.get('d');
   current = '';
   showTab(params.get('tab') || '3d');
-  if (!(d && model.byN.get(d)) && viewer.intro) { viewer.intro(); if (CLIENT) setTimeout(() => viewer.spin(true), 1500); }
+  if (!(d && model.byN.get(d)) && viewer.intro) { viewer.intro(220); if (CLIENT) setTimeout(() => viewer.spin(true), 1700); }
   // подсказки по экрану — один раз, при первом открытии модели на этом устройстве
   setTimeout(() => { if (current === '3d' && $('#dlg').hidden) startTour(MODEL_STEPS, { key: 'kontur-tour-model' }); }, 2200);
   if (d && model.byN.get(d)) {

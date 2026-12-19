@@ -42,22 +42,51 @@ function callouts(shot, labelOf, fLabelOf) {
   }
   const pts = (labelOf ? shot.marks || [] : []).filter(inV).concat([...far.values()].map(o => o.m))
     .map(m => ({ m, x: m.x, y: m.y * R })).map(o => ({ ...o, a: Math.atan2((o.y - cy) / ry, (o.x - cx) / rx) }));
-  pts.sort((a, b) => a.a - b.a);
   const N = pts.length; if (!N && !dots) return '';
-  const gap = Math.min(2 * Math.PI / N, 0.3);
-  for (let it = 0; it < 60; it++) {                       // раздвигаем номера, чтобы не налезали
+  // Номера — на эллипсе вокруг вида. Раскладываем по длине дуги: соседние кружки не ближе своего диаметра,
+  // затем меняем местами номера, у которых линии-выноски пересекаются (пока пересечения есть).
+  const K = 720, cum = [0], ell = t => [cx + rx * Math.cos(t), cy + ry * Math.sin(t)];
+  for (let k = 1; k <= K; k++) { const p0 = ell(-Math.PI + 2 * Math.PI * (k - 1) / K), p1 = ell(-Math.PI + 2 * Math.PI * k / K); cum.push(cum[k - 1] + Math.hypot(p1[0] - p0[0], p1[1] - p0[1])); }
+  const PER = cum[K];
+  const sOf = t => { const u = ((t + Math.PI) / (2 * Math.PI)) * K, k = Math.max(0, Math.min(K - 1, Math.floor(u))); return cum[k] + (cum[k + 1] - cum[k]) * (u - k); };
+  const tOf = sv => { sv = ((sv % PER) + PER) % PER; let lo = 0, hi = K; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= sv) lo = m; else hi = m; } const k = lo + (sv - cum[lo]) / Math.max(1e-9, cum[lo + 1] - cum[lo]); return -Math.PI + 2 * Math.PI * k / K; };
+  let r = Math.max(1.35, Math.min(2.3, 2.6 - N * 0.012));
+  if (N && N * (2 * r + 0.6) > PER) r = Math.max(0.8, PER / N / 2 - 0.3);
+  const fs = r * 0.95, dmin = Math.min(2 * r + 0.6, N ? PER / N : 0);
+  for (const o of pts) o.s = sOf(o.a);
+  pts.sort((a, b) => a.s - b.s);
+  for (let it = 0; it < 300 && N > 1; it++) {                // раздвигаем кружки по дуге
+    let moved = false;
     for (let i = 0; i < N; i++) {
       const a = pts[i], b = pts[(i + 1) % N];
-      let d = b.a - a.a; if (i === N - 1) d += 2 * Math.PI;
-      if (d < gap) { const s = (gap - d) / 2; a.a -= s; b.a += s; }
+      let d = b.s - a.s; if (i === N - 1) d += PER;
+      if (d < dmin - 1e-6) { const sh = (dmin - d) / 2; a.s -= sh; b.s += sh; moved = true; }
     }
+    if (!moved) break;
   }
-  const r = Math.max(1.35, Math.min(2.3, 2.6 - N * 0.012)), fs = r * 0.95;
+  const slots = pts.map(o => ell(tOf(o.s)));
+  const as = pts.map((o, i) => i);                             // слот i → выноска as[i]
+  const cross = (p1, p2, p3, p4) => {
+    const d = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const d1 = d(p3, p4, p1), d2 = d(p3, p4, p2), d3 = d(p1, p2, p3), d4 = d(p1, p2, p4);
+    return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0)) && Math.abs(d1) > 1e-9 && Math.abs(d2) > 1e-9;
+  };
+  const tgt = i => [pts[as[i]].x, pts[as[i]].y];
+  for (let pass = 0; pass < 40; pass++) {                       // распутываем пересекающиеся выноски
+    let sw = false;
+    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+      if (cross(slots[i], tgt(i), slots[j], tgt(j))) { const t = as[i]; as[i] = as[j]; as[j] = t; sw = true; }
+    }
+    if (!sw) break;
+  }
   let lines = '', balls = '';
-  for (const o of pts) {
-    const bx = cx + rx * Math.cos(o.a), by = cy + ry * Math.sin(o.a);
+  for (let i = 0; i < N; i++) {
+    const o = pts[as[i]], [bx, by] = slots[i];
     const cls = o.m.f ? ' class="f"' : '';
-    lines += `<line${cls} x1="${bx.toFixed(2)}" y1="${by.toFixed(2)}" x2="${o.x.toFixed(2)}" y2="${o.y.toFixed(2)}"/><circle class="${o.m.f ? 'fdot' : 'dot'}" cx="${o.x.toFixed(2)}" cy="${o.y.toFixed(2)}" r="0.35"/>`;
+    // линия — от края кружка, а не из центра: номер не перечёркивается
+    const L = Math.hypot(o.x - bx, o.y - by) || 1, sx = bx + (o.x - bx) / L * r, sy = by + (o.y - by) / L * r;
+    lines += `<line${cls} x1="${sx.toFixed(2)}" y1="${sy.toFixed(2)}" x2="${o.x.toFixed(2)}" y2="${o.y.toFixed(2)}"/>`;
+    lines += `<circle class="${o.m.f ? 'fdot' : 'dot'}" cx="${o.x.toFixed(2)}" cy="${o.y.toFixed(2)}" r="0.35"/>`;
     balls += `<g${cls}><circle cx="${bx.toFixed(2)}" cy="${by.toFixed(2)}" r="${r.toFixed(2)}"/><text x="${bx.toFixed(2)}" y="${(by + fs * 0.36).toFixed(2)}" font-size="${(o.m.f ? fs * 0.82 : fs).toFixed(2)}">${esc(o.m.f || labelOf(o.m))}</text></g>`;
   }
   return `<svg class="co" viewBox="0 0 100 ${H}" preserveAspectRatio="none">${dots}${lines}${balls}</svg>`;

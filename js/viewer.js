@@ -114,18 +114,27 @@ export class Viewer {
     this.tweens.push({ t0: performance.now(), dur, step, key, ease });
   }
 
-  // Сборка при открытии: детали опускаются на место снизу вверх, по очереди.
-  intro() {
+  // Подготовка к показу: шейдеры компилируются заранее, текстуры загружены — первый кадр без рывка.
+  async warmup(maxMs = 2500) {
+    const lim = ms => new Promise(r => setTimeout(r, ms));
+    const t0 = performance.now();
+    try { if (this.renderer.compileAsync) await Promise.race([this.renderer.compileAsync(this.scene, this.camera), lim(maxMs)]); } catch { /* ok */ }
+    await Promise.race([Promise.all(this._texLoads || []), lim(Math.max(300, maxMs - (performance.now() - t0)))]);
+    this.render();
+  }
+
+  // Сборка при открытии: детали опускаются на место снизу вверх, по очереди. delay — начать позже (пока гаснет экран загрузки).
+  intro(delay = 0) {
     const size = this.bbox.getSize(new THREE.Vector3());
     const lift = Math.max(size.y, 400) * 0.6;
     const ys = this.items.map(it => it.center.y);
     const y0 = Math.min(...ys), y1 = Math.max(...ys), span = Math.max(y1 - y0, 1);
     const n = this.items.length, total = Math.min(1400, 500 + n * 12);
     for (const it of this.items) {
-      const delay = (it.center.y - y0) / span * (total - 500) + Math.random() * 80;
+      const dl = delay + (it.center.y - y0) / span * (total - 500) + Math.random() * 80;
       it.lift = lift;
       this.placeItem(it);
-      const t0 = performance.now() + delay;
+      const t0 = performance.now() + dl;
       this.tweens.push({ t0, dur: 650, ease: easeOutBack, step: k => { it.lift = lift * (1 - k); this.placeItem(it); } });
     }
     this.render();
@@ -157,7 +166,9 @@ export class Viewer {
       // Одна картинка может стоять у разных материалов с разным размером, поворотом и сдвигом.
       const key = [info.tw, info.th, info.pw, info.ph, info.ang, info.dx, info.dy, info.tex].join('|');
       if (!texCache.has(key)) {
-        const t = loader.load(info.tex, () => this.render());
+        // Текстуры ждём до показа модели (warmup), чтобы детали не появлялись белыми и не «перекрашивались» на глазах.
+        let done; (this._texLoads || (this._texLoads = [])).push(new Promise(r => { done = r; }));
+        const t = loader.load(info.tex, () => { try { this.renderer.initTexture(t); } catch { /* ok */ } this.render(); done(); }, undefined, () => done());
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = 8;
