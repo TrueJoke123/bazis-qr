@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='none' stroke-width='2.6' stroke-linejoin='round'><path stroke='%23ec4899' d='M3 23L16 29L29 23L16 17Z'/><path stroke='%23a78bfa' d='M3 16L16 22L29 16L16 10Z'/><path stroke='%2322d3ee' d='M3 9L16 15L29 9L16 3Z'/></g></svg>">
 <link rel="preload" href="fonts/gost_a.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/app.css?v=202612192125">
+<link rel="stylesheet" href="css/app.css?v=202612192210">
 <script>try { var L = localStorage, t = L.getItem('bqr-theme'), n = L.getItem('bqr-neon'), d = document.documentElement;
   if (t !== 'light' && t !== 'dark') t = 'dark';
   if (n === '#ff9a1f') { L.removeItem('bqr-neon'); n = ''; }   // прежний цвет по умолчанию
@@ -21,28 +21,28 @@
   if (hex.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612192125",
-  "./js/sheets.js": "./js/sheets.js?v=202612192125",
-  "./js/assembly.js": "./js/assembly.js?v=202612192125",
-  "./js/review.js": "./js/review.js?v=202612192125",
-  "./js/orb.js": "./js/orb.js?v=202612192125",
-  "./js/callouts.js": "./js/callouts.js?v=202612192125",
-  "./js/annotate.js": "./js/annotate.js?v=202612192125",
-  "./js/tour.js": "./js/tour.js?v=202612192125",
-  "./js/build3d.js": "./js/build3d.js?v=202612192125",
-  "./js/backend.js": "./js/backend.js?v=202612192125",
-  "./js/drawing.js": "./js/drawing.js?v=202612192125",
-  "./js/drill.js": "./js/drill.js?v=202612192125",
-  "./js/i18n.js": "./js/i18n.js?v=202612192125",
-  "./js/geom.js": "./js/geom.js?v=202612192125",
-  "./js/labels.js": "./js/labels.js?v=202612192125",
-  "./js/layout.js": "./js/layout.js?v=202612192125",
-  "./js/model.js": "./js/model.js?v=202612192125",
-  "./js/smeta.js": "./js/smeta.js?v=202612192125",
-  "./js/photo.js": "./js/photo.js?v=202612192125",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612192125",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612192125",
-  "./js/viewer.js": "./js/viewer.js?v=202612192125",
+  "./js/app.js": "./js/app.js?v=202612192210",
+  "./js/sheets.js": "./js/sheets.js?v=202612192210",
+  "./js/assembly.js": "./js/assembly.js?v=202612192210",
+  "./js/review.js": "./js/review.js?v=202612192210",
+  "./js/orb.js": "./js/orb.js?v=202612192210",
+  "./js/callouts.js": "./js/callouts.js?v=202612192210",
+  "./js/annotate.js": "./js/annotate.js?v=202612192210",
+  "./js/tour.js": "./js/tour.js?v=202612192210",
+  "./js/build3d.js": "./js/build3d.js?v=202612192210",
+  "./js/backend.js": "./js/backend.js?v=202612192210",
+  "./js/drawing.js": "./js/drawing.js?v=202612192210",
+  "./js/drill.js": "./js/drill.js?v=202612192210",
+  "./js/i18n.js": "./js/i18n.js?v=202612192210",
+  "./js/geom.js": "./js/geom.js?v=202612192210",
+  "./js/labels.js": "./js/labels.js?v=202612192210",
+  "./js/layout.js": "./js/layout.js?v=202612192210",
+  "./js/model.js": "./js/model.js?v=202612192210",
+  "./js/smeta.js": "./js/smeta.js?v=202612192210",
+  "./js/photo.js": "./js/photo.js?v=202612192210",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612192210",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612192210",
+  "./js/viewer.js": "./js/viewer.js?v=202612192210",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
@@ -102,7 +102,7 @@
         <button id="bAll" title="Показать все детали, сбросить вид"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></i><span class="tx">Все</span></button>
       </span>
     </div>
-    <div class="tourbar glass" id="tourBar" hidden><b>Экскурсия</b><span class="muted">рост</span><span class="hts" id="tourH"></span><span class="muted tip">мышь — смотреть (у края экрана — поворот) · W A S D / стрелки — идти · колесо — шаг</span><button class="btn grad sm" id="tourExit">Выйти</button></div>
+    <div class="tourbar glass" id="tourBar" hidden><b>Экскурсия</b><span class="muted">рост</span><span class="hts" id="tourH"></span><span class="muted tip">мышь — смотреть (у края экрана — поворот) · W A S D / стрелки — идти · колесо — шаг</span><button class="btn grad sm" id="tourExit" aria-label="Выйти из экскурсии">✕ Выйти</button></div>
     <aside class="worksbar glass" id="worksBar" hidden>
       <div class="wbh"><span class="wbi"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><div><b id="wbOwner"></b><small id="wbCount"></small></div><button class="wbx" id="wbHide" title="Свернуть">‹</button></div>
       <div class="wbt">Модели папки</div>
@@ -229,6 +229,6 @@
 </div>
 <div id="tip" class="tip" hidden></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612192125"></script>
+<script type="module" src="js/app.js?v=202612192210"></script>
 </body>
 </html>
