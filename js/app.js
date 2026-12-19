@@ -543,27 +543,71 @@ async function checkSiteVer() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSiteVer(); });
 setInterval(checkSiteVer, 30 * 60000);
 
-// Технические работы: флаг в status.json (python tools/maint.py on|off). Пока включён — у всех поверх сайта
-// и 3D-просмотрщика надпись; проверяем при открытии, раз в минуту и при возврате на вкладку.
-const MAINT_TEXT = 'Ведутся технические работы.<br>Приносим свои извинения за предоставленные неудобства';
-let maintHidden = 0;
-async function checkMaint() {
-  let st = null;
-  try { st = await (await fetch('status.json?t=' + Date.now(), { cache: 'no-store' })).json(); } catch { return; }
-  let el = document.getElementById('maintBar');
-  if (!st || !st.maint) { if (el) el.remove(); return; }
-  if (Date.now() < maintHidden) return;
-  if (!el) {
-    el = document.createElement('div'); el.id = 'maintBar'; el.className = 'maint-bar'; el.setAttribute('role', 'alert');
-    el.innerHTML = '<span class="maint-ic">⚙</span><span class="maint-tx"></span><button class="maint-x" aria-label="Скрыть">×</button>';
-    el.querySelector('.maint-x').onclick = () => { maintHidden = Date.now() + 10 * 60000; el.remove(); };
-    document.body.appendChild(el);
-  }
-  el.querySelector('.maint-tx').innerHTML = st.text ? esc(st.text).split('|').join('<br>') : MAINT_TEXT;
+// Технические работы: окно «На сервере ведутся технические работы…» у всех, кто сейчас на сайте.
+// Включает админ: «Управление → Сообщения» (site_settings, ключ 'maint') — или по-старому флаг в status.json
+// (python tools/maint.py on|off). Проверяем при открытии, каждые 30 с и при возврате на вкладку.
+// Когда работы закончились — предлагаем обновить страницу (сайт мог обновиться).
+const MAINT_TEXT = 'На сервере ведутся технические работы.\nПриносим свои извинения за предоставленные неудобства.';
+let maintHidden = 0, maintWas = false;
+// Окно поверх сайта (своё, не общий диалог — чтобы не закрывать открытое у пользователя окно).
+function popWin(id, cls, html, onClose) {
+  let el = document.getElementById(id);
+  if (!el) { el = document.createElement('div'); el.id = id; el.className = 'kpop'; document.body.appendChild(el); }
+  el.innerHTML = `<div class="kpop-card ${cls}" role="alertdialog" aria-modal="true">${html}</div>`;
+  el.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => { el.remove(); if (onClose) onClose(); }; });
+  return el;
 }
-checkMaint();
-setInterval(checkMaint, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkMaint(); });
+function showMaint(text, preview) {
+  return popWin('maintPop', 'maint', `<div class="kpop-ic">⚙</div>
+    <div class="kpop-tx">${esc(text || MAINT_TEXT).split(/\n|\|/).join('<br>')}</div>
+    <button class="btn grad" data-close>${preview ? 'Закрыть предпросмотр' : 'Понятно'}</button>`,
+    () => { if (!preview) maintHidden = Date.now() + 10 * 60000; });
+}
+async function checkMaint() {
+  const [st, set] = await Promise.all([
+    fetch('status.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).catch(() => null),
+    api.getSetting('maint').catch(() => null)]);
+  const on = !!(set && set.on) || !!(st && st.maint);
+  const text = (set && set.on && set.text) || (st && st.maint && st.text) || '';
+  const el = document.getElementById('maintPop');
+  if (!on) {
+    if (el) el.remove();
+    if (maintWas) { maintWas = false; maintHidden = 0; verAsked = 0; checkSiteVer(); }
+    return;
+  }
+  maintWas = true;
+  if (Date.now() < maintHidden) return;
+  if (!el || el.dataset.t !== text) showMaint(text).dataset.t = text;
+}
+// Сообщения администраторов всем пользователям (таблица broadcasts, schema10.sql) — окно в красной рамке,
+// при включённом неоне — с красной неоновой подсветкой. Каждое показывается один раз (номер прочитанного — в браузере).
+// Новому посетителю — только сообщения за последние 7 дней. Клиенту по ссылке «только 3D» не показываем.
+const isClientLink = () => !!(params.get('s') && params.get('f') !== '1');
+function msgHTML(m, preview) {
+  const when = m.created_at ? new Date(m.created_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  return `<div class="kmsg-h"><span class="kmsg-ic">!</span><b>Сообщение от администрации</b>${when ? `<small>${esc(when)}</small>` : ''}</div>
+    ${m.title ? `<h3>${esc(m.title)}</h3>` : ''}<div class="kmsg-b">${esc(m.body || '')}</div>
+    ${m.only_to ? '<p class="kmsg-n">Это проверка — сообщение видите только вы.</p>' : ''}
+    <button class="btn grad" data-close>${preview ? 'Закрыть предпросмотр' : 'Понятно'}</button>`;
+}
+let msgBusy = false;
+async function checkMsgs() {
+  if (msgBusy || isClientLink() || document.getElementById('msgPop')) return;
+  msgBusy = true;
+  try {
+    const seen = +LS.get('kontur-msg-seen') || 0;
+    const list = await api.newBroadcasts(seen, me && me.id, seen ? '' : new Date(Date.now() - 7 * 864e5).toISOString());
+    if (!list.length) { if (!seen) LS.set('kontur-msg-seen', '0'); return; }
+    const show = i => {
+      const m = list[i]; if (!m) return;
+      popWin('msgPop', 'kmsg', msgHTML(m), () => { LS.set('kontur-msg-seen', String(m.id)); show(i + 1); });
+    };
+    show(0);
+  } catch { /* таблицы ещё нет или нет связи — попробуем позже */ } finally { msgBusy = false; }
+}
+function siteNews() { if (!document.hidden) { checkMaint(); checkMsgs(); } }
+setInterval(siteNews, 30000);
+document.addEventListener('visibilitychange', siteNews);
 
 // ------------------------------------------------------------ главная
 const mcard = (w, m, i) => `<a class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" href="?${w ? 'w=' + w + '&' : ''}m=${encodeURIComponent(m.id)}">
@@ -1930,15 +1974,29 @@ async function openModel(id, opts = {}) {
   // «Экскурсия»: вид от первого лица, рост 150–190 см (запоминается).
   { const HT = [150, 160, 170, 180, 190], bar = $('#tourBar');
     const drawH = () => { const h = +LS.get('bqr-tourh') || 170; $('#tourH').innerHTML = HT.map(x => `<button data-h="${x}" class="${x === h ? 'on' : ''}">${x}</button>`).join(''); };
-    const start = h => { LS.set('bqr-tourh', String(h)); drawH(); viewer.tour(h * 10); bar.hidden = false; };
-    viewer.onTourEnd = () => { bar.hidden = true; };
+    // На телефоне: панель экскурсии поверх всего (кнопка «Выйти» не перекрыта кнопкой крестика видов и панелью «Работы»),
+    // а системная кнопка / жест «Назад» выходит из экскурсии, а не уходит со страницы.
+    const view = $('#tab-3d');
+    const shown = on => { bar.hidden = !on; view.classList.toggle('touring', on); };
+    const start = h => {
+      LS.set('bqr-tourh', String(h)); drawH();
+      const was = viewer.touring; viewer.tour(h * 10); shown(true);
+      if (!was && !(history.state && history.state.kTour)) { try { history.pushState({ ...(history.state || {}), kTour: 1 }, ''); } catch { /* ok */ } }
+    };
+    const exit = () => {
+      if (viewer.touring) viewer.tour(0);
+      shown(false);
+      if (history.state && history.state.kTour) history.back();
+    };
+    viewer.onTourEnd = () => { shown(false); if (history.state && history.state.kTour) history.back(); };
+    addEventListener('popstate', () => { if (viewer.touring) { viewer.tour(0); shown(false); } });
     $('#bTour').onclick = () => dialog(`<h2>Экскурсия</h2><p class="muted">Прогулка по модели от первого лица. Выберите рост — камера встанет на высоту глаз.</p>
       <div class="frow tourpick">${HT.map(x => `<button class="btn${x === (+LS.get('bqr-tourh') || 170) ? ' grad' : ''}" data-h="${x}">${x} см</button>`).join('')}</div>
       <p class="hint">Мышь или палец — осмотреться, W A S D или стрелки — идти, колесо — шаг вперёд/назад. Кнопки навигации справа тоже работают.</p>`, box => {
       box.querySelectorAll('[data-h]').forEach(b => { b.onclick = () => { closeDialog(); start(+b.dataset.h); }; });
     });
     $('#tourH').onclick = e => { const b = e.target.closest('[data-h]'); if (b) start(+b.dataset.h); };
-    $('#tourExit').onclick = () => { viewer.tour(0); bar.hidden = true; };
+    $('#tourExit').onclick = exit;
   }
   // Восстановить скрытые элементы: кнопка видна, пока что-то скрыто.
   viewer.onVis = n => { const b = $('#bUnhide'); if (!b) return; b.hidden = !n; $('#bUnhideN').textContent = n ? String(n) : ''; };
@@ -2153,6 +2211,61 @@ async function openModel(id, opts = {}) {
 }
 
 // Кабинет администратора: пользователи (блокировка, роли, их модели) и счётчик посещений.
+// «Управление → Сообщения и техработы»: окно техработ у всех (вкл/выкл) и сообщения администрации всем пользователям.
+async function drawMsg(box) {
+  box.innerHTML = `<div class="loading" style="position:static;padding:40px">${DOTS}</div>`;
+  let mt = null, list = [], err = '';
+  try { [mt, list] = await Promise.all([api.getSetting('maint').catch(() => null), api.listBroadcasts()]); } catch (x) { err = x.message || String(x); }
+  mt = { on: false, text: '', ...(mt || {}) };
+  const who = id => id ? (id === me.id ? 'только вам (проверка)' : 'одному пользователю') : 'всем';
+  box.innerHTML = `<div class="admmsg">
+    <section class="folder"><h2>Технические работы</h2>
+      <p class="muted">Пока включено, у всех, кто сейчас на сайте, всплывает окно с этим текстом (появляется в течение 30 секунд). Закрыть его можно — через 10 минут покажется снова. Выключите, когда закончите: у пользователей окно пропадёт, а если сайт обновился, им предложат обновить страницу.</p>
+      <p class="mtstate ${mt.on ? 'on' : ''}">${mt.on ? '● Окно техработ сейчас ВКЛЮЧЕНО у всех' : '○ Выключено'}</p>
+      <textarea id="mtText" rows="3" maxlength="400" placeholder="${esc(MAINT_TEXT)}">${esc(mt.text || '')}</textarea>
+      <p class="hint">Пусто — стандартный текст: «${esc(MAINT_TEXT.replace('\n', ' '))}»</p>
+      <div class="frow"><button class="btn" id="mtPrev" type="button">Предпросмотр (только у вас)</button><span class="sp"></span>
+        ${mt.on ? '<button class="btn" id="mtSave" type="button">Сохранить текст</button><button class="btn grad" id="mtOff" type="button">Выключить</button>' : '<button class="btn grad" id="mtOn" type="button">Включить у всех</button>'}</div>
+    </section>
+    <section class="folder"><h2>Сообщение всем пользователям</h2>
+      <p class="muted">Всплывает у всех, кто на сайте (в течение 30 секунд), и у тех, кто зайдёт позже в течение 7 дней, — один раз, в окне с красной рамкой (при включённой неоновой подсветке — с красным неоном). Клиентам по ссылке «только 3D» не показывается.</p>
+      <input id="bcTitle" maxlength="120" placeholder="Заголовок (необязательно)">
+      <textarea id="bcBody" rows="4" maxlength="2000" placeholder="Текст сообщения"></textarea>
+      <label class="chk"><input type="checkbox" id="bcMe" checked> Только мне — проверить, как выглядит у пользователей</label>
+      <p class="err" id="bcErr"></p>
+      <div class="frow"><button class="btn" id="bcPrev" type="button">Предпросмотр</button><span class="sp"></span><button class="btn grad" id="bcSend" type="button">Отправить</button></div>
+    </section>
+    <section class="folder"><h2>Отправленные</h2>
+      ${err ? `<p class="err">${esc(err)}</p>` : list.length ? `<div class="bclist">${list.map(m => `<div class="bcrow${m.active ? '' : ' off'}">
+        <div><small>${new Date(m.created_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })} · ${who(m.only_to)}${m.active ? '' : ' · убрано'}</small>
+          ${m.title ? `<b>${esc(m.title)}</b>` : ''}<span>${esc(m.body)}</span></div>
+        <button class="btn sm" data-bc="${m.id}" data-v="${m.active ? 0 : 1}" type="button">${m.active ? 'Убрать' : 'Вернуть'}</button></div>`).join('')}</div>`
+      : '<p class="muted">Сообщений пока не было.</p>'}
+    </section></div>`;
+  const q = s => box.querySelector(s);
+  const mtText = () => q('#mtText').value.trim();
+  q('#mtPrev').onclick = () => showMaint(mtText(), true);
+  const setMt = async (on, msg) => {
+    try { await api.setSetting('maint', { on, text: mtText() }); toast(msg); drawMsg(box); } catch (x) { toast('Ошибка: ' + (x.message || x)); }
+  };
+  if (q('#mtOn')) q('#mtOn').onclick = () => { if (confirm('Включить окно «технические работы» у всех пользователей, кто сейчас на сайте?')) setMt(true, '✓ Окно техработ включено'); };
+  if (q('#mtOff')) q('#mtOff').onclick = () => setMt(false, '✓ Окно техработ выключено');
+  if (q('#mtSave')) q('#mtSave').onclick = () => setMt(true, '✓ Текст сохранён');
+  const draft = () => ({ title: q('#bcTitle').value.trim(), body: q('#bcBody').value.trim(), only_to: q('#bcMe').checked ? me.id : null, created_at: new Date().toISOString() });
+  q('#bcPrev').onclick = () => { const m = draft(); if (!m.body) { q('#bcErr').textContent = 'Напишите текст сообщения.'; return; } popWin('msgPop', 'kmsg', msgHTML(m, true)); };
+  q('#bcSend').onclick = async () => {
+    const m = draft(); q('#bcErr').textContent = '';
+    if (!m.body) { q('#bcErr').textContent = 'Напишите текст сообщения.'; return; }
+    if (!m.only_to && !confirm('Отправить сообщение ВСЕМ пользователям? Оно всплывёт у всех, кто сейчас на сайте.')) return;
+    const b = q('#bcSend'); b.disabled = true;
+    try { await api.sendBroadcast({ title: m.title, body: m.body, onlyTo: m.only_to }); toast(m.only_to ? '✓ Отправлено только вам — окно появится в течение 30 секунд' : '✓ Сообщение отправлено всем'); drawMsg(box); setTimeout(checkMsgs, 800); }
+    catch (x) { q('#bcErr').textContent = x.message || String(x); b.disabled = false; }
+  };
+  box.querySelectorAll('[data-bc]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await api.setBroadcastActive(+b.dataset.bc, b.dataset.v === '1'); drawMsg(box); } catch (x) { toast('Ошибка: ' + (x.message || x)); b.disabled = false; }
+  });
+}
 async function adminPage() {
   $('#home').hidden = false;
   if (!me || me.role !== 'admin') {
@@ -2228,7 +2341,7 @@ async function adminPage() {
     </div>
     <p class="admnew"${newU.size + newM.size ? '' : ' hidden'}><span>Новое с прошлого захода подсвечено зелёным — исчезает, когда откроете.</span> <button class="btn sm" id="admSeenAll" type="button">Всё просмотрено</button></p>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button></div>
     <div id="admUsers">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск: логин, почта, имя, страна, город">
@@ -2250,6 +2363,7 @@ async function adminPage() {
     <div id="admSupport" hidden></div>
     <div id="admBlack" hidden></div>
     <div id="admUpd" hidden></div>
+    <div id="admMsg" hidden></div>
   </div>`;
 
   const loginOf = id => (users.find(u => u.id === id) || {}).login || '—';
@@ -2289,8 +2403,11 @@ async function adminPage() {
     $('#admUpd').hidden = b.dataset.view !== 'upd';
     if (b.dataset.view === 'black') drawBlack();
     if (b.dataset.view === 'upd') drawUpd();
+    $('#admMsg').hidden = b.dataset.view !== 'msg';
+    if (b.dataset.view === 'msg') drawMsg($('#admMsg'));
   });
   if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
+  if (params.get('msg')) document.querySelector('.admsw [data-view=msg]').click();
   // Чёрный список: кто заблокирован — логин, почта, когда зарегистрирован, сколько моделей; разблокировать одной кнопкой.
   const drawBlack = () => {
     const bl = users.filter(u => u.blocked).sort((a, b) => String(a.login).localeCompare(String(b.login), 'ru'));
@@ -2967,6 +3084,7 @@ async function whatsNew(force) {
 window.profi3dWhatsNew = () => whatsNew(true);
 (async function init() {
   await refreshMe();
+  siteNews();
   if (!(params.get('s') && params.get('f') !== '1') && !params.get('reset')) setTimeout(() => whatsNew(false), 1200);
   if (infoMissing() && !params.get('s') && !params.get('reset')) setTimeout(infoDialog, 1800);
   refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) { refreshBell(); refreshAdmBadge(); } }, 60000);

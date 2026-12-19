@@ -517,3 +517,30 @@ export async function deleteCallout(src, id) {
   const { error } = await sb.rpc('callout_delete', { p_code: src.code || null, p_model: src.model || null, p_id: id, p_vid: visitorId() });
   if (error) throw coErr(error);
 }
+
+// «Сообщения от администрации» (таблица broadcasts, backend/schema10.sql): читают все, пишут только админы.
+// only_to — сообщение только этому пользователю (проверка «только мне»); null — всем.
+const bcErr = e => new Error(/broadcasts/.test((e && e.message) || '') && /relation|schema cache|does not exist/i.test(e.message)
+  ? 'Сообщения ещё не включены на сервере: нужно выполнить backend/schema10.sql в Supabase.' : (e && e.message) || 'Ошибка сервера');
+export async function newBroadcasts(afterId, uid, sinceIso) {
+  let q = sb.from('broadcasts').select('id,title,body,only_to,created_at').eq('active', true).gt('id', afterId || 0)
+    .order('id', { ascending: true }).limit(5);
+  if (sinceIso) q = q.gte('created_at', sinceIso);
+  q = uid ? q.or('only_to.is.null,only_to.eq.' + uid) : q.is('only_to', null);
+  const { data, error } = await q;
+  if (error) throw bcErr(error);
+  return data || [];
+}
+export async function listBroadcasts() {
+  const { data, error } = await sb.from('broadcasts').select('id,title,body,only_to,active,created_by,created_at').order('id', { ascending: false }).limit(50);
+  if (error) throw bcErr(error);
+  return data || [];
+}
+export async function sendBroadcast({ title, body, onlyTo }) {
+  const { error } = await sb.from('broadcasts').insert({ title: (title || '').slice(0, 120), body: body.slice(0, 2000), only_to: onlyTo || null });
+  if (error) throw bcErr(error);
+}
+export async function setBroadcastActive(id, active) {
+  const { error } = await sb.from('broadcasts').update({ active }).eq('id', id);
+  if (error) throw bcErr(error);
+}

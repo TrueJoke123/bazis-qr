@@ -6,7 +6,9 @@
 
 const NS = 'http://www.w3.org/2000/svg';
 const CYCLE = 6500;                                     // длина круга, мс (как в присланном видео)
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Знак анимируется всегда, и на телефонах: там часто включено «Убрать анимацию» / энергосбережение
+// (prefers-reduced-motion), и логотип стоял неподвижно. Движение мягкое — прорисовка линией.
+const still = () => false;
 let uid = 0;
 
 // Ромб: левая вершина → нижняя → правая → верхняя. С этого места и начинается линия.
@@ -19,10 +21,12 @@ const T_HEAD = [[0, .08, .80, .88], [.08, .16, .74, .82], [.16, .24, .68, .76]];
 function run(el, frames, ms = CYCLE) {
   try { return el.animate(frames, { duration: ms, iterations: Infinity, easing: 'linear' }); } catch { return null; }
 }
-const draw = ([a, b, c, d]) => [
-  { offset: 0, strokeDashoffset: 1 }, { offset: a, strokeDashoffset: 1, easing: 'ease-in-out' },
+// L — длина контура ромба. Длины считаем сами, без pathLength: Safari на iPhone pathLength для пунктира
+// не учитывал — ромбы стояли пунктиром и не прорисовывались.
+const draw = ([a, b, c, d], L) => { const h = L + 1; return [
+  { offset: 0, strokeDashoffset: h }, { offset: a, strokeDashoffset: h, easing: 'ease-in-out' },
   { offset: b, strokeDashoffset: 0 }, { offset: c, strokeDashoffset: 0, easing: 'ease-in-out' },
-  { offset: d, strokeDashoffset: 1 }, { offset: 1, strokeDashoffset: 1 }];
+  { offset: d, strokeDashoffset: h }, { offset: 1, strokeDashoffset: h }]; };
 
 // Буквы надписи: появляются по одной снизу, исчезают с конца.
 function typeText(tx, from, to) {
@@ -63,13 +67,16 @@ export function makeOrb({ size = 120, small = false, type = null, cls = '' } = {
   [[gap, 'k1'], [0, 'k2'], [-gap, 'k3']].forEach(([dy, c], i) => {
     const lay = document.createElementNS(NS, 'g');
     const p = document.createElementNS(NS, 'path');
+    const L = 4 * Math.hypot(W, H);
     p.setAttribute('d', RH(50 + dy, W, H));
-    p.setAttribute('pathLength', '1');
     p.setAttribute('class', c);
+    p.style.setProperty('--kd', L.toFixed(2));
+    p.style.setProperty('--kg', (L + 2).toFixed(2));
+    p.style.strokeDashoffset = calm ? '0' : (L + 1).toFixed(2);
     lay.append(p); g.append(lay);
     if (calm) return;
     const t = (small ? T_HEAD : T_FULL)[i];
-    run(p, draw(t));
+    run(p, draw(t, L));
     if (!small && i !== 1) {                            // крайние слои расходятся и сходятся
       const s = i ? -1 : 1, mid = .46;
       const z = { transform: 'translateY(0px)' }, far = { transform: `translateY(${s * 7}px)` };
@@ -78,6 +85,13 @@ export function makeOrb({ size = 120, small = false, type = null, cls = '' } = {
     }
   });
   if (type) typeText(type, .25, .67);
+  // Крупный знак (главная, экран загрузки) ещё и плавно «парит». transform считает видеокарта, поэтому
+  // движение не замирает, даже когда телефон занят разбором модели при загрузке.
+  if (!small && !calm) {
+    sv.style.willChange = 'transform';
+    try { sv.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-3%) scale(1.04)' }, { transform: 'translateY(0) scale(1)' }],
+      { duration: 3200, iterations: Infinity, easing: 'ease-in-out' }); } catch { /* старый браузер */ }
+  }
   sv.setProgress = () => {};                            // раньше шар зависел от процента загрузки; теперь полоса отдельно
   return sv;
 }
