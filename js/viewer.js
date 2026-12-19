@@ -1992,6 +1992,8 @@ export class Viewer {
   // block '' — вся модель, точки выносок — центры блоков; иначе — центры деталей блока (n — номер детали).
   // opts: view(block) — вид, mode 'xray'|'color'|'line', noFac — без фасадов, hw — показать фурнитуру и крепёж.
   // fmarks — все экземпляры фурнитуры блока: {key: имя, x, y}.
+  // opts.groups — Map(ключ → { parts: Set, units: [], drawer }): лист не всего блока, а его части
+  // (ящик отдельно, шкаф без ящиков). Ключ передаётся в blocks вместо имени блока.
   shotIso(blocks, size = 1400, ratio = 0.95, opts = {}) {
     const cam = this.camera.position.clone().sub(this.controls.target).normalize().toArray();
     const units = hardware(this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
@@ -2002,10 +2004,12 @@ export class Viewer {
     const glow = this.glow, pod = this.podium && this.podium.g, podV = pod && pod.visible, gr = this.grid && this.grid.visible;
     const one = b => {
       const room = new Set(this.items.filter(it => it.cat === 'room').map(it => it.part));
-      const mine = units.filter(u => !b || u.block === b);
+      const grp = opts.groups && opts.groups.get(b);
+      const mine = grp ? grp.units : units.filter(u => !b || u.block === b);
       const furnIds = new Set(mine.filter(u => u.kind === 'furn').map(u => u.fi)), fastIds = new Set(mine.filter(u => u.kind === 'fast').map(u => u.fi).concat(mine.filter(u => u.fsi != null).map(u => u.fsi)));
       const m = b ? mode : mode === 'line' ? 'line' : 'color';
-      this.hidden = room; this.block = b; this.dark = false; this.realistic = false; this.glow = false; this.buildState = null;
+      if (grp) for (const it of this.items) if (!it.part.buy && !grp.parts.has(it.part)) room.add(it.part);
+      this.hidden = room; this.block = grp ? '' : b; this.dark = false; this.realistic = false; this.glow = false; this.buildState = null;
       this.hideFacades = !!opts.noFac; this.showFurn = hw;
       if (pod) pod.visible = false; if (this.grid) this.grid.visible = false;
       this.xray = m === 'xray'; this.colorMode = m === 'xray' ? 'xray' : 'color';
@@ -2021,12 +2025,14 @@ export class Viewer {
       const legRe = /нож|опор|подпят|колес|колёс/i, hot = 0xe8731a;
       for (const it of this.items) {
         if (!it.part.buy || !it.box || it.box.isEmpty()) continue;
+        if (it.cat === 'room') { it.obj.visible = false; continue; }   // стены, пол, потолок — на чертеже не нужны
         const id = it.part.fi ?? it.part, mineIt = hw && furnIds.has(id);
         const c = it.box.getCenter(new THREE.Vector3());
         // Опора — только своего блока (по выгрузке Базиса). Если блок опоры не определён —
         // по месту: центр опоры строго под этим блоком, без захода на соседний.
         const owner = legOwner.get(id), known = owner && ownBlocks.has(owner);
-        const leg = legRe.test((it.part.name || '') + ' ' + (it.part.path || '')) && (!b || (known ? owner === b
+        const ob = grp && !grp.drawer ? grp.block : b;
+        const leg = !(grp && grp.drawer) && legRe.test((it.part.name || '') + ' ' + (it.part.path || '')) && (!b || (known ? owner === ob
           : it.box.min.y <= box.min.y + 30 && c.x >= box.min.x && c.x <= box.max.x && c.z >= box.min.z && c.z <= box.max.z));
         it.obj.visible = mineIt || leg;
         if (!it.obj.visible) continue;
@@ -2051,7 +2057,7 @@ export class Viewer {
         fm.instanceMatrix.needsUpdate = true; fm.frustumCulled = false;
         fm.material.color.set(m === 'color' ? fc : hot);
       }
-      this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', b, cam), box, false); this.render();
+      this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam), box, false); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
       const pr = v => { const q = v.clone().project(this.camera); return { x: (q.x + 1) / 2 * 100, y: (1 - (q.y + 1) / 2) * 100 }; };
       const marks = [];

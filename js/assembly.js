@@ -2,7 +2,7 @@
 // Лист 1 — общий вид: спецификация сборочных единиц, материалы, фурнитура и крепёж, кромка + изометрия
 // с выносками на блоки и QR всей модели. Дальше — по листу на блок: спецификация деталей по материалам
 // (кромка, габарит), фурнитура блока + изометрия с выносками на детали и QR на 3D-сборку этого блока.
-import { edgesOf, fmt, fmtL, rL, esc, hardware } from './model.js';
+import { edgesOf, fmt, fmtL, rL, esc, hardware, drawerGroups } from './model.js';
 import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets } from './sheets.js';
 import { isCurved } from './drawing.js';
 import { initAnnotations } from './annotate.js';
@@ -83,6 +83,31 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   if (own.some(p => !p.block || p.block === '—')) all.push('—');
   let blocks = all.filter(b => !per.off.includes(b)); if (!blocks.length && !cfg.cover) blocks = all.slice();
   const glue = glueOf(model), units = hardware(model), numOf = new Map(all.map((b, i) => [b, i + 1]));
+  // Ящики внутри блоков — каждый на своём листе; лист блока — без них.
+  const dws = drawerGroups(own), dOf = new Map(), dByB = new Map(), keyBlock = new Map();
+  for (const d of dws) { for (const p of d.parts) dOf.set(p, d); if (!dByB.has(d.block)) dByB.set(d.block, []); dByB.get(d.block).push(d); keyBlock.set(d.key, d.block); }
+  const inside = (d, c, t) => c && d.box && c.every((v, k) => v >= d.box[k] - t && v <= d.box[k + 3] + t);
+  const unitDrawer = u => {
+    if (u.part) return dOf.get(u.part) || null;             // крепёж — по детали, в которой его отверстия
+    // покупное изделие: по пути в Базисе (группа ящика), иначе по месту — ручка торчит перед фасадом
+    let cand = dws.filter(d => u.path && (u.path === d.prefix || String(u.path).startsWith(d.prefix + ' / ')));
+    if (!cand.length) cand = dws.filter(d => inside(d, u.p, /ручк|кнопк/i.test(u.name || '') ? 40 : 3));
+    if (!cand.length) return null;
+    let best = cand[0], bd = Infinity;
+    for (const d of cand) {                                // ближе всего к габариту ящика; внутри нескольких — к центру
+      const out = Math.hypot(...[0, 1, 2].map(k => Math.max(d.box[k] - u.p[k], 0, u.p[k] - d.box[k + 3])));
+      const x = out * 1e6 + Math.hypot(...[0, 1, 2].map(k => (d.box[k] + d.box[k + 3]) / 2 - u.p[k]));
+      if (x < bd) { bd = x; best = d; }
+    }
+    return best;
+  };
+  const unitKey = new Map(units.map(u => { const d = unitDrawer(u); return [u, d ? d.key : u.block]; }));
+  const groups = new Map();
+  for (const [b, list] of dByB) {
+    const inD = new Set(list.flatMap(d => d.parts));
+    groups.set(b, { block: b, parts: new Set(own.filter(p => (p.block || '—') === b && !inD.has(p))), units: units.filter(u => unitKey.get(u) === b) });
+    for (const d of list) groups.set(d.key, { block: b, drawer: true, parts: new Set(d.parts), units: units.filter(u => unitKey.get(u) === d.key) });
+  }
   let total = 1;                                    // считается после разбивки блоков на листы
   const sheets = [];
   let cover = () => '', coverN = 1;
@@ -97,8 +122,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     return [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
   };
   let shots = [];
-  try { if (viewer && viewer.shotIso) shots = viewer.shotIso((cfg.cover ? [''] : []).concat(blocks), 1400, 0.95,
-    { view: b => (b && per.view[b]) || cfg.view, mode: cfg.mode, noFac: !cfg.fac, hw: cfg.furn }); } catch (e) { console.warn('assembly shots', e); }
+  const keys = blocks.flatMap(b => [b, ...(dByB.get(b) || []).map(d => d.key)]);
+  try { if (viewer && viewer.shotIso) shots = viewer.shotIso((cfg.cover ? [''] : []).concat(keys), 1400, 0.95,
+    { view: b => (b && per.view[keyBlock.get(b) || b]) || cfg.view, mode: cfg.mode, noFac: !cfg.fac, hw: cfg.furn, groups }); } catch (e) { console.warn('assembly shots', e); }
   const shotOf = b => shots.find(s => s.block === b);
   const sizeOf = b => { const s = shotOf(b); if (s && s.size) return s.size; return bbOf(b ? own.filter(p => (p.block || '—') === b) : own) || [0, 0, 0]; };
 
@@ -166,10 +192,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   const PART_HEAD = '<thead><tr><th>Поз.</th><th>Название</th><th>Кромка</th><th>Габарит (Д x Ш x Т)</th><th>Кол.</th></tr></thead>';
   if (!cfg.cover) coverN = 0;
   let n = coverN;
-  blocks.forEach(b => {
-    const bi = numOf.get(b) - 1;
-    const parts = own.filter(p => (p.block || '—') === b).sort((x, y) => (x.n || 0) - (y.n || 0));
-    const s = sizeOf(b);
+  // Один «лист блока»: key — имя блока или ключ ящика, parts — его детали.
+  const emit = ({ key, b, bi, parts, title, sub0 }) => {
+    const s = sizeOf(key);
     const byMat = new Map();
     for (const p of parts) { if (!byMat.has(p.mat)) byMat.set(p.mat, []); byMat.get(p.mat).push(p); }
     const rows = [];                                   // строки таблицы деталей (по одной — для разбивки на колонки)
@@ -187,7 +212,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     // фурнитура и крепёж блока: позиции Ф1, Ф2… — те же, что у выносок на виде
     // одно изделие — одна позиция, даже если в Базисе имя записано по-разному (регистр, пробелы, артикул)
     const fm = new Map(), same = new Map();
-    for (const u of units) if (u.block === b) {
+    for (const u of units) if (unitKey.get(u) === key) {
       const s1 = splitName(u.name), k = normName(s1.title), o = same.get(k) || { title: s1.title, arts: new Map(), q: 0, k: u.kind };
       o.q++; if (s1.art) { const a = normName(s1.art), x = o.arts.get(a) || { t: s1.art, q: 0 }; x.q++; o.arts.set(a, x); }
       same.set(k, o); fm.set(u.name, o);
@@ -203,30 +228,30 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const glueTbl = gset.length ? `<h3>Склеенные детали</h3>
         <table class="sct gt"><thead><tr><th>Поз.</th><th>Деталей</th><th>Толщины, мм</th><th>Итого, мм</th></tr></thead><tbody>${gset.map(g => `<tr><td>${g.parts.map(p => p.n).join(' + ')}</td><td>${g.parts.length}</td><td>${g.parts.map(p => fmtL(p.t)).join(' + ')}</td><td>${fmtL(g.total)}</td></tr>`).join('')}</tbody></table>` : '';
     const partTbl = (rs, cap) => rs.length ? `<h3>Спецификация деталей${cap || ''}</h3><table class="sct pt">${PART_HEAD}<tbody>${rs.join('')}</tbody></table>` : '';
-    const label = labelB(b), sub = `Название: ${esc(label)} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`;
-    const qr = meta.build ? meta.build(b) : '', view = viewBox(shotOf(b), cfg.pCall ? m => m.n ?? '' : null, cfg.furn && cfg.fCall ? m => (fm.get(m.key) || {}).pos : null);
+    const label = title, sub = () => `${sub0()} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`;
+    const qr = meta.build ? meta.build(b) : '', view = viewBox(shotOf(key), cfg.pCall ? m => m.n ?? '' : null, cfg.furn && cfg.fCall ? m => (fm.get(m.key) || {}).pos : null);
     const lines = rows.length + (frows.length ? frows.length + 3 : 0) + (gset.length ? gset.length + 3 : 0) + 2;   // сколько строк займут таблицы
     if (lines <= 2) {                                  // таблицы выключены — вид на весь лист
       n++;
-      sheets.push(nn => `<section class="sheet sc-sheet">${head(nn, `Блок ${bi + 1}: ${label}`, sub, qr, '3D-сборка блока')}
+      sheets.push(nn => `<section class="sheet sc-sheet">${head(nn, label, sub(), qr, '3D-сборка блока')}
         <div class="sc-body solo">${view}</div>${foot(nn)}</section>`);
     } else if (lines <= 30) {
       n++;
       sheets.push(nn => `<section class="sheet sc-sheet">
-        ${head(nn, `Блок ${bi + 1}: ${label}`, sub, qr, '3D-сборка блока')}
+        ${head(nn, label, sub(), qr, '3D-сборка блока')}
         <div class="sc-body"><div class="sc-tabs">${partTbl(rows)}${glueTbl}${furnTbl}</div>${view}</div>
         ${foot(nn)}</section>`);
     } else {
       n += 2;
       sheets.push(nn => `<section class="sheet sc-sheet">
-        ${head(nn, `Блок ${bi + 1}: ${label} — общий вид`, sub, qr, '3D-сборка блока')}
+        ${head(nn, `${label} — общий вид`, sub(), qr, '3D-сборка блока')}
         <div class="sc-body solo">${view}</div>
         ${foot(nn)}</section>`);
       // спецификация: левая колонка — до ~40 строк деталей, остальное и фурнитура — справа
       const L = rows.length + (frows.length ? frows.length + 3 : 0) + (gset.length ? gset.length + 3 : 0), cut = L > 38 ? Math.min(rows.length, Math.ceil(L / 2)) : rows.length;
       const left = rows.slice(0, Math.min(cut, rows.length)), right = rows.slice(left.length);
       sheets.push(nn => `<section class="sheet sc-sheet">
-        ${head(nn, `Блок ${bi + 1}: ${label} — спецификация`, sub, qr, '3D-сборка блока')}
+        ${head(nn, `${label} — спецификация`, sub(), qr, '3D-сборка блока')}
         <div class="sc-body cols2"><div class="sc-tabs">${partTbl(left)}</div>
           <div class="sc-tabs">${partTbl(right, ' (продолжение)')}${glueTbl}${furnTbl}</div></div>
         ${foot(nn)}</section>`);
@@ -234,6 +259,17 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     // криволинейные и гнутые детали блока — полными листами: чертёж, контур, радиусы, отверстия
     if (cfg.curv) for (const g of groupSame(parts.filter(p => p.k === 'p' && (isCurved(p) || p.bend))))
       for (const f of partSheets(g.p, { doc: 'Сборочный чертёж', date, logo: cfg.logo && meta.logo, qr: cfg.qr, partUrl: meta.partUrl, parts: g.parts, glue: glue.get(g.p) })) { n++; sheets.push(nn => f(nn, total)); }
+  };
+  blocks.forEach(b => {
+    const bi = numOf.get(b) - 1, list = dByB.get(b) || [], at = [];
+    const inD = new Set(list.flatMap(d => d.parts));
+    const parts = own.filter(p => (p.block || '—') === b && !inD.has(p)).sort((x, y) => (x.n || 0) - (y.n || 0));
+    const more = () => list.length ? ` · Ящики: ${list.map((d, j) => `${esc(d.label)} — лист ${at[j]}`).join(', ')}` : '';
+    emit({ key: b, b, bi, parts, title: `Блок ${bi + 1}: ${labelB(b)}`, sub0: () => `Название: ${esc(labelB(b))}${more()}` });
+    list.forEach((d, j) => {
+      at[j] = n + 1;
+      emit({ key: d.key, b, bi, parts: d.parts, title: `Блок ${bi + 1}.${j + 1}: ${d.label}`, sub0: () => `Название: ${esc(d.label)} · ящик блока ${bi + 1} «${esc(labelB(b))}»` });
+    });
   });
   total = n;
   if (cfg.cover) out.push(cover());

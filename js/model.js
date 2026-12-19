@@ -449,6 +449,20 @@ export function safeUrl(u) {
   try { const x = new URL(String(u ?? '').trim()); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; }
 }
 
+// Габарит детали в координатах модели: [x0, y0, z0, x1, y1, z1] или null.
+export function partBox(p) {
+  const b = p.bb, z0 = p.z0 || 0, z1 = z0 + (p.ed || p.t || 0); if (!b || !p.m || !isFinite(b.x0)) return null;
+  const w = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) for (const z of [z0, z1]) { const g = toGlobal(p.m, x, y, z); for (let k = 0; k < 3; k++) { w[k] = Math.min(w[k], g[k]); w[k + 3] = Math.max(w[k + 3], g[k]); } }
+  return w;
+}
+// Деталь помещения (стена, пол, потолок, штробы) — то же правило, что у 3D-просмотра.
+// Первый сегмент пути — имя проекта: его не учитываем.
+export function roomPart(p) {
+  const nm = (p.name || '') + ' ' + String(p.path || '').split(' / ').slice(1).join(' / ') + ' ' + (p.des || ''), s = p.mat || '';
+  return /помещ|комнат/i.test(nm) || /(^|[\s/·])стена([\s/·]|$)/i.test(nm) || /^\s*(стена|помещ|потолок)/i.test(s) || /^\s*пол(\s|$)/i.test(s);
+}
+
 // Фурнитура и крепёж модели по экземплярам: {name, block, p: [x,y,z], kind: 'furn'|'fast', fi}.
 // Блок — по пути изделия, иначе ближайший шкаф. «5», «10x50», «Отверстие …» — это присадка, а не фурнитура.
 const NOT_HW = /^\s*$|^[\d\s.,xх×*]+(\r|\n|$)|отверсти|^\s*(стена|помещ|потолок|пол)(\s|\d|$)/i;
@@ -457,12 +471,7 @@ export function hardware(model) {
   const box = new Map(), own = model.own || [];
   const grow = (b, w) => { for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], w[k]); b[k + 3] = Math.max(b[k + 3], w[k + 3]); } };
   const empty = () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  const wbOf = p => {                              // габарит детали в координатах модели
-    const b = p.bb, z0 = p.z0 || 0, z1 = z0 + (p.ed || p.t || 0); if (!b || !p.m || !isFinite(b.x0)) return null;
-    const w = empty();
-    for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) for (const z of [z0, z1]) { const g = toGlobal(p.m, x, y, z); for (let k = 0; k < 3; k++) { w[k] = Math.min(w[k], g[k]); w[k + 3] = Math.max(w[k + 3], g[k]); } }
-    return w;
-  };
+  const wbOf = partBox;
   for (const p of own) { const w = wbOf(p); if (w) { if (!box.has(p.block)) box.set(p.block, empty()); grow(box.get(p.block), w); } }
   const near = (c, only) => {
     let best = '—', bd = Infinity, bv = Infinity;
@@ -486,20 +495,25 @@ export function hardware(model) {
   };
   const out = [], fb = new Map();
   for (const p of model.parts) if (p.buy) { const w = wbOf(p); if (!w) continue; const k = p.fi ?? p; if (!fb.has(k)) fb.set(k, { b: empty(), p }); grow(fb.get(k).b, w); }
+  // Помещение (стены, пол, потолок), вставленное в Базисе «покупным изделием», — не фурнитура.
+  const roomOf = new Map();
+  for (const p of model.parts) if (p.buy) { const k = p.fi ?? p, o = roomOf.get(k) || { n: 0, r: 0 }; o.n++; if (roomPart(p)) o.r++; roomOf.set(k, o); }
   const add = (name, path, g, fi) => {
     if (NOT_HW.test(name || '') || !g || !isFinite(g[0])) return;
+    const ro = roomOf.get(fi); if (ro && ro.r * 2 >= ro.n) return;
     const c = [(g[0] + g[3]) / 2, (g[1] + g[4]) / 2, (g[2] + g[5]) / 2];
-    out.push({ name, block: inPath(path, c) || near(c), p: c, g, kind: 'furn', fi });
+    out.push({ name, path, block: inPath(path, c) || near(c), p: c, g, kind: 'furn', fi });
   };
   (model.furn || []).forEach((f, i) => add(f.name, f.path, f.gab || (fb.get(i) || {}).b, i));
   for (const [k, o] of fb) if (!(model.furn || [])[k]) add(o.p.name, o.p.path, o.b, k);
   const hp = new Map(), hb = new Map();
   for (const h of model.holes || []) if (h.f >= 0 && model.fasteners[h.f]) { if (!hp.has(h.f)) hp.set(h.f, []); hp.get(h.f).push(h.p); }
-  for (const p of own) for (const h of p.holes || []) if (h.fi >= 0 && !hb.has(h.fi)) hb.set(h.fi, p.block);
+  const hpart = new Map();
+  for (const p of own) for (const h of p.holes || []) if (h.fi >= 0 && !hb.has(h.fi)) { hb.set(h.fi, p.block); hpart.set(h.fi, p); }
   (model.fasteners || []).forEach((f, i) => {
     const ps = hp.get(i); if (!ps || NOT_HW.test(f.name || '')) return;
     const c = [0, 1, 2].map(k => ps.reduce((a, p) => a + p[k], 0) / ps.length);
-    out.push({ name: f.name, block: hb.get(i) || near(c), p: c, kind: 'fast', fi: i });
+    out.push({ name: f.name, block: hb.get(i) || near(c), p: c, kind: 'fast', fi: i, part: hpart.get(i) });
   });
   // Одно изделие часто приходит дважды: покупным изделием (furn) и крепежом с отверстиями (fasteners) —
   // ручка, выдвижная штанга, полкодержатель. Это одна позиция: крепёж того же названия, чьи отверстия
@@ -517,8 +531,93 @@ export function hardware(model) {
       const d = Math.hypot(c[0] - u.p[0], c[1] - u.p[1], c[2] - u.p[2]); if (d < bd) { bd = d; best = u; }
     }
     if (!best) continue;
-    used.add(best); drop.add(f); best.fsi = f.fi;
+    used.add(best); drop.add(f); best.fsi = f.fi; if (f.part) best.part = f.part;
     if (f.block && f.block !== '—') best.block = f.block;
   }
   return (model._hw = out.filter(u => !drop.has(u)));
+}
+
+// Ящики внутри блока — для отдельных листов сборочного чертежа.
+// Ящик — группа в пути Базиса, имя которой начинается со слова на «ящ» («ЯЩ-1 ШК-5», «Ящик В-Slide…»,
+// «Корпус ящика…», «Секция вкладных ящиков»). Первый сегмент пути (имя проекта) и сам блок не считаются.
+// Одинаковые группы (несколько ящиков одной модели в шкафу) и секции из нескольких ящиков
+// делятся по месту: детали, касающиеся друг друга, — один ящик. Ящик — от 3 деталей.
+// Вход: детали блоков (без помещения). Выход: [{ key, block, label, parts: [], box, zone }], сверху вниз.
+const DRAWER_RE = /(^|[^а-яёa-z])ящ/i, BOTTOM_RE = /(^|[^а-яёa-z])дно/i;
+export function drawerGroups(parts) {
+  const zones = new Map();
+  for (const p of parts) {
+    const seg = String(p.path || '').split(' / '), blk = p.block || '—';
+    for (let i = 1; i < seg.length; i++) {
+      const t = seg[i].trim();
+      if (t === blk || !DRAWER_RE.test(t)) continue;
+      const zk = blk + '\u0001' + seg.slice(0, i + 1).join(' / ');
+      if (!zones.has(zk)) zones.set(zk, { block: blk, label: t, prefix: seg.slice(0, i + 1).join(' / '), parts: [] });
+      zones.get(zk).parts.push(p); break;
+    }
+  }
+  const out = [], TOL = 1;
+  const touch = (a, b) => { for (let k = 0; k < 3; k++) if (a[k] > b[k + 3] + TOL || b[k] > a[k + 3] + TOL) return false; return true; };
+  for (const z of zones.values()) {
+    const all = parts.filter(p => (p.block || '—') === z.block);
+    if (z.parts.length >= all.length) continue;                     // весь блок — сам ящик: он и так на своём листе
+    const items = z.parts.map(p => ({ p, b: partBox(p) })), withB = items.filter(o => o.b), noB = items.filter(o => !o.b);
+    // связные группы по касанию габаритов
+    const id = withB.map((_, i) => i), root = i => { while (id[i] !== i) i = id[i] = id[id[i]]; return i; };
+    for (let i = 0; i < withB.length; i++) for (let j = i + 1; j < withB.length; j++) if (touch(withB[i].b, withB[j].b)) id[root(i)] = root(j);
+    const cl = new Map();
+    withB.forEach((o, i) => { const r = root(i); if (!cl.has(r)) cl.set(r, []); cl.get(r).push(o); });
+    let groups = [...cl.values()];
+    const big = groups.filter(g => g.filter(o => o.p.k === 'p').length >= 3);
+    if (!big.length) continue;                                         // одиночный фасад и т.п. — не ящик
+    const center = g => { const b = boxOf(g); return [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2]; };
+    // мелочь (планка, ручка-профиль) — к ближайшему ящику
+    for (const g of groups) if (!big.includes(g)) {
+      const c = center(g); let best = big[0], bd = Infinity;
+      for (const h of big) { const d = Math.hypot(...center(h).map((v, k) => v - c[k])); if (d < bd) { bd = d; best = h; } }
+      best.push(...g);
+    }
+    if (noB.length) big[0].push(...noB);
+    // Секция из нескольких ящиков, детали которых касаются друг друга: делим по днам —
+    // деталь относится к ящику, чьё дно ниже её середины и выше всех других таких.
+    for (const g of big.slice()) {
+      const bots = g.filter(o => o.b && o.p.k === 'p' && BOTTOM_RE.test(o.p.name || '')).sort((a, b) => a.b[1] - b.b[1]);
+      if (bots.length < 2) continue;
+      const parts = bots.map(() => []);
+      for (const o of g) {
+        const cy = o.b ? (o.b[1] + o.b[4]) / 2 : bots[0].b[1];
+        let k = 0; for (let i = 0; i < bots.length; i++) if (bots[i].b[1] <= cy + 1) k = i;
+        parts[k].push(o);
+      }
+      if (parts.some(x => x.filter(o => o.p.k === 'p').length < 3)) continue;     // два дна у одного ящика — не делим
+      big.splice(big.indexOf(g), 1, ...parts);
+    }
+    groups = big.map(g => ({ g, box: boxOf(g) })).sort((a, b) => b.box[4] - a.box[4]);
+    groups.forEach((o, j) => out.push({ key: 'ящ\u0001' + z.block + '\u0001' + out.length, block: z.block, zone: z.label, prefix: z.prefix,
+      label: z.label + (groups.length > 1 ? ` (${j + 1})` : ''), parts: o.g.map(x => x.p).sort((a, b) => (a.n || 0) - (b.n || 0)), box: o.box }));
+  }
+  // Фасад ящика, лежащий в Базисе среди фасадов шкафа («Ф ЯЩ-3 ШК-5»), — к ящику, перед которым он стоит.
+  const taken = new Set(out.flatMap(d => d.parts)), EXP = 30;
+  for (const p of parts) {
+    if (taken.has(p) || p.k !== 'p' || !DRAWER_RE.test(p.name || '')) continue;
+    const b = partBox(p); if (!b) continue;
+    let best = null, bv = 0;
+    for (const d of out) {
+      if (d.block !== (p.block || '—')) continue;
+      let v = 1; for (let k = 0; k < 3; k++) v *= Math.max(0, Math.min(b[k + 3], d.box[k + 3] + EXP) - Math.max(b[k], d.box[k] - EXP));
+      if (v > bv) { bv = v; best = d; }
+    }
+    if (best) { best.parts.push(p); best.parts.sort((x, y) => (x.n || 0) - (y.n || 0)); taken.add(p); best.box = boxOf([{ b: best.box }, { b }]); }
+  }
+  // одинаковые подписи в одном блоке — пронумеровать
+  const seen = new Map();
+  for (const d of out) { const k = d.block + '\u0001' + d.label; seen.set(k, (seen.get(k) || 0) + 1); }
+  const cnt = new Map();
+  for (const d of out) { const k = d.block + '\u0001' + d.label; if (seen.get(k) > 1) { const n = (cnt.get(k) || 0) + 1; cnt.set(k, n); d.label += ` (${n})`; } }
+  return out;
+}
+function boxOf(list) {
+  const w = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const o of list) if (o.b) for (let k = 0; k < 3; k++) { w[k] = Math.min(w[k], o.b[k]); w[k + 3] = Math.max(w[k + 3], o.b[k + 3]); }
+  return w;
 }
