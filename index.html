@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='none' stroke-width='2.6' stroke-linejoin='round'><path stroke='%23ec4899' d='M3 23L16 29L29 23L16 17Z'/><path stroke='%23a78bfa' d='M3 16L16 22L29 16L16 10Z'/><path stroke='%2322d3ee' d='M3 9L16 15L29 9L16 3Z'/></g></svg>">
 <link rel="preload" href="fonts/gost_a.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/app.css?v=202612192040">
+<link rel="stylesheet" href="css/app.css?v=202612192110">
 <script>try { var L = localStorage, t = L.getItem('bqr-theme'), n = L.getItem('bqr-neon'), d = document.documentElement;
   if (t !== 'light' && t !== 'dark') t = 'dark';
   if (n === '#ff9a1f') { L.removeItem('bqr-neon'); n = ''; }   // прежний цвет по умолчанию
@@ -21,27 +21,28 @@
   if (hex.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612192040",
-  "./js/sheets.js": "./js/sheets.js?v=202612192040",
-  "./js/assembly.js": "./js/assembly.js?v=202612192040",
-  "./js/review.js": "./js/review.js?v=202612192040",
-  "./js/orb.js": "./js/orb.js?v=202612192040",
-  "./js/callouts.js": "./js/callouts.js?v=202612192040",
-  "./js/annotate.js": "./js/annotate.js?v=202612192040",
-  "./js/tour.js": "./js/tour.js?v=202612192040",
-  "./js/build3d.js": "./js/build3d.js?v=202612192040",
-  "./js/backend.js": "./js/backend.js?v=202612192040",
-  "./js/drawing.js": "./js/drawing.js?v=202612192040",
-  "./js/i18n.js": "./js/i18n.js?v=202612192040",
-  "./js/geom.js": "./js/geom.js?v=202612192040",
-  "./js/labels.js": "./js/labels.js?v=202612192040",
-  "./js/layout.js": "./js/layout.js?v=202612192040",
-  "./js/model.js": "./js/model.js?v=202612192040",
-  "./js/smeta.js": "./js/smeta.js?v=202612192040",
-  "./js/photo.js": "./js/photo.js?v=202612192040",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612192040",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612192040",
-  "./js/viewer.js": "./js/viewer.js?v=202612192040",
+  "./js/app.js": "./js/app.js?v=202612192110",
+  "./js/sheets.js": "./js/sheets.js?v=202612192110",
+  "./js/assembly.js": "./js/assembly.js?v=202612192110",
+  "./js/review.js": "./js/review.js?v=202612192110",
+  "./js/orb.js": "./js/orb.js?v=202612192110",
+  "./js/callouts.js": "./js/callouts.js?v=202612192110",
+  "./js/annotate.js": "./js/annotate.js?v=202612192110",
+  "./js/tour.js": "./js/tour.js?v=202612192110",
+  "./js/build3d.js": "./js/build3d.js?v=202612192110",
+  "./js/backend.js": "./js/backend.js?v=202612192110",
+  "./js/drawing.js": "./js/drawing.js?v=202612192110",
+  "./js/drill.js": "./js/drill.js?v=202612192110",
+  "./js/i18n.js": "./js/i18n.js?v=202612192110",
+  "./js/geom.js": "./js/geom.js?v=202612192110",
+  "./js/labels.js": "./js/labels.js?v=202612192110",
+  "./js/layout.js": "./js/layout.js?v=202612192110",
+  "./js/model.js": "./js/model.js?v=202612192110",
+  "./js/smeta.js": "./js/smeta.js?v=202612192110",
+  "./js/photo.js": "./js/photo.js?v=202612192110",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612192110",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612192110",
+  "./js/viewer.js": "./js/viewer.js?v=202612192110",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
@@ -108,6 +109,7 @@
       <div class="wbl" id="wbList"></div>
     </aside>
     <button class="wbopen glass" id="wbShow" hidden title="Модели папки"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Работы</span></button>
+    <button class="navtg glass" id="navTg" hidden title="Крестик видов: показать / скрыть" aria-label="Крестик видов" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="m12 3-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg></button>
     <div class="navpad glass" id="navPad" title="Виды и навигация">
       <button data-view="top" data-x="top" title="Вид сверху">▲</button>
       <div class="nr"><button data-view="left" data-x="left" title="Вид слева">◀</button><button data-view="iso" data-x="iso" class="n3d on" title="3D-вид">3D</button><button data-view="side" data-x="side" title="Вид справа">▶</button></div>
@@ -227,6 +229,6 @@
 </div>
 <div id="tip" class="tip" hidden></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612192040"></script>
+<script type="module" src="js/app.js?v=202612192110"></script>
 </body>
 </html>
