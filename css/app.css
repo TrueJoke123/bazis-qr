@@ -873,7 +873,7 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .asmdel { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border: 1px dashed var(--line, #ccc); border-radius: 10px; padding: 8px 12px; margin: 0 0 16px; }
 .asmdel .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .asmdel .chip { font-size: 12px; padding: 3px 8px; }
-.rotbar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+.rotbar { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   max-width: min(720px, calc(100vw - 24px)); padding: 10px 14px; border-radius: 14px; }
 .rotbar > div { display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; font-size: 13px; }
 .rotbar > div b { font-size: 14px; }
