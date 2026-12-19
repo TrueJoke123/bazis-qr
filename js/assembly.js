@@ -198,10 +198,14 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const frows = cfg.fTab ? fall : [];
     const furnTbl = frows.length ? `<h3>Спецификация фурнитуры и комплектующих</h3>
         <table class="sct ft"><thead><tr><th>Поз.</th><th>Название</th><th>Артикул</th><th>Кол.</th></tr></thead><tbody>${frows.map(o => `<tr><td>${o.pos}</td><td>${esc(o.title)}</td><td>${esc(o.art)}</td><td>${o.q}</td></tr>`).join('')}</tbody></table>` : '';
+    // склеенные детали блока: из скольких деталей и какой толщины
+    const gset = cfg.pTab ? [...new Set(parts.map(p => glue.get(p)).filter(Boolean))] : [];
+    const glueTbl = gset.length ? `<h3>Склеенные детали</h3>
+        <table class="sct gt"><thead><tr><th>Поз.</th><th>Деталей</th><th>Толщины, мм</th><th>Итого, мм</th></tr></thead><tbody>${gset.map(g => `<tr><td>${g.parts.map(p => p.n).join(' + ')}</td><td>${g.parts.length}</td><td>${g.parts.map(p => fmtL(p.t)).join(' + ')}</td><td>${fmtL(g.total)}</td></tr>`).join('')}</tbody></table>` : '';
     const partTbl = (rs, cap) => rs.length ? `<h3>Спецификация деталей${cap || ''}</h3><table class="sct pt">${PART_HEAD}<tbody>${rs.join('')}</tbody></table>` : '';
     const label = labelB(b), sub = `Название: ${esc(label)} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`;
     const qr = meta.build ? meta.build(b) : '', view = viewBox(shotOf(b), cfg.pCall ? m => m.n ?? '' : null, cfg.furn && cfg.fCall ? m => (fm.get(m.key) || {}).pos : null);
-    const lines = rows.length + (frows.length ? frows.length + 3 : 0) + 2;   // сколько строк займут таблицы
+    const lines = rows.length + (frows.length ? frows.length + 3 : 0) + (gset.length ? gset.length + 3 : 0) + 2;   // сколько строк займут таблицы
     if (lines <= 2) {                                  // таблицы выключены — вид на весь лист
       n++;
       sheets.push(nn => `<section class="sheet sc-sheet">${head(nn, `Блок ${bi + 1}: ${label}`, sub, qr, '3D-сборка блока')}
@@ -210,7 +214,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       n++;
       sheets.push(nn => `<section class="sheet sc-sheet">
         ${head(nn, `Блок ${bi + 1}: ${label}`, sub, qr, '3D-сборка блока')}
-        <div class="sc-body"><div class="sc-tabs">${partTbl(rows)}${furnTbl}</div>${view}</div>
+        <div class="sc-body"><div class="sc-tabs">${partTbl(rows)}${glueTbl}${furnTbl}</div>${view}</div>
         ${foot(nn)}</section>`);
     } else {
       n += 2;
@@ -219,12 +223,12 @@ export function renderAssembly(root, model, viewer, meta = {}) {
         <div class="sc-body solo">${view}</div>
         ${foot(nn)}</section>`);
       // спецификация: левая колонка — до ~40 строк деталей, остальное и фурнитура — справа
-      const L = rows.length + (frows.length ? frows.length + 3 : 0), cut = L > 38 ? Math.min(rows.length, Math.ceil(L / 2)) : rows.length;
+      const L = rows.length + (frows.length ? frows.length + 3 : 0) + (gset.length ? gset.length + 3 : 0), cut = L > 38 ? Math.min(rows.length, Math.ceil(L / 2)) : rows.length;
       const left = rows.slice(0, Math.min(cut, rows.length)), right = rows.slice(left.length);
       sheets.push(nn => `<section class="sheet sc-sheet">
         ${head(nn, `Блок ${bi + 1}: ${label} — спецификация`, sub, qr, '3D-сборка блока')}
         <div class="sc-body cols2"><div class="sc-tabs">${partTbl(left)}</div>
-          <div class="sc-tabs">${partTbl(right, ' (продолжение)')}${furnTbl}</div></div>
+          <div class="sc-tabs">${partTbl(right, ' (продолжение)')}${glueTbl}${furnTbl}</div></div>
         ${foot(nn)}</section>`);
     }
     // криволинейные и гнутые детали блока — полными листами: чертёж, контур, радиусы, отверстия

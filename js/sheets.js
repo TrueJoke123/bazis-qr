@@ -43,9 +43,10 @@ export function glueOf(model) {
     const a = list[i], b = list[j];
     if ((a.block || '') !== (b.block || '')) continue;
     if (Math.abs(a.m[9] * b.m[9] + a.m[10] * b.m[10] + a.m[11] * b.m[11]) < 0.9999) continue;
-    const sa = areaOf(a), sb = areaOf(b); if (!sa || Math.abs(sa - sb) > 0.05 * Math.max(sa, sb)) continue;
+    const sa = areaOf(a), sb = areaOf(b); if (!sa || !sb || Math.min(sa, sb) < 0.9 * Math.max(sa, sb)) continue;
     const r = box(a, b), z0 = a.z0 || 0, z1 = z0 + (a.ed || a.t);
     if (Math.abs(r[2] - z1) > 0.6 && Math.abs(r[5] - z0) > 0.6) continue;
+    // пласти лежат одна на другой: площади и общая часть ≥ 90% большей детали (допускаем небольшой свес)
     const w = Math.min(r[3], a.bb.x1) - Math.max(r[0], a.bb.x0), h = Math.min(r[4], a.bb.y1) - Math.max(r[1], a.bb.y0);
     const A = (a.bb.x1 - a.bb.x0) * (a.bb.y1 - a.bb.y0), B = (r[3] - r[0]) * (r[4] - r[1]);
     if (w <= 0 || h <= 0 || w * h < 0.9 * Math.max(A, B)) continue;
@@ -55,14 +56,16 @@ export function glueOf(model) {
   const res = new Map();
   for (const s of sets.values()) {
     if (s.length < 2) continue;
-    const r0 = s[0], at = p => box(r0, p)[2];
+    const r0 = s[0], at = p => box(r0, p)[2], top = p => box(r0, p)[5];
     s.sort((x, y) => at(x) - at(y));
-    const g = { parts: s, total: s.reduce((k, p) => k + p.t, 0) };
+    // толщина склеенной детали — по пакету слоёв (не сумма, если слои лежат рядом)
+    const st = Math.max(...s.map(top)) - Math.min(...s.map(at)), sum = s.reduce((k, p) => k + p.t, 0);
+    const g = { parts: s, total: Math.abs(st - sum) < 1 ? sum : st };
     for (const p of s) res.set(p, g);
   }
   return res;
 }
-export const glueText = g => `склейка из ${g.parts.length} дет.: ${g.parts.map(p => mm1(p.t)).join(' + ')} = ${mm1(g.total)} мм (${g.parts.map(p => '№' + p.n).join(' + ')})`;
+export const glueText = g => `склеенная деталь из ${g.parts.length} дет.: ${g.parts.map(p => mm1(p.t)).join(' + ')} = ${mm1(g.total)} мм (поз. ${g.parts.map(p => p.n).join(' + ')})`;
 
 // Одинаковые детали (материал, размеры, контур, кромка, отверстия, пазы) — одной записью с количеством.
 const keyOf = p => [p.mat, p.t, p.L, p.W, JSON.stringify(p.c || p.outer || ''), edgesOf(p).map(e => [e.side, e.mat, Math.round(e.len)]).join(';'),

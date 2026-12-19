@@ -1995,13 +1995,15 @@ export class Viewer {
   shotIso(blocks, size = 1400, ratio = 0.95, opts = {}) {
     const cam = this.camera.position.clone().sub(this.controls.target).normalize().toArray();
     const units = hardware(this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
+    const legOwner = new Map(units.filter(u => u.kind === 'furn').map(u => [u.fi, u.block]));
+    const ownBlocks = new Set((this.model.own || []).map(p => p.block));
     const keep = { hf: this.hideFacades, sf: this.showFurn, dark: this.dark, real: this.realistic, bs: this.buildState };
     const fm = this.fastMesh, fa = fm && fm.instanceMatrix.array.slice(), fc = fm && fm.material.color.getHex();
     const glow = this.glow, pod = this.podium && this.podium.g, podV = pod && pod.visible, gr = this.grid && this.grid.visible;
     const one = b => {
       const room = new Set(this.items.filter(it => it.cat === 'room').map(it => it.part));
       const mine = units.filter(u => !b || u.block === b);
-      const furnIds = new Set(mine.filter(u => u.kind === 'furn').map(u => u.fi)), fastIds = new Set(mine.filter(u => u.kind === 'fast').map(u => u.fi));
+      const furnIds = new Set(mine.filter(u => u.kind === 'furn').map(u => u.fi)), fastIds = new Set(mine.filter(u => u.kind === 'fast').map(u => u.fi).concat(mine.filter(u => u.fsi != null).map(u => u.fsi)));
       const m = b ? mode : mode === 'line' ? 'line' : 'color';
       this.hidden = room; this.block = b; this.dark = false; this.realistic = false; this.glow = false; this.buildState = null;
       this.hideFacades = !!opts.noFac; this.showFurn = hw;
@@ -2021,8 +2023,11 @@ export class Viewer {
         if (!it.part.buy || !it.box || it.box.isEmpty()) continue;
         const id = it.part.fi ?? it.part, mineIt = hw && furnIds.has(id);
         const c = it.box.getCenter(new THREE.Vector3());
-        const leg = legRe.test((it.part.name || '') + ' ' + (it.part.path || '')) && it.box.min.y <= box.min.y + 30
-          && c.x >= box.min.x - 30 && c.x <= box.max.x + 30 && c.z >= box.min.z - 30 && c.z <= box.max.z + 30;
+        // Опора — только своего блока (по выгрузке Базиса). Если блок опоры не определён —
+        // по месту: центр опоры строго под этим блоком, без захода на соседний.
+        const owner = legOwner.get(id), known = owner && ownBlocks.has(owner);
+        const leg = legRe.test((it.part.name || '') + ' ' + (it.part.path || '')) && (!b || (known ? owner === b
+          : it.box.min.y <= box.min.y + 30 && c.x >= box.min.x && c.x <= box.max.x && c.z >= box.min.z && c.z <= box.max.z));
         it.obj.visible = mineIt || leg;
         if (!it.obj.visible) continue;
         if (leg) box.union(it.box);

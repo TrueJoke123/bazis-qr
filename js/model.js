@@ -464,21 +464,32 @@ export function hardware(model) {
     return w;
   };
   for (const p of own) { const w = wbOf(p); if (w) { if (!box.has(p.block)) box.set(p.block, empty()); grow(box.get(p.block), w); } }
-  const near = c => {
+  const near = (c, only) => {
     let best = '—', bd = Infinity, bv = Infinity;
     for (const [k, b] of box) {
+      if (only && !only.includes(k)) continue;
       let d = 0, v = 1; for (let i = 0; i < 3; i++) { d += Math.max(b[i] - c[i], 0, c[i] - b[i + 3]) ** 2; v *= b[i + 3] - b[i] + 1; }
       d = Math.sqrt(d); if (d < bd - 1 || (d < bd + 1 && v < bv)) { best = k; bd = d; bv = v; }
     }
     return best;
   };
-  const inPath = path => { let r = ''; for (const s of String(path || '').split(' / ')) if (box.has(s.trim())) r = s.trim(); return r; };
+  // Блок по пути в Базисе: самый глубокий сегмент-блок. Сегмент «ШК-3, ШК-5» (общая группа
+  // нескольких шкафов) — выбираем из перечисленных тот, к которому изделие ближе.
+  const inPath = (path, c) => {
+    let r = '';
+    for (const s of String(path || '').split(' / ')) {
+      const t = s.trim(); if (box.has(t)) { r = t; continue; }
+      const ks = t.split(/\s*[,;]\s*/).filter(k => box.has(k));
+      if (ks.length === 1) r = ks[0]; else if (ks.length > 1) r = near(c, ks);
+    }
+    return r;
+  };
   const out = [], fb = new Map();
   for (const p of model.parts) if (p.buy) { const w = wbOf(p); if (!w) continue; const k = p.fi ?? p; if (!fb.has(k)) fb.set(k, { b: empty(), p }); grow(fb.get(k).b, w); }
   const add = (name, path, g, fi) => {
     if (NOT_HW.test(name || '') || !g || !isFinite(g[0])) return;
     const c = [(g[0] + g[3]) / 2, (g[1] + g[4]) / 2, (g[2] + g[5]) / 2];
-    out.push({ name, block: inPath(path) || near(c), p: c, kind: 'furn', fi });
+    out.push({ name, block: inPath(path, c) || near(c), p: c, g, kind: 'furn', fi });
   };
   (model.furn || []).forEach((f, i) => add(f.name, f.path, f.gab || (fb.get(i) || {}).b, i));
   for (const [k, o] of fb) if (!(model.furn || [])[k]) add(o.p.name, o.p.path, o.b, k);
@@ -490,5 +501,24 @@ export function hardware(model) {
     const c = [0, 1, 2].map(k => ps.reduce((a, p) => a + p[k], 0) / ps.length);
     out.push({ name: f.name, block: hb.get(i) || near(c), p: c, kind: 'fast', fi: i });
   });
-  return (model._hw = out);
+  // Одно изделие часто приходит дважды: покупным изделием (furn) и крепежом с отверстиями (fasteners) —
+  // ручка, выдвижная штанга, полкодержатель. Это одна позиция: крепёж того же названия, чьи отверстия
+  // лежат у габарита изделия, сливаем с ним. Блок берём по отверстиям (деталь, в которой они сделаны) —
+  // он точнее пути в Базисе.
+  const title = n => String(n || '').split(/\r\n?|\n/)[0].toLowerCase().replace(/ё/g, 'е').replace(/[«»"'`“”]/g, '').replace(/\s+/g, ' ').trim();
+  const TOLD = 25, drop = new Set(), used = new Set();
+  const furns = out.filter(u => u.kind === 'furn' && u.g && isFinite(u.g[0]));
+  for (const f of out) if (f.kind === 'fast') {
+    const t = title(f.name); let best = null, bd = Infinity;
+    for (const u of furns) {
+      if (used.has(u) || title(u.name) !== t) continue;
+      const g = u.g, c = f.p;
+      if (c[0] < g[0] - TOLD || c[0] > g[3] + TOLD || c[1] < g[1] - TOLD || c[1] > g[4] + TOLD || c[2] < g[2] - TOLD || c[2] > g[5] + TOLD) continue;
+      const d = Math.hypot(c[0] - u.p[0], c[1] - u.p[1], c[2] - u.p[2]); if (d < bd) { bd = d; best = u; }
+    }
+    if (!best) continue;
+    used.add(best); drop.add(f); best.fsi = f.fi;
+    if (f.block && f.block !== '—') best.block = f.block;
+  }
+  return (model._hw = out.filter(u => !drop.has(u)));
 }
