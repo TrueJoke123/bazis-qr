@@ -1759,6 +1759,7 @@ function hideLoading(delay = 0) {
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, delay);
 }
 function showLoading() {
+  loadViewerMod().catch(() => {});                        // 3D-модуль качается, пока идёт запрос модели
   document.body.classList.add('has-model');
   if (CLIENT) document.body.classList.add('client');
   $('#tab-3d').hidden = false;
