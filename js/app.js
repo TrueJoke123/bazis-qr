@@ -1294,7 +1294,7 @@ function showTab(t) {
     logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), tab: x => showTab(x) });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
-  if (t === 'detail') renderDetail($('#tab-detail'), model, { logo: drawLogo(), partUrl, check: {
+  if (t === 'detail') renderDetail($('#tab-detail'), model, { logo: drawLogo(), partUrl, detUrl: CLIENT ? '' : modelUrl(false) + '&tab=detail', check: {
     get: () => store.get(ckKey(), {}),
     toggle: (ns, on) => { const c = store.get(ckKey(), {}); for (const n of ns) { if (on) c[n] = Date.now(); else delete c[n]; } store.set(ckKey(), c); if (current === 'check') refreshCheck(); },
   } });
@@ -1780,7 +1780,7 @@ function paintLoading() {
   if (src ? old && old.getAttribute('src') === src : LOAD.orb && LOAD.orb.parentNode === box) return;
   box.textContent = ''; LOAD.orb = null;
   if (src) box.innerHTML = `<img class="ldlogo" src="${esc(src)}" alt="${esc(BRAND.name)}">`;
-  else box.append(LOAD.orb = makeOrb({ size: 300, progress: 0 }));
+  else box.append(LOAD.orb = makeOrb({ size: 190, progress: 0 }));
   drawLoad();
 }
 function drawLoad() {
@@ -2946,7 +2946,7 @@ function setNeon(c, persist) {
 // Знак на главной: логотип пользователя или неоновые слои KONTUR.
 function heroLogo() {
   const l = me && me.brand_logo;
-  return l && LOGO_RE.test(l) ? `<img class="herologo" src="${esc(l)}" alt="">` : '<div class="heroorb" data-orb="190"></div>';
+  return l && LOGO_RE.test(l) ? `<img class="herologo" src="${esc(l)}" alt="">` : '<div class="heroorb" data-orb="130"></div>';
 }
 function applyBrand(b) {
   const el = document.querySelector('.brand'); if (!el || !b || (!b.brand && !b.logo)) return;

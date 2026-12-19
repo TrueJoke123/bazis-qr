@@ -76,10 +76,21 @@ export function groupSame(list) {
   return [...m.values()];
 }
 
+// ------------------------------------------------------------ логотип на листах
+// Базовый знак KONTUR (три ромба + надпись) — на чертежах, если мастер не загрузил свой логотип.
+// Векторный: печатается чётко и попадает в DXF.
+export function baseLogo() {
+  const rh = (cy, c) => `<path d="M6 ${cy}L40 ${cy + 15}L74 ${cy}L40 ${cy - 15}Z" fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round"/>`;
+  return `<svg class="sc-logo sc-blogo" viewBox="0 0 250 80" aria-label="KONTUR">${rh(58, '#e8399f')}${rh(40, '#7c4ddb')}${rh(22, '#0aa6c2')}`
+    + `<text x="86" y="52" font-size="31" font-weight="700" letter-spacing="3" fill="#111" font-family="Arial, sans-serif">KONTUR</text></svg>`;
+}
+// logo: data:-картинка мастера, 'base' — базовый знак, пусто — без логотипа.
+export const logoHtml = logo => !logo ? '' : logo === 'base' ? baseLogo() : `<img class="sc-logo" src="${esc(logo)}" alt="">`;
+
 // ------------------------------------------------------------ лист детали
+// Логотип — слева в одну линию с заголовком и QR-кодом.
 const headHtml = (n, total, title, sub, meta, qr, cap) => `
-  <div class="sc-head"><h1>${esc(title)}</h1><div class="sc-meta">лист ${n} из ${total} · ${meta.date || today()}<br>${esc(meta.doc || 'Деталировка')}</div>
-    ${meta.logo ? `<img class="sc-logo" src="${esc(meta.logo)}" alt="">` : ''}
+  <div class="sc-head">${logoHtml(meta.logo)}<h1>${esc(title)}</h1><div class="sc-meta">лист ${n} из ${total} · ${meta.date || today()}<br>${esc(meta.doc || 'Деталировка')}</div>
     ${qr ? `<div class="sc-qr" title="${esc(qr)}">${qrSvg(qr)}<small>${esc(cap)}</small></div>` : ''}</div>
   <div class="sc-sub">${sub}</div>`;
 
@@ -184,6 +195,13 @@ function procText(p) {
   const ho = (p.holes || []).length; if (ho) r.push('отв.: ' + ho);
   return r.join('; ') || '—';
 }
+// Шапка листа деталировки: логотип слева, договор, изделие, дата и QR на цифровую деталировку.
+function detHead(model, meta) {
+  const row = (k, v) => `<div><span>${k}</span><b>${v ? esc(v) : '—'}</b></div>`;
+  return `<div class="det-head">${logoHtml(meta.logo || 'base')}
+    <div class="dh-f">${row('Договор', model.order || '')}${row('Изделие', model.name || '')}${row('Дата', today())}</div>
+    ${meta.detUrl ? `<div class="sc-qr" title="${esc(meta.detUrl)}">${qrSvg(meta.detUrl)}<small>Деталировка онлайн</small></div>` : ''}</div>`;
+}
 export function renderDetail(root, model, meta) {
   const own = model.own.filter(p => p.k === 'p' && !isRoom(p));
   const blocks = [...new Set(own.map(p => p.block || '—'))];
@@ -217,12 +235,12 @@ export function renderDetail(root, model, meta) {
         <td style="text-align:center"><label class="chk" style="justify-content:center"><input type="checkbox" data-ns="${ns.join(',')}"${all ? ' checked' : ''}>${qn > 1 ? ` <small class="muted">${have}/${qn}</small>` : ''}</label></td>
       </tr>`;
     }).join('');
-    body = `<div class="det-wrap"><table class="tbl det-tbl"><thead><tr>
+    body = `${detHead(model, meta)}<div class="det-wrap"><table class="tbl det-tbl"><thead><tr>
         <th>№</th><th>Наименование</th><th>Материал</th><th>Размеры, мм<br><small class="muted">В×Ш×Т</small></th><th>Кол-во</th><th>Кромка</th><th>Пазы / обработка</th><th>Наличие</th>
       </tr></thead><tbody>${rows || '<tr><td colspan="8" class="muted">Ничего не найдено.</td></tr>'}</tbody></table></div>`;
   } else {
     const glue = glueOf(model), sheets = [];
-    for (const g of list) sheets.push(...partSheets(g.p, { ...meta, doc: 'Деталировка', date: today(), parts: g.parts, glue: glue.get(g.p) }));
+    for (const g of list) sheets.push(...partSheets(g.p, { ...meta, logo: meta.logo || 'base', doc: 'Деталировка', date: today(), parts: g.parts, glue: glue.get(g.p) }));
     body = `<div class="sc sc-lazy">${sheets.map((f, i) => f(i + 1, sheets.length)).join('') || '<p class="muted">Ничего не найдено.</p>'}</div>`;
   }
 

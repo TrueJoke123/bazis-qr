@@ -3,9 +3,10 @@
 // с выносками на блоки и QR всей модели. Дальше — по листу на блок: спецификация деталей по материалам
 // (кромка, габарит), фурнитура блока + изометрия с выносками на детали и QR на 3D-сборку этого блока.
 import { edgesOf, fmt, fmtL, rL, esc, hardware, drawerGroups } from './model.js';
-import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets } from './sheets.js';
+import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets, logoHtml } from './sheets.js';
 import { isCurved } from './drawing.js';
 import { initAnnotations } from './annotate.js';
+import { cutSections } from './sections.js';
 
 const rmm = v => String(Math.round(v || 0));
 const f1 = v => (Math.round((v || 0) * 10) / 10).toLocaleString('ru-RU');
@@ -99,8 +100,9 @@ function viewBox(shot, labelOf, fLabelOf) {
 // ---------------- Настройки вида листов: общие — на устройстве, по блокам — ещё и по модели
 const VIEWS = [['isoR', '3/4 справа'], ['isoL', '3/4 слева'], ['front', 'Спереди'], ['back', 'Сзади'], ['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['cam', 'Как повёрнута 3D-модель']];
 const MODES = [['xray', 'Прозрачный'], ['color', 'В цвете'], ['line', 'Чёрно-белый']];
-const FLAGS = [['fac', 'Фасады'], ['furn', 'Фурнитура и крепёж'], ['pCall', 'Номера деталей'], ['fCall', 'Номера фурнитуры'], ['pTab', 'Таблица деталей'], ['fTab', 'Таблица фурнитуры'], ['curv', 'Листы криволинейных деталей'], ['cover', 'Лист общего вида'], ['qr', 'QR-код'], ['logo', 'Логотип']];
-const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true };
+const FLAGS = [['fac', 'Фасады'], ['furn', 'Фурнитура и крепёж'], ['pCall', 'Номера деталей'], ['fCall', 'Номера фурнитуры'], ['pTab', 'Таблица деталей'], ['fTab', 'Таблица фурнитуры'], ['curv', 'Листы криволинейных деталей'], ['cover', 'Лист общего вида'], ['cuts', 'Разрезы фрезеровок и пазов'], ['qr', 'QR-код'], ['logo', 'Логотип']];
+const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true, cuts: true, lc: '', cc: '' };
+const HEX = /^#[0-9a-f]{6}$/i;
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } };
 // «Повернуть в модели»: пока конструктор крутит блок на вкладке 3D — здесь его сессия (отмена при возврате).
@@ -157,15 +159,18 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     return [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
   };
   let shots = [];
+  // Параметры снимков 3D-видов (их же повторяет выгрузка листа в DXF — линии деталей те же).
+  const shotOpts = { view: b => (isDir(per.dir[b]) && per.dir[b]) || (b && per.view[keyBlock.get(b) || b]) || cfg.view, mode: cfg.mode, noFac: !cfg.fac, hw: cfg.furn, groups,
+    lineColor: HEX.test(cfg.lc) ? cfg.lc : '' };
   const keys = blocks.flatMap(b => [b, ...(dByB.get(b) || []).map(d => d.key)]);
   try { if (viewer && viewer.shotIso) shots = viewer.shotIso((cfg.cover ? [''] : []).concat(keys), 1400, 0.95,
-    { view: b => (isDir(per.dir[b]) && per.dir[b]) || (b && per.view[keyBlock.get(b) || b]) || cfg.view, mode: cfg.mode, noFac: !cfg.fac, hw: cfg.furn, groups }); } catch (e) { console.warn('assembly shots', e); }
+    shotOpts); } catch (e) { console.warn('assembly shots', e); }
   const shotOf = b => shots.find(s => s.block === b);
   const sizeOf = b => { const s = shotOf(b); if (s && s.size) return s.size; return bbOf(b ? own.filter(p => (p.block || '—') === b) : own) || [0, 0, 0]; };
 
+  const logo = meta.logo || 'base';                 // свой логотип мастера или базовый знак KONTUR
   const head = (n, title, sub, qrUrl, qrCap) => `
-    <div class="sc-head"><h1>${esc(title)}</h1><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Сборочный чертёж</div>
-      ${cfg.logo && meta.logo ? `<img class="sc-logo" src="${esc(meta.logo)}" alt="">` : ''}
+    <div class="sc-head">${cfg.logo ? logoHtml(logo) : ''}<h1>${esc(title)}</h1><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Сборочный чертёж</div>
       ${qrUrl && cfg.qr ? `<div class="sc-qr" title="${esc(qrUrl)}">${qrSvg(qrUrl)}<small>${esc(qrCap)}</small></div>` : ''}</div>
     <div class="sc-sub">${sub}</div>`;
   const foot = n => `<div class="sc-foot">${n} / ${total}</div>`;
@@ -176,11 +181,14 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     <p class="muted noprint">Лист 1 — общий вид и сводные таблицы, дальше — по листу на блок. QR на листе блока открывает 3D-сборку этого блока. Печать: «Альбомная», поля минимальные.</p>
     <details class="asmset noprint"${load('bqr-asm').open ? ' open' : ''}><summary>⚙ Вид чертежей</summary>
       <div class="row"><label>Ракурс <select data-k="view">${opts(VIEWS, cfg.view)}</select></label><label>Стиль <select data-k="mode">${opts(MODES, cfg.mode)}</select></label></div>
-      <div class="row">${FLAGS.filter(([k]) => k !== 'logo' || meta.logo).map(([k, t]) => `<label class="chk"><input type="checkbox" data-k="${k}"${cfg[k] ? ' checked' : ''}> ${t}</label>`).join('')}</div>
+      <div class="row cols"><label>Контуры деталей <input type="color" data-k="lc" value="${HEX.test(cfg.lc) ? cfg.lc : '#1b1f24'}"></label>
+        <label>Выноски деталей <input type="color" data-k="cc" value="${HEX.test(cfg.cc) ? cfg.cc : '#4f6bff'}"></label>
+        ${cfg.lc || cfg.cc ? '<button type="button" id="asmCol">Цвета по умолчанию</button>' : '<span class="muted">Пока цвета не выбраны, контуры — по материалу (как в 3D).</span>'}</div>
+      <div class="row">${FLAGS.map(([k, t]) => `<label class="chk"><input type="checkbox" data-k="${k}"${cfg[k] ? ' checked' : ''}> ${t}</label>`).join('')}</div>
       <div class="bl">${all.map((b, i) => `<div><label class="chk"><input type="checkbox" data-b="${i}"${per.off.includes(b) ? '' : ' checked'}> Блок ${i + 1}: ${esc(labelB(b))}</label><select data-v="${i}">${isDir(per.dir[b]) ? '<option value="__own" selected>Свой (повёрнут в модели)</option>' : ''}<option value="">Общий ракурс</option>${opts(VIEWS, isDir(per.dir[b]) ? '' : per.view[b])}</select></div>`).join('')}</div>
       <button id="asmReset">Сбросить настройки</button></details>
     <div id="asmDel"></div>
-    <div class="sc">`];
+    <div class="sc"${HEX.test(cfg.cc) ? ` style="--co:${cfg.cc}"` : ''}>`];
 
   // ---------------- Лист 1: общий вид
   if (cfg.cover) {
@@ -288,9 +296,28 @@ export function renderAssembly(root, model, viewer, meta = {}) {
           <div class="sc-tabs">${partTbl(right, ' (продолжение)')}${glueTbl}${furnTbl}</div></div>
         ${foot(nn)}</section>` });
     }
+    // разрезы фрезеровок, пазов и выборок деталей блока (по 3D-сетке детали) — отдельными листами
+    if (cfg.cuts) {
+      const cards = [];
+      for (const g of groupSame(parts.filter(p => p.cuts && p.cuts.length && p.mesh))) {
+        let secs = []; try { secs = cutSections(g.p); } catch (e) { console.warn('cut sections', e); }
+        if (!secs.length) continue;
+        const ns = g.parts.map(p => p.n).filter(n => n != null);
+        cards.push({ h: 11 + secs.reduce((a, x) => a + x.vh + 6, 0), html: `<div class="cutcard"><b>Поз. ${ns.join(', ')} · ${esc(String(g.p.name || g.p.label || '').split(/\r?\n/)[0])}</b>
+          <small>${esc(g.p.mat || '')} · ${rL(g.p.L)} x ${rL(g.p.W)} x ${fmtL(g.p.t)} · ${g.parts.length} шт.${g.p.cuts.length ? ' · ' + esc([...new Set(g.p.cuts)].join(', ')) : ''}</small>
+          ${secs.map(x => `<figure>${x.svg}<figcaption>${esc(x.text)}</figcaption></figure>`).join('')}</div>` });
+      }
+      const COLH = 150, pages = []; let col = [], cols = [], left = COLH;
+      const flush = () => { if (col.length) cols.push(col.join('')); col = []; left = COLH; if (cols.length === 3) { pages.push(cols); cols = []; } };
+      for (const c of cards) { if (c.h > left && col.length) flush(); col.push(c.html); left -= c.h; }
+      flush(); if (cols.length) pages.push(cols);
+      pages.forEach((pc, i) => sheets.push({ id: `r:${key}:${i}`, title: `${label} — разрезы фрезеровок${pages.length > 1 ? ' ' + (i + 1) : ''}`, f: nn => `<section class="sheet sc-sheet">
+        ${head(nn, `${label} — разрезы фрезеровок${i ? ' (продолжение)' : ''}`, sub(), qr, '3D-сборка блока')}
+        <div class="sc-body cuts3">${pc.map(h => `<div class="cutcol">${h}</div>`).join('')}</div>${foot(nn)}</section>` }));
+    }
     // криволинейные и гнутые детали блока — полными листами: чертёж, контур, радиусы, отверстия
     if (cfg.curv) for (const g of groupSame(parts.filter(p => p.k === 'p' && (isCurved(p) || p.bend))))
-      partSheets(g.p, { doc: 'Сборочный чертёж', date, logo: cfg.logo && meta.logo, qr: cfg.qr, partUrl: meta.partUrl, parts: g.parts, glue: glue.get(g.p) })
+      partSheets(g.p, { doc: 'Сборочный чертёж', date, logo: cfg.logo ? logo : '', qr: cfg.qr, partUrl: meta.partUrl, parts: g.parts, glue: glue.get(g.p) })
         .forEach((f, i) => sheets.push({ id: `c:${key}:${g.p.n}:${i}`, title: `${label} — деталь ${g.p.n ?? ''} ${g.p.name || g.p.label || ''}`.trim(), f: nn => f(nn, total) }));
     return first;
   };
@@ -315,6 +342,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     out.push(`<div class="sc-tools noprint" data-i="${i}"><span class="muted">Лист ${i + 1}</span><span class="sp"></span>
       ${sh.rot != null && canRot ? `<button type="button" data-a="rot" title="Открыть этот блок на вкладке 3D, повернуть мышкой как нужно и применить к листу">⟳ Повернуть в модели</button>` : ''}
       ${sh.rot != null && isDir(per.dir[sh.rot]) ? `<button type="button" data-a="unrot" title="Вернуть ракурс из настроек «Вид чертежей»">↺ Обычный ракурс</button>` : ''}
+      <button type="button" data-a="dxf" title="Сохранить этот лист файлом DXF для AutoCAD (мм, 1:1 к листу A4). 3D-вид — контурами деталей">⬇ DXF</button>
       <button type="button" data-a="del" class="danger" title="Убрать лист из чертежа и печати. Вернуть можно кнопкой вверху">🗑 Удалить страницу</button></div>`);
     out.push(sh.f(i + 1));
   });
@@ -332,6 +360,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     else if (d.v) { const b = all[+d.v]; if (t.value === '__own') return; delete per.dir[b]; if (t.value) per.view[b] = t.value; else delete per.view[b]; }
     again();
   };
+  { const c = set.querySelector('#asmCol'); if (c) c.onclick = () => { cfg.lc = ''; cfg.cc = ''; again(); }; }
   set.querySelector('#asmReset').onclick = () => { Object.assign(cfg, DEF); per.off = []; per.view = {}; per.dir = {}; per.del = []; again(); };
   // удалённые листы: сколько и вернуть
   const delBox = root.querySelector('#asmDel');
@@ -353,10 +382,27 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       per.del = per.del.filter(x => x !== sh.id).concat(sh.id); again();
     } else if (b.dataset.a === 'unrot') { delete per.dir[sh.rot]; again(); }
     else if (b.dataset.a === 'rot') rotateIn(sh);
+    else if (b.dataset.a === 'dxf') saveDxf(sh, b.closest('.sc-tools').nextElementSibling, b);
   });
   if (scrollTo1 != null) {
     const i = shown.findIndex(sh => sh.rot === scrollTo1); scrollTo1 = null;
     const el = i >= 0 && root.querySelector(`.sc-tools[data-i="${i}"]`); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 60);
+  }
+  // «⬇ DXF»: лист — в DXF. 3D-вид на листе — картинка, поэтому его снимок повторяем с теми же настройками
+  // и берём из него контуры деталей (без невидимых линий, в «Прозрачном» — все).
+  async function saveDxf(sh, sec, btn) {
+    if (!sec) return;
+    const t0 = btn.textContent; btn.disabled = true; btn.textContent = 'Готовлю DXF…';
+    try {
+      const { sheetToDxf, downloadDxf } = await import('./dxf.js');
+      const vec = new Map(), img = sec.querySelector('.sc-view img');
+      if (img && sh.rot != null && viewer && viewer.shotIso) {
+        const s = viewer.shotIso([sh.rot], 1400, 0.95, { ...shotOpts, vec: true })[0];
+        if (s && s.vec) vec.set(img, s.vec);
+      }
+      downloadDxf(`${model.name || 'Сборочный чертёж'} — ${sh.title}`, sheetToDxf(sec, { vec }));
+    } catch (e) { console.warn('dxf', e); alert('Не удалось сохранить DXF: ' + (e.message || e)); }
+    btn.disabled = false; btn.textContent = t0;
   }
   // «Повернуть в модели»: блок (или ящик) один на вкладке 3D, конструктор крутит его как нужно,
   // «Применить» — направление взгляда запоминается для этого листа (по модели, на этом устройстве).

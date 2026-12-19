@@ -2060,6 +2060,10 @@ export class Viewer {
         mt.emissive.set(it.part.buy ? 0xf0a060 : 0xffffff); mt.emissiveIntensity = 1;
         it.lines.visible = true; it.lines.material.color.set(0x111111); it.lines.material.opacity = 0.95; it.lines.material.depthTest = true;
       }
+      if (opts.lineColor) for (const it of this.items) {   // свой цвет контуров деталей (настройка «Вид чертежей»)
+        if (it.part.buy || !it.lines) continue;
+        it.lines.material.color.set(opts.lineColor); it.lines.material.opacity = Math.max(it.lines.material.opacity, 0.9);
+      }
       this.furnBoxes.visible = hw;
       for (const g of this.furnBoxes.children) g.visible = furnIds.has(g.userData.fi);
       if (fm) {
@@ -2071,6 +2075,7 @@ export class Viewer {
       }
       this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam), box, false); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
+      const vec = opts.vec ? this._vecEdges(m === 'xray') : null;   // линии деталей вектором — для выгрузки листа в DXF
       const pr = v => { const q = v.clone().project(this.camera); return { x: (q.x + 1) / 2 * 100, y: (1 - (q.y + 1) / 2) * 100 }; };
       const marks = [];
       if (b) for (const it of own) marks.push({ n: it.part.n, ...pr(it.box.getCenter(new THREE.Vector3())) });
@@ -2081,7 +2086,7 @@ export class Viewer {
       }
       const fmarks = b && hw ? mine.map(u => ({ key: u.name, ...pr(new THREE.Vector3(...u.p)) })) : [];
       const s = box.getSize(new THREE.Vector3());
-      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio };
+      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec };
     };
     return this._withShotCanvas(size, () => {
       try { return blocks.map(one); } finally {
@@ -2091,6 +2096,63 @@ export class Viewer {
         if (fm) { this._shotFast = null; fm.instanceMatrix.array.set(fa); fm.instanceMatrix.needsUpdate = true; fm.frustumCulled = true; fm.material.color.setHex(fc); }
       }
     }, ratio);
+  }
+  // Контурные линии видимых деталей текущего кадра — отрезками в долях кадра (0…100 по x и y).
+  // all — все линии (как в «Прозрачном»); иначе только видимые: кадр рисуется ещё раз, каждая деталь
+  // своим цветом-номером, и точка линии видна, если рядом на кадре — пиксели её же детали.
+  _vecEdges(all) {
+    const r = this.renderer, sz = r.getDrawingBufferSize(new THREE.Vector2()), W = sz.x, H = sz.y;
+    const items = this.items.filter(it => it.obj.visible && it.mesh && it.lines);
+    this.scene.updateMatrixWorld(true);
+    let ids = null;
+    if (!all) {
+      const rt = new THREE.WebGLRenderTarget(W, H), keep = items.map(it => [it, it.mesh.material, it.lines.visible]);
+      const vs = 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+      const fs = 'uniform vec3 c; void main() { gl_FragColor = vec4(c, 1.0); }';
+      const hide = [this.furnBoxes, this.fastMesh].filter(Boolean).map(o => [o, o.visible]);
+      try {
+        items.forEach((it, i) => {
+          const id = i + 1;
+          it.mesh.material = new THREE.ShaderMaterial({ uniforms: { c: { value: new THREE.Vector3((id & 255) / 255, ((id >> 8) & 255) / 255, ((id >> 16) & 255) / 255) } },
+            vertexShader: vs, fragmentShader: fs, side: THREE.DoubleSide });
+          it.lines.visible = false;
+        });
+        for (const [o] of hide) o.visible = false;
+        const bg = this.scene.background; this.scene.background = new THREE.Color(0, 0, 0);
+        r.setRenderTarget(rt); r.render(this.scene, this.camera);
+        ids = new Uint8Array(W * H * 4); r.readRenderTargetPixels(rt, 0, 0, W, H, ids);
+        r.setRenderTarget(null); this.scene.background = bg;
+      } finally {
+        for (const [it, mt, lv] of keep) { if (it.mesh.material !== mt) it.mesh.material.dispose(); it.mesh.material = mt; it.lines.visible = lv; }
+        for (const [o, v] of hide) o.visible = v;
+        rt.dispose();
+      }
+    }
+    const idAt = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return 0; const k = ((H - 1 - y) * W + x) * 4; return ids[k] | (ids[k + 1] << 8) | (ids[k + 2] << 16); };
+    const seen = (id, px, py) => { const x = Math.round(px), y = Math.round(py);
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (idAt(x + dx, y + dy) === id) return true; return false; };
+    const out = [], a = new THREE.Vector3(), b = new THREE.Vector3();
+    const toPx = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H];
+    items.forEach((it, i) => {
+      if (!it.lines.visible && !all) return;
+      const pos = it.lines.geometry.attributes.position, mw = it.lines.matrixWorld, id = i + 1;
+      for (let k = 0; k + 1 < pos.count; k += 2) {
+        a.fromBufferAttribute(pos, k).applyMatrix4(mw).project(this.camera);
+        b.fromBufferAttribute(pos, k + 1).applyMatrix4(mw).project(this.camera);
+        if (Math.abs(a.z) > 1 || Math.abs(b.z) > 1) continue;
+        const [x1, y1] = toPx(a), [x2, y2] = toPx(b);
+        if (all) { out.push([x1 / W * 100, y1 / H * 100, x2 / W * 100, y2 / H * 100]); continue; }
+        const n = Math.max(2, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3));
+        let run = null;
+        for (let j = 0; j <= n; j++) {
+          const t = j / n, px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t, v = seen(id, px, py);
+          if (v && !run) run = [px, py];
+          if ((!v || j === n) && run) { const ex = v ? px : x1 + (x2 - x1) * (j - 1) / n, ey = v ? py : y1 + (y2 - y1) * (j - 1) / n;
+            if (Math.hypot(ex - run[0], ey - run[1]) > 1) out.push([run[0] / W * 100, run[1] / H * 100, ex / W * 100, ey / H * 100]); run = null; }
+        }
+      }
+    });
+    return out;
   }
   // Скриншот ТЕКУЩЕГО вида в высоком разрешении (только модель, без интерфейса).
   // Куб навигации, легенда и панели — отдельные слои и в снимок не попадают.
