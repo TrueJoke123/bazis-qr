@@ -549,7 +549,7 @@ h2 small { font-weight: 500; }
 .lprev { width: 56px; height: 56px; border-radius: 12px; border: 1px dashed var(--line, #ccd); display: grid; place-items: center; overflow: hidden; }
 .lprev img { max-width: 100%; max-height: 100%; }
 .lprev i { font-size: 10px; color: var(--muted); text-align: center; font-style: normal; }
-.brand.custom img.logo { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
+.brand.custom img.logo { width: 40px; height: 40px; margin: -5px 0; object-fit: contain; border-radius: 6px; }
 .brand.custom .bname { font-weight: 800; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn.lang { font-weight: 800; font-size: 12px; letter-spacing: .3px; min-width: 36px; justify-content: center; }
 
@@ -854,15 +854,16 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sc-view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
 .sc-view.ph { display: grid; place-items: center; min-height: 300px; color: #999; }
 .sc-view svg.co { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.sc-view svg.co line { stroke: #4f6bff; stroke-width: .12; opacity: .8; }
-.sc-view svg.co .dot { fill: #2541d8; }
-.sc-view svg.co g circle { fill: #fff; stroke: #4f6bff; stroke-width: .18; }
-.sc-view svg.co text { fill: #1d3fd1; text-anchor: middle; font-family: var(--gost); font-weight: 700; }
+.sc-view svg.co line { stroke: var(--co, #4f6bff); stroke-width: .12; opacity: .8; }
+.sc-view svg.co .dot { fill: var(--co, #2541d8); }
+.sc-view svg.co g circle { fill: #fff; stroke: var(--co, #4f6bff); stroke-width: .18; }
+.sc-view svg.co text { fill: var(--co, #1d3fd1); text-anchor: middle; font-family: var(--gost); font-weight: 700; }
 .sc-view svg.co line.f { stroke: #e8731a; }
 .sc-view svg.co .fdot { fill: #c2410c; }
 .sc-view svg.co g.f circle { stroke: #e8731a; fill: #fff7ed; }
 .sc-view svg.co g.f text { fill: #b93c05; }
-.sc-logo { max-width: 34mm; max-height: 15mm; object-fit: contain; flex: none; }
+.sc-logo { max-width: 34mm; max-height: 15mm; object-fit: contain; flex: none; align-self: center; }
+.sc-blogo { width: 34mm; height: 11mm; }
 .asmset { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 8px 12px; margin: 0 0 16px; }
 .asmset summary { cursor: pointer; font-weight: 600; }
 .sc-tools { width: 281mm; max-width: 100%; margin: 0 auto -10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
@@ -882,6 +883,8 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .asmset .bl > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .asmset .chk { display: inline-flex; align-items: center; gap: 6px; }
 .asmset input { width: auto; margin: 0; }
+.asmset .row.cols label { display: inline-flex; align-items: center; gap: 6px; }
+.asmset input[type=color] { width: 34px; height: 26px; padding: 0 2px; border-radius: 6px; cursor: pointer; }
 .asmset select { width: auto; max-width: 190px; }
 .sct.ft td:first-child { color: #b93c05; font-weight: 700; white-space: nowrap; }
 .sc-foot { font-size: 11px; color: #777; margin-top: 4px; }
@@ -1255,7 +1258,7 @@ a.mbtn { text-decoration: none; }
 }
 .neonpal.sm button, .neonpal.sm input[type=color] { width: 28px; height: 28px; }
 .orb { display: block; width: 100%; height: 100%; }
-.brand span.logo { display: block; width: 30px; height: 30px; flex: none; filter: none; }
+.brand span.logo { display: block; width: 44px; height: 44px; margin: -6px 0; flex: none; filter: none; }
 .brand .bt, :root[data-neon="on"] .brand .bt { color: #000; text-shadow: none; text-transform: none; letter-spacing: 1.5px; white-space: nowrap; }
 :root[data-theme="dark"] .brand .bt { color: #fff; }
 :root .brand .bt b { color: var(--neon); font-weight: 700; }
@@ -1272,15 +1275,15 @@ a.mbtn { text-decoration: none; }
 .brand .kt i { display: inline-block; font-style: normal; }
 :root[data-theme="dark"] .brand .kt { text-shadow: 0 0 10px rgba(255,255,255,.45), 0 0 18px color-mix(in srgb, #dcc6ff 40%, transparent); }
 :root[data-neon="on"] .brand span.logo { filter: none; }
-.heroorb { width: 190px; height: 190px; margin: 0 auto; animation: riseIn .7s var(--ease) both; }
-.herologo { display: block; margin: 0 auto; max-width: min(260px, 60vw); max-height: 170px; object-fit: contain; animation: riseIn .7s var(--ease) both; }
+.heroorb { width: 130px; height: 130px; margin: 0 auto; animation: riseIn .7s var(--ease) both; }
+.herologo { display: block; margin: 0 auto; max-width: min(200px, 50vw); max-height: 120px; object-fit: contain; animation: riseIn .7s var(--ease) both; }
 #b3dBtn { color: #fff; background: var(--neon); border-color: transparent; }
 .micon.b3d { color: var(--neon); }
 body.nocube #canvas canvas.viewcube { display: none; }
 .loadscr { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px;
   background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--neon) 20%, transparent), transparent 58%), var(--bg); transition: opacity .4s; }
 .loadscr.out { opacity: 0; pointer-events: none; }
-.lsmark { width: min(300px, 62vw, 46vh); aspect-ratio: 1; display: flex; align-items: center; justify-content: center; }
+.lsmark { width: min(190px, 42vw, 28vh); aspect-ratio: 1; display: flex; align-items: center; justify-content: center; }
 .lsmark .ldlogo { max-width: 100%; max-height: 100%; margin: 0; }
 .lsbar { width: min(560px, 72vw); height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--neon) 22%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--neon) 45%, transparent); overflow: hidden; }
 .lsbar i { display: block; height: 100%; border-radius: 4px; background: var(--neon); transform: scaleX(0); transform-origin: 0 50%; transition: transform .25s linear; }
@@ -1504,3 +1507,27 @@ body.nocube .navtg { top: 10px; }
 .bcrow span { white-space: pre-wrap; overflow-wrap: anywhere; }
 .bcrow.off { opacity: .55; border-left-color: var(--line); }
 .admmsg label.chk { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-weight: 600; }
+/* Шапка листа «Деталировка» (таблица): логотип слева, договор, изделие, дата, QR цифровой деталировки */
+.det-head { display: flex; align-items: center; gap: 18px; margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel, #fff); }
+.det-head .sc-logo { max-height: 15mm; }
+.det-head .dh-f { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 18px; }
+.det-head .dh-f div { display: flex; flex-direction: column; min-width: 0; }
+.det-head .dh-f span { font-size: 12px; color: var(--muted); }
+.det-head .dh-f b { font-size: 16px; overflow-wrap: anywhere; }
+.det-head .sc-qr { width: 24mm; }
+.det-head .sc-qr svg { width: 24mm; height: 24mm; }
+@media (max-width: 640px) { .det-head { flex-wrap: wrap; gap: 10px; } .det-head .dh-f { grid-template-columns: 1fr; order: 3; flex-basis: 100%; } }
+@media print { .det-head { border: 1.2px solid #000; border-radius: 0; background: #fff; color: #000; break-inside: avoid; }
+  .det-head .dh-f span { color: #333; } .det-head .dh-f b { color: #000; } }
+/* Сборочный чертёж: листы «разрезы фрезеровок» (js/sections.js) */
+.sc-body.cuts3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 6mm; align-items: start; }
+.cutcard { break-inside: avoid; border-bottom: .5px solid #ccc; padding: 2mm 0 2.5mm; }
+.cutcard > b { display: block; font-size: 11px; }
+.cutcard > small { display: block; font-size: 9px; color: #555; line-height: 1.25; }
+.cutcard figure { margin: 1.5mm 0 0; }
+.cutcard figcaption { font-size: 9.5px; color: #222; }
+svg.cutsec { display: block; max-width: 100%; height: auto; overflow: visible; }
+svg.cutsec .dm { stroke: #111; stroke-width: .2; }
+svg.cutsec .ex { stroke: #444; stroke-width: .12; }
+svg.cutsec .dt { font-size: 3px; text-anchor: middle; fill: #111; font-family: var(--gost, Arial); }
+svg.cutsec .dt.l { text-anchor: start; }
