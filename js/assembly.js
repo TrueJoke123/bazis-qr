@@ -74,10 +74,16 @@ const FLAGS = [['fac', 'Фасады'], ['furn', 'Фурнитура и креп
 const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true };
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } };
+// «Повернуть в модели»: пока конструктор крутит блок на вкладке 3D — здесь его сессия (отмена при возврате).
+let rot = null, scrollTo1 = null;
 const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('');
 
 export function renderAssembly(root, model, viewer, meta = {}) {
-  const cfg = { ...DEF, ...load('bqr-asm') }, mkey = 'bqr-asm:' + (model.name || ''), per = { off: [], view: {}, ...load(mkey) };
+  if (rot) rot.cancel();
+  const cfg = { ...DEF, ...load('bqr-asm') }, mkey = 'bqr-asm:' + (model.name || ''), per = { off: [], view: {}, dir: {}, del: [], ...load(mkey) };
+  if (!per.dir || typeof per.dir !== 'object') per.dir = {};
+  if (!Array.isArray(per.del)) per.del = [];
+  const isDir = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
   const own = (model.own || []).filter(p => !isRoom(p));
   const all = (model.blocks || []).filter(b => b && b !== '—' && own.some(p => p.block === b));
   if (own.some(p => !p.block || p.block === '—')) all.push('—');
@@ -108,9 +114,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     groups.set(b, { block: b, parts: new Set(own.filter(p => (p.block || '—') === b && !inD.has(p))), units: units.filter(u => unitKey.get(u) === b) });
     for (const d of list) groups.set(d.key, { block: b, drawer: true, parts: new Set(d.parts), units: units.filter(u => unitKey.get(u) === d.key) });
   }
-  let total = 1;                                    // считается после разбивки блоков на листы
+  let total = 1, pageOf = () => 0;                  // считаются после разбивки блоков на листы и удаления
   const sheets = [];
-  let cover = () => '', coverN = 1;
+  let cover = [];
   const date = new Date().toLocaleDateString('ru-RU');
   const labelB = b => b === '—' ? 'Детали вне блоков' : b;
 
@@ -124,7 +130,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   let shots = [];
   const keys = blocks.flatMap(b => [b, ...(dByB.get(b) || []).map(d => d.key)]);
   try { if (viewer && viewer.shotIso) shots = viewer.shotIso((cfg.cover ? [''] : []).concat(keys), 1400, 0.95,
-    { view: b => (b && per.view[keyBlock.get(b) || b]) || cfg.view, mode: cfg.mode, noFac: !cfg.fac, hw: cfg.furn, groups }); } catch (e) { console.warn('assembly shots', e); }
+    { view: b => (isDir(per.dir[b]) && per.dir[b]) || (b && per.view[keyBlock.get(b) || b]) || cfg.view, mode: cfg.mode, noFac: !cfg.fac, hw: cfg.furn, groups }); } catch (e) { console.warn('assembly shots', e); }
   const shotOf = b => shots.find(s => s.block === b);
   const sizeOf = b => { const s = shotOf(b); if (s && s.size) return s.size; return bbOf(b ? own.filter(p => (p.block || '—') === b) : own) || [0, 0, 0]; };
 
@@ -142,8 +148,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     <details class="asmset noprint"${load('bqr-asm').open ? ' open' : ''}><summary>⚙ Вид чертежей</summary>
       <div class="row"><label>Ракурс <select data-k="view">${opts(VIEWS, cfg.view)}</select></label><label>Стиль <select data-k="mode">${opts(MODES, cfg.mode)}</select></label></div>
       <div class="row">${FLAGS.filter(([k]) => k !== 'logo' || meta.logo).map(([k, t]) => `<label class="chk"><input type="checkbox" data-k="${k}"${cfg[k] ? ' checked' : ''}> ${t}</label>`).join('')}</div>
-      <div class="bl">${all.map((b, i) => `<div><label class="chk"><input type="checkbox" data-b="${i}"${per.off.includes(b) ? '' : ' checked'}> Блок ${i + 1}: ${esc(labelB(b))}</label><select data-v="${i}"><option value="">Общий ракурс</option>${opts(VIEWS, per.view[b])}</select></div>`).join('')}</div>
+      <div class="bl">${all.map((b, i) => `<div><label class="chk"><input type="checkbox" data-b="${i}"${per.off.includes(b) ? '' : ' checked'}> Блок ${i + 1}: ${esc(labelB(b))}</label><select data-v="${i}">${isDir(per.dir[b]) ? '<option value="__own" selected>Свой (повёрнут в модели)</option>' : ''}<option value="">Общий ракурс</option>${opts(VIEWS, isDir(per.dir[b]) ? '' : per.view[b])}</select></div>`).join('')}</div>
       <button id="asmReset">Сбросить настройки</button></details>
+    <div id="asmDel"></div>
     <div class="sc">`];
 
   // ---------------- Лист 1: общий вид
@@ -175,23 +182,21 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const view = viewBox(shot, cfg.pCall ? m => idx.get(m.block) || '' : null);
     // таблиц много — общий вид отдельным листом, сводная спецификация — на следующем (две колонки)
     const lines = all.length + mats.size + furnRows.length + edges.size + 14;
+    const T1 = 'Общий вид: ' + model.name;
     if (lines <= 36) {
-      cover = () => `<section class="sheet sc-sheet">${head(1, 'Общий вид: ' + model.name, sub, meta.url, '3D-модель')}
-        <div class="sc-body"><div class="sc-tabs">${tA}${tB}</div>${view}</div>${foot(1)}</section>`;
+      cover = [{ id: 'cover', title: T1, rot: '', f: nn => `<section class="sheet sc-sheet">${head(nn, T1, sub, meta.url, '3D-модель')}
+        <div class="sc-body"><div class="sc-tabs">${tA}${tB}</div>${view}</div>${foot(nn)}</section>` }];
     } else {
-      coverN = 2;
-      cover = () => `<section class="sheet sc-sheet">${head(1, 'Общий вид: ' + model.name, sub, meta.url, '3D-модель')}
-        <div class="sc-body solo">${view}</div>${foot(1)}</section>
-        <section class="sheet sc-sheet">${head(2, 'Общий вид: ' + model.name + ' — спецификация', sub, meta.url, '3D-модель')}
-        <div class="sc-body cols2"><div class="sc-tabs">${tA}</div><div class="sc-tabs">${tB}</div></div>${foot(2)}</section>`;
+      cover = [{ id: 'cover', title: T1, rot: '', f: nn => `<section class="sheet sc-sheet">${head(nn, T1, sub, meta.url, '3D-модель')}
+        <div class="sc-body solo">${view}</div>${foot(nn)}</section>` },
+      { id: 'cover:spec', title: T1 + ' — спецификация', f: nn => `<section class="sheet sc-sheet">${head(nn, T1 + ' — спецификация', sub, meta.url, '3D-модель')}
+        <div class="sc-body cols2"><div class="sc-tabs">${tA}</div><div class="sc-tabs">${tB}</div></div>${foot(nn)}</section>` }];
     }
   }
 
   // ---------------- Листы блоков. Маленький блок — вид и спецификация на одном листе;
   // много деталей — два листа: 1) вид с выносками крупно, 2) спецификация (длинная — в две колонки).
   const PART_HEAD = '<thead><tr><th>Поз.</th><th>Название</th><th>Кромка</th><th>Габарит (Д x Ш x Т)</th><th>Кол.</th></tr></thead>';
-  if (!cfg.cover) coverN = 0;
-  let n = coverN;
   // Один «лист блока»: key — имя блока или ключ ящика, parts — его детали.
   const emit = ({ key, b, bi, parts, title, sub0 }) => {
     const s = sizeOf(key);
@@ -231,49 +236,59 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const label = title, sub = () => `${sub0()} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`;
     const qr = meta.build ? meta.build(b) : '', view = viewBox(shotOf(key), cfg.pCall ? m => m.n ?? '' : null, cfg.furn && cfg.fCall ? m => (fm.get(m.key) || {}).pos : null);
     const lines = rows.length + (frows.length ? frows.length + 3 : 0) + (gset.length ? gset.length + 3 : 0) + 2;   // сколько строк займут таблицы
+    const first = 'v:' + key;
     if (lines <= 2) {                                  // таблицы выключены — вид на весь лист
-      n++;
-      sheets.push(nn => `<section class="sheet sc-sheet">${head(nn, label, sub(), qr, '3D-сборка блока')}
-        <div class="sc-body solo">${view}</div>${foot(nn)}</section>`);
+      sheets.push({ id: first, title: label, rot: key, f: nn => `<section class="sheet sc-sheet">${head(nn, label, sub(), qr, '3D-сборка блока')}
+        <div class="sc-body solo">${view}</div>${foot(nn)}</section>` });
     } else if (lines <= 30) {
-      n++;
-      sheets.push(nn => `<section class="sheet sc-sheet">
+      sheets.push({ id: first, title: label, rot: key, f: nn => `<section class="sheet sc-sheet">
         ${head(nn, label, sub(), qr, '3D-сборка блока')}
         <div class="sc-body"><div class="sc-tabs">${partTbl(rows)}${glueTbl}${furnTbl}</div>${view}</div>
-        ${foot(nn)}</section>`);
+        ${foot(nn)}</section>` });
     } else {
-      n += 2;
-      sheets.push(nn => `<section class="sheet sc-sheet">
+      sheets.push({ id: first, title: `${label} — общий вид`, rot: key, f: nn => `<section class="sheet sc-sheet">
         ${head(nn, `${label} — общий вид`, sub(), qr, '3D-сборка блока')}
         <div class="sc-body solo">${view}</div>
-        ${foot(nn)}</section>`);
+        ${foot(nn)}</section>` });
       // спецификация: левая колонка — до ~40 строк деталей, остальное и фурнитура — справа
       const L = rows.length + (frows.length ? frows.length + 3 : 0) + (gset.length ? gset.length + 3 : 0), cut = L > 38 ? Math.min(rows.length, Math.ceil(L / 2)) : rows.length;
       const left = rows.slice(0, Math.min(cut, rows.length)), right = rows.slice(left.length);
-      sheets.push(nn => `<section class="sheet sc-sheet">
+      sheets.push({ id: 't:' + key, title: `${label} — спецификация`, f: nn => `<section class="sheet sc-sheet">
         ${head(nn, `${label} — спецификация`, sub(), qr, '3D-сборка блока')}
         <div class="sc-body cols2"><div class="sc-tabs">${partTbl(left)}</div>
           <div class="sc-tabs">${partTbl(right, ' (продолжение)')}${glueTbl}${furnTbl}</div></div>
-        ${foot(nn)}</section>`);
+        ${foot(nn)}</section>` });
     }
     // криволинейные и гнутые детали блока — полными листами: чертёж, контур, радиусы, отверстия
     if (cfg.curv) for (const g of groupSame(parts.filter(p => p.k === 'p' && (isCurved(p) || p.bend))))
-      for (const f of partSheets(g.p, { doc: 'Сборочный чертёж', date, logo: cfg.logo && meta.logo, qr: cfg.qr, partUrl: meta.partUrl, parts: g.parts, glue: glue.get(g.p) })) { n++; sheets.push(nn => f(nn, total)); }
+      partSheets(g.p, { doc: 'Сборочный чертёж', date, logo: cfg.logo && meta.logo, qr: cfg.qr, partUrl: meta.partUrl, parts: g.parts, glue: glue.get(g.p) })
+        .forEach((f, i) => sheets.push({ id: `c:${key}:${g.p.n}:${i}`, title: `${label} — деталь ${g.p.n ?? ''} ${g.p.name || g.p.label || ''}`.trim(), f: nn => f(nn, total) }));
+    return first;
   };
   blocks.forEach(b => {
-    const bi = numOf.get(b) - 1, list = dByB.get(b) || [], at = [];
+    const bi = numOf.get(b) - 1, list = dByB.get(b) || [], at = [];   // at — id первого листа каждого ящика
     const inD = new Set(list.flatMap(d => d.parts));
     const parts = own.filter(p => (p.block || '—') === b && !inD.has(p)).sort((x, y) => (x.n || 0) - (y.n || 0));
-    const more = () => list.length ? ` · Ящики: ${list.map((d, j) => `${esc(d.label)} — лист ${at[j]}`).join(', ')}` : '';
+    const more = () => list.length ? ` · Ящики: ${list.map((d, j) => `${esc(d.label)}${pageOf(at[j]) ? ' — лист ' + pageOf(at[j]) : ''}`).join(', ')}` : '';
     emit({ key: b, b, bi, parts, title: `Блок ${bi + 1}: ${labelB(b)}`, sub0: () => `Название: ${esc(labelB(b))}${more()}` });
     list.forEach((d, j) => {
-      at[j] = n + 1;
-      emit({ key: d.key, b, bi, parts: d.parts, title: `Блок ${bi + 1}.${j + 1}: ${d.label}`, sub0: () => `Название: ${esc(d.label)} · ящик блока ${bi + 1} «${esc(labelB(b))}»` });
+      at[j] = emit({ key: d.key, b, bi, parts: d.parts, title: `Блок ${bi + 1}.${j + 1}: ${d.label}`, sub0: () => `Название: ${esc(d.label)} · ящик блока ${bi + 1} «${esc(labelB(b))}»` });
     });
   });
-  total = n;
-  if (cfg.cover) out.push(cover());
-  sheets.forEach((f, i) => out.push(f(i + coverN + 1)));
+  // «Удалить страницу»: удалённые листы не рисуются и не печатаются, нумерация — по оставшимся.
+  const built = (cfg.cover ? cover : []).concat(sheets);
+  const gone = built.filter(sh => per.del.includes(sh.id)), shown = built.filter(sh => !per.del.includes(sh.id));
+  const nums = new Map(shown.map((sh, i) => [sh.id, i + 1]));
+  pageOf = id => nums.get(id) || 0;
+  total = shown.length;
+  const canRot = !!(viewer && viewer.camera && viewer.controls && viewer.shotIso && meta.tab);
+  shown.forEach((sh, i) => {
+    out.push(`<div class="sc-tools noprint" data-i="${i}"><span class="muted">Лист ${i + 1}</span><span class="sp"></span>
+      ${sh.rot != null && canRot ? `<button type="button" data-a="rot" title="Открыть этот блок на вкладке 3D, повернуть мышкой как нужно и применить к листу">⟳ Повернуть в модели</button>` : ''}
+      ${sh.rot != null && isDir(per.dir[sh.rot]) ? `<button type="button" data-a="unrot" title="Вернуть ракурс из настроек «Вид чертежей»">↺ Обычный ракурс</button>` : ''}
+      <button type="button" data-a="del" class="danger" title="Убрать лист из чертежа и печати. Вернуть можно кнопкой вверху">🗑 Удалить страницу</button></div>`);
+    out.push(sh.f(i + 1));
+  });
 
   out.push('</div>');
   root.innerHTML = out.join('');
@@ -285,10 +300,76 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const t = e.target, d = t.dataset;
     if (d.k) cfg[d.k] = t.type === 'checkbox' ? t.checked : t.value;
     else if (d.b) { const b = all[+d.b]; per.off = per.off.filter(x => x !== b); if (!t.checked) per.off.push(b); }
-    else if (d.v) { const b = all[+d.v]; if (t.value) per.view[b] = t.value; else delete per.view[b]; }
+    else if (d.v) { const b = all[+d.v]; if (t.value === '__own') return; delete per.dir[b]; if (t.value) per.view[b] = t.value; else delete per.view[b]; }
     again();
   };
-  set.querySelector('#asmReset').onclick = () => { Object.assign(cfg, DEF); per.off = []; per.view = {}; again(); };
+  set.querySelector('#asmReset').onclick = () => { Object.assign(cfg, DEF); per.off = []; per.view = {}; per.dir = {}; per.del = []; again(); };
+  // удалённые листы: сколько и вернуть
+  const delBox = root.querySelector('#asmDel');
+  if (gone.length) {
+    delBox.className = 'asmdel noprint';
+    delBox.innerHTML = `<b>Удалено листов: ${gone.length}</b> <button type="button" data-all="1">Вернуть все</button>
+      <span class="chips">${gone.map((sh, i) => `<button type="button" class="chip" data-g="${i}" title="Вернуть этот лист">↩ ${esc(sh.title)}</button>`).join('')}</span>`;
+    delBox.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.all) per.del = []; else { const id = gone[+b.dataset.g].id; per.del = per.del.filter(x => x !== id); }
+      again();
+    };
+  }
+  root.querySelector('.sc').addEventListener('click', e => {
+    const b = e.target.closest('.sc-tools button'); if (!b) return;
+    const sh = shown[+b.closest('.sc-tools').dataset.i]; if (!sh) return;
+    if (b.dataset.a === 'del') {
+      if (!confirm(`Удалить лист «${sh.title}» из чертежа? Вернуть его можно кнопкой «Вернуть» вверху.`)) return;
+      per.del = per.del.filter(x => x !== sh.id).concat(sh.id); again();
+    } else if (b.dataset.a === 'unrot') { delete per.dir[sh.rot]; again(); }
+    else if (b.dataset.a === 'rot') rotateIn(sh);
+  });
+  if (scrollTo1 != null) {
+    const i = shown.findIndex(sh => sh.rot === scrollTo1); scrollTo1 = null;
+    const el = i >= 0 && root.querySelector(`.sc-tools[data-i="${i}"]`); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 60);
+  }
+  // «Повернуть в модели»: блок (или ящик) один на вкладке 3D, конструктор крутит его как нужно,
+  // «Применить» — направление взгляда запоминается для этого листа (по модели, на этом устройстве).
+  function rotateIn(sh) {
+    const key = sh.rot, grp = groups.get(key), V = viewer;
+    const keep = { hid: new Set(V.hidden || []), block: V.block || '', pos: V.camera.position.clone(), tgt: V.controls.target.clone() };
+    meta.tab('3d');
+    const box = V.bbox.clone().makeEmpty();
+    const its = V.items.filter(it => !it.part.buy && it.cat !== 'room' && it.box && (grp ? grp.parts.has(it.part) : !key || (it.part.block || '—') === key));
+    its.forEach(it => box.union(it.box));
+    const hid = new Set(V.items.filter(it => it.cat === 'room').map(it => it.part));
+    if (grp) for (const it of V.items) {
+      if (!it.part.buy) { if (!grp.parts.has(it.part)) hid.add(it.part); continue; }
+      const c = it.box && !it.box.isEmpty() ? it.box.getCenter(V.camera.position.clone()) : null;   // фурнитура — только своя (внутри габарита)
+      if (!c || box.isEmpty() || !box.clone().expandByScalar(40).containsPoint(c)) hid.add(it.part);
+    }
+    V.hidden = hid; V.block = grp ? '' : key; V.applyVisibility();
+    const v = (isDir(per.dir[key]) && per.dir[key]) || (key && per.view[keyBlock.get(key) || key]) || cfg.view;
+    const dir = isDir(v) ? v : v === 'cam' ? 'keep' : V.viewDir(v, grp ? grp.block : key);
+    try { V.fit(dir, box.isEmpty() ? undefined : box, false); } catch (e) { console.warn('rotate fit', e); }
+    const host = document.querySelector('#tab-3d') || document.body;
+    const bar = document.createElement('div'); bar.className = 'rotbar glass';
+    bar.innerHTML = `<div><b>Повернуть в модели</b><span>${esc(sh.title)}: поверните мышкой (на телефоне — пальцем) так, как нужно на чертеже.</span></div>
+      <button type="button" class="btn grad" data-a="ok">✓ Применить к листу</button><button type="button" class="btn ghost" data-a="no">Отмена</button>`;
+    host.appendChild(bar);
+    const finish = ok => {
+      if (ok) {
+        const d = V.camera.position.clone().sub(V.controls.target).normalize();
+        per.dir[key] = [d.x, d.y, d.z].map(x => Math.round(x * 1e4) / 1e4);
+        save(mkey, per);
+      }
+      bar.remove(); rot = null;
+      V.hidden = keep.hid; V.block = keep.block; V.applyVisibility();
+      V.camera.position.copy(keep.pos); V.controls.target.copy(keep.tgt); V.controls.update(); V.render && V.render();
+    };
+    rot = { cancel: () => finish(false) };
+    bar.onclick = e => {
+      const a = e.target.closest('[data-a]'); if (!a) return;
+      const ok = a.dataset.a === 'ok';
+      finish(ok); scrollTo1 = key; meta.tab('assembly');
+    };
+  }
   const pr = root.querySelector('#asmPrint');
   if (pr) pr.onclick = () => {
     const st = document.createElement('style');

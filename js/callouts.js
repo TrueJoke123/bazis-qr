@@ -9,6 +9,12 @@ import * as api from './backend.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SVGNS = 'http://www.w3.org/2000/svg';
+// Цвет контура выноски (рамка, линия, точка). Хранится третьим элементом сдвига off: [dx, dy, '#rrggbb'],
+// поэтому сервер менять не нужно; старые выноски без цвета — оранжевые, как раньше.
+const DEF_COL = '#e8590c', HEX = /^#[0-9a-f]{6}$/i;
+const CO_PAL = ['#e8590c', '#d81e2c', '#1b6ef3', '#0a8a3a', '#7a3ff2', '#f5b300', '#111111', '#8a8f98'];
+const colOf = c => (c.off && HEX.test(c.off[2] || '') ? c.off[2] : null);
+const lastCol = () => { try { const v = localStorage.getItem('kontur-co-color'); return HEX.test(v || '') ? v : DEF_COL; } catch { return DEF_COL; } };
 
 export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
   const cv = viewer.renderer.domElement, host = cv.parentElement;
@@ -31,7 +37,11 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     c.el = document.createElement('div'); c.el.className = 'co-lbl';
     c.line = document.createElementNS(SVGNS, 'line'); c.dot = document.createElementNS(SVGNS, 'circle');
     c.dot.setAttribute('r', '4'); svg.append(c.line, c.dot); layer.appendChild(c.el);
-    fill(c); bindDrag(c);
+    fill(c); paint(c); bindDrag(c);
+  }
+  function paint(c) {
+    const col = c.col || DEF_COL;
+    c.el.style.setProperty('--co', col); c.line.style.stroke = col; c.dot.style.fill = col;
   }
   function fill(c) { c.el.textContent = c.body; c.el.title = (c.name ? c.name + ' · ' : '') + (c.can ? 'щёлкните, чтобы изменить или удалить; перетащите, чтобы сдвинуть' : 'щёлкните, чтобы прочитать'); }
   function drop(c) { c.el && c.el.remove(); c.line && c.line.remove(); c.dot && c.dot.remove(); }
@@ -87,7 +97,8 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
 
   // ---------------------------------------------------------------- сервер
   async function save(c) {
-    const row = { id: c.id, part_idx: c.part_idx, part_n: c.part_n, pt: c.pt, off: c.off, body: c.body, name: who ? who() : '' };
+    const o = c.off || [60, -50], off = c.col && c.col !== DEF_COL ? [o[0], o[1], c.col] : [o[0], o[1]];
+    const row = { id: c.id, part_idx: c.part_idx, part_n: c.part_n, pt: c.pt, off, body: c.body, name: who ? who() : '' };
     const id = await api.saveCallout(src, row);
     const fresh = !c.id;
     c.id = id || c.id; if (fresh) c.name = row.name;
@@ -98,16 +109,20 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     const [rows, mine] = await Promise.all([api.listCallouts(src), api.myCallouts(src)]);
     if (!alive) return;
     list.forEach(drop);
-    list = rows.map(r => ({ ...r, can: canEdit(mine, r.id) }));
+    list = rows.map(r => ({ ...r, col: colOf(r), can: canEdit(mine, r.id) }));
     list.forEach(make); place(); onChange && onChange(list.length);
   }
 
   // ---------------------------------------------------------------- редактор
-  function closeEditor() { if (editor) { editor.el.remove(); if (editor.c && !editor.c.id) { drop(editor.c); list = list.filter(x => x !== editor.c); } editor = null; place(); } }
+  function closeEditor() { if (editor) { editor.el.remove(); const ec = editor.c;
+    if (ec && ec.id && ec.col !== editor.col0) { ec.col = editor.col0; paint(ec); }   // цвет не сохранили — вернуть прежний
+    if (editor.c && !editor.c.id) { drop(editor.c); list = list.filter(x => x !== editor.c); } editor = null; place(); } }
   function openEditor(c) {
     if (editor) closeEditor();
     const el = document.createElement('div'); el.className = 'co-ed glass';
+    const col0 = c.col;
     el.innerHTML = `<textarea maxlength="500" rows="3" placeholder="Текст выноски"${c.can ? '' : ' readonly'}></textarea>
+      ${c.can ? `<div class="co-pal" title="Цвет контура выноски">${CO_PAL.map(x => `<button type="button" class="co-sw" data-col="${x}" style="background:${x}" title="${x}"></button>`).join('')}<label class="co-sw co-any" title="Свой цвет"><input type="color" value="${c.col || DEF_COL}"></label></div>` : ''}
       ${c.id && c.name ? `<small class="muted">${esc(c.name)}${c.updated_at ? ' · ' + new Date(c.updated_at).toLocaleDateString('ru-RU') : ''}</small>` : ''}
       <div class="co-btns">${c.can ? `<button class="btn grad" data-a="ok">Сохранить</button>${c.id ? '<button class="btn ghost" data-a="del">Удалить</button>' : ''}<button class="btn ghost" data-a="no">Отмена</button>` : '<button class="btn ghost" data-a="no">Закрыть</button>'}</div>`;
     el.addEventListener('pointerdown', e => e.stopPropagation());
@@ -118,8 +133,12 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     });
     layer.appendChild(el);
     const ta = el.querySelector('textarea'); ta.value = c.id ? c.body : '';
+    const mark = () => el.querySelectorAll('.co-sw[data-col]').forEach(b => b.classList.toggle('on', b.dataset.col === (c.col || DEF_COL)));
+    const pick = v => { if (!HEX.test(v)) return; c.col = v.toLowerCase(); paint(c); mark(); };
+    mark();
+    const ci = el.querySelector('.co-any input'); if (ci) ci.oninput = () => pick(ci.value);
     if (!c.id) ta.oninput = () => { c.body = ta.value.trim() || '…'; fill(c); place(); };
-    editor = { el, c, pos() {
+    editor = { el, c, col0, pos() {
       const r = c.el.hidden ? null : c.el.getBoundingClientRect(), hr = host.getBoundingClientRect();
       let x = r ? r.left - hr.left : hr.width / 2 - 130, y = r ? r.bottom - hr.top + 8 : hr.height / 2;
       x = Math.max(8, Math.min(x, hr.width - el.offsetWidth - 8)); y = Math.max(8, Math.min(y, hr.height - el.offsetHeight - 8));
@@ -127,6 +146,7 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     } };
     editor.pos(); setTimeout(() => ta.focus(), 0);
     el.onclick = async e => {
+      const sw = e.target.closest('[data-col]'); if (sw) { pick(sw.dataset.col); return; }
       const a = e.target.closest('[data-a]'); if (!a) return;
       if (a.dataset.a === 'no') return closeEditor();
       el.querySelectorAll('button').forEach(b => b.disabled = true);
@@ -139,6 +159,7 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
           const t = ta.value.trim(); if (!t) { ta.focus(); return; }
           const old = c.body; c.body = t; fill(c);
           try { await save(c); } catch (x) { c.body = old; fill(c); throw x; }
+          if (c.col) try { localStorage.setItem('kontur-co-color', c.col); } catch { /* ok */ }
           editor.c = null; closeEditor(); toast && toast('✓ Выноска сохранена');
         }
         onChange && onChange(list.length);
@@ -164,7 +185,7 @@ export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
     const it = hit.object.userData.item;
     const loc = it.mesh.worldToLocal(hit.point.clone());
     const c = { id: null, can: true, part_idx: parts.indexOf(it.part), part_n: it.part.n ?? null, pt: loc.toArray().map(n => Math.round(n * 10) / 10),
-      off: [e.clientX - r.left > r.width * 0.6 ? -70 : 70, -50], body: '…', it };
+      off: [e.clientX - r.left > r.width * 0.6 ? -70 : 70, -50], body: '…', it, col: lastCol() };
     list.push(c); make(c); place(); setPlacing(false); openEditor(c);
   };
   host.addEventListener('pointerdown', onDown, true);

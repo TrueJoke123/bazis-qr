@@ -8,6 +8,7 @@ import * as api from './backend.js';
 import { initI18n } from './i18n.js';
 import { applyLayout, startLayoutEdit } from './layout.js';
 import { makeOrb, mountOrbs } from './orb.js';
+import { startTour, MODEL_STEPS, HOME_STEPS } from './tour.js';
 
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -85,7 +86,7 @@ function closeDialog() { $('#dlg').hidden = true; $('#dlgBox').innerHTML = ''; }
 function helpDialog() {
   dialog(`<div class="help">
     <h2>Как пользоваться</h2>
-    <p><a href="#" onclick="profi3dWhatsNew();return false">★ Что нового на сайте</a></p>
+    <p><a href="#" onclick="profi3dWhatsNew();return false">★ Что нового на сайте</a> · <a href="#" id="helpTour">💡 Показать подсказки по экрану</a> · <a href="kromka.html">Калькулятор остатка кромки</a></p>
     <h3>Просмотр модели</h3>
     <ul>
       <li><b>Повернуть</b> — зажмите левую кнопку мыши и ведите (на телефоне — одним пальцем).</li>
@@ -127,7 +128,15 @@ function helpDialog() {
       <li>Вкладки вверху: <b>Детали</b>, <b>Спецификация</b>, <b>Смета</b> (цены с profikz.kz и mebelschik.kz), <b>Сборка</b>, <b>Чек-лист</b>, <b>Бирки</b> (с QR-кодами).</li>
       <li><b>Поделиться</b> — ссылка и QR для клиента.</li>
     </ul>
-  </div>`);
+  </div>`, box => {
+    const t = box.querySelector('#helpTour');
+    if (t) t.onclick = e => {
+      e.preventDefault(); closeDialog();
+      const onModel = !!viewer && !$('#tabs').hidden;
+      if (onModel && current !== '3d') showTab('3d');
+      setTimeout(() => startTour(onModel ? MODEL_STEPS : HOME_STEPS, { force: true }), onModel ? 350 : 50);
+    };
+  });
 }
 
 $('#dlg').onclick = e => { if (e.target.id === 'dlg') closeDialog(); };
@@ -724,7 +733,8 @@ function landing() {
     ${heroLogo()}
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
     <p class="lead">Выгрузите модель скриптом KONTUR — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
-    <p><a class="btn ghost big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a></p>
+    <p><a class="btn ghost big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a>
+      <a class="btn ghost big" href="kromka.html" title="Онлайн-сервис: сколько метров кромки осталось в бухте">${ICON.cab}<span>Калькулятор кромки</span></a></p>
     <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
       <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт KONTUR в Базисе после выгрузки.</p></div>
     <div class="feats">
@@ -734,6 +744,7 @@ function landing() {
     </div>${COOP_HTML}</div>`);
   bindAuth($('#home'), () => { location.href = './'; });
   mountOrbs($('#home')); coopInit(); feedInit();
+  setTimeout(() => { if (!$('#home').hidden) startTour(HOME_STEPS, { key: 'kontur-tour-home' }); }, 1200);
 }
 
 // Стартовая страница (для вошедших): приветствие и входы во все разделы. Логотип и «Домой» ведут сюда.
@@ -755,6 +766,7 @@ function startPage() {
       ${tile('stBrand', ICON.user, 'Профиль и бренд', 'Логотип и название — в ссылках для клиентов', '')}
       ${tile('stHelp', ICON.cube, 'Справка', 'Как пользоваться 3D-просмотрщиком', '')}
       ${tile('stProg', ICON.down, 'Скачать программы', 'Программы и дополнения для работы — скачать бесплатно', './?programs=1')}
+      ${tile('stKromka', ICON.cab, 'Калькулятор кромки', 'Онлайн: сколько метров кромки осталось в бухте и хватит ли на заказ', 'kromka.html')}
       ${admin ? tile('stScr', ICON.down, 'Скрипты', 'Бесплатные и платные скрипты для Базиса, заказ своего (пока видят только админы)', './?scripts=1') : ''}
       ${admin ? tile('stAdm', ICON.list, 'Управление', 'Пользователи, модели, поддержка (админ)', './?admin=1') : ''}
     </div>${COOP_HTML}</div>`);
@@ -765,6 +777,7 @@ function startPage() {
   $('#stP100').onclick = pro100Dialog;
   $('#stBrand').onclick = () => brandDialog();
   $('#stHelp').onclick = () => helpDialog();
+  setTimeout(() => { if (!$('#home').hidden) startTour(HOME_STEPS, { key: 'kontur-tour-home' }); }, 1200);
   $('#stOpen').onclick = () => dialog(`<h2>Открыть модель</h2><p class="muted">Ссылка на модель KONTUR (…?id=… или …?s=…) или код из QR.</p>
     <div class="frow"><input id="opL" type="search" placeholder="Вставьте ссылку" style="flex:1"><button class="btn grad" id="opGo">Открыть</button></div><p id="opMsg" class="muted"></p>`, box => {
     const inp = box.querySelector('#opL'); setTimeout(() => inp.focus(), 30);
@@ -1233,7 +1246,7 @@ function showTab(t) {
   if (t === 'spec') renderSpec();
   if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
   if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'KONTUR',
-    logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b) });
+    logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), tab: x => showTab(x) });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
   if (t === 'detail') renderDetail($('#tab-detail'), model, { logo: drawLogo(), partUrl, check: {
@@ -2088,6 +2101,8 @@ async function openModel(id, opts = {}) {
   current = '';
   showTab(params.get('tab') || '3d');
   if (!(d && model.byN.get(d)) && viewer.intro) { viewer.intro(); if (CLIENT) setTimeout(() => viewer.spin(true), 1500); }
+  // подсказки по экрану — один раз, при первом открытии модели на этом устройстве
+  setTimeout(() => { if (current === '3d' && $('#dlg').hidden) startTour(MODEL_STEPS, { key: 'kontur-tour-model' }); }, 2200);
   if (d && model.byN.get(d)) {
     const p = model.byN.get(d);
     pick(p, { ghost: true, focus: true });

@@ -1977,6 +1977,7 @@ export class Viewer {
   // 'cam' — так, как сейчас повёрнута модель на вкладке 3D.
   viewDir(view, block, cam) {
     if (view === 'cam' && cam) return cam;
+    if (Array.isArray(view) && view.length === 3) return view;   // свой ракурс листа («Повернуть в модели»)
     let f = [0, 0, 1];
     const its = this.items.filter(it => !it.part.buy && it.box && it.cat !== 'room' && (!block || it.part.block === block));
     if (block && its.length) {
