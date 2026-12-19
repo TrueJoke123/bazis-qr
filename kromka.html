@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Калькулятор остатка кромки в бухте — KONTUR</title>
+<meta name="description" content="Онлайн-калькулятор: сколько метров кромки осталось в бухте — по диаметру намотки или по весу. Хватит ли на заказ.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='none' stroke-width='2.6' stroke-linejoin='round'><path stroke='%23ec4899' d='M3 23L16 29L29 23L16 17Z'/><path stroke='%23a78bfa' d='M3 16L16 22L29 16L16 10Z'/><path stroke='%2322d3ee' d='M3 9L16 15L29 9L16 3Z'/></g></svg>">
+<script>try { var t = localStorage.getItem('bqr-theme'), n = localStorage.getItem('bqr-neon'), d = document.documentElement;
+  d.dataset.theme = t === 'light' ? 'light' : 'dark'; if (/^#[0-9a-f]{6}$/i.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
+<style>
+:root { --neon: #a855f7; --bg: #efe9e1; --panel: #fbf9f6; --ink: #1f1b17; --muted: #81786d; --line: #e0d8cc; --ok: #2f8a52; --bad: #c8463f; --field: #fff; }
+:root[data-theme="dark"] { --bg: #000; --panel: #111; --ink: #f2f0ed; --muted: #8d8a86; --line: #2a2a2a; --ok: #4cc27a; --bad: #ff6b62; --field: #0b0b0b; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+header a { color: var(--ink); text-decoration: none; font-weight: 700; letter-spacing: .5px; }
+header .sp { flex: 1; }
+header button { background: none; border: 1px solid var(--line); color: var(--ink); border-radius: 10px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+main { max-width: 860px; margin: 0 auto; padding: 18px 16px 60px; }
+h1 { font-size: 26px; margin: 6px 0 4px; }
+.lead { color: var(--muted); margin: 0 0 18px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 0 0 16px; box-shadow: 0 0 14px color-mix(in srgb, var(--neon) 14%, transparent); }
+.card h2 { font-size: 17px; margin: 0 0 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 0 14px; }
+.seg button { border: 0; background: none; color: var(--ink); padding: 8px 14px; font: inherit; cursor: pointer; }
+.seg button.on { background: var(--neon); color: #fff; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 16px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+label b { color: var(--ink); font-weight: 600; font-size: 14px; }
+input, select { font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--ink); width: 100%; }
+input:focus, select:focus { outline: 2px solid var(--neon); outline-offset: 0; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.chips button { border: 1px solid var(--line); background: none; color: var(--ink); border-radius: 8px; padding: 3px 9px; cursor: pointer; font: inherit; font-size: 13px; }
+.chips button.on { border-color: var(--neon); color: var(--neon); }
+.res { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: baseline; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.big { font-size: 34px; font-weight: 800; }
+.big small { font-size: 16px; font-weight: 600; color: var(--muted); }
+.muted { color: var(--muted); font-size: 13px; }
+.ok { color: var(--ok); font-weight: 700; } .bad { color: var(--bad); font-weight: 700; }
+details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); }
+.fig { float: right; margin: 0 0 8px 12px; }
+.fig svg { width: 132px; height: 132px; }
+@media (max-width: 560px) { .fig { display: none; } .big { font-size: 28px; } }
+</style>
+</head>
+<body>
+<header><a href="./">◆ KONTUR</a><span class="muted">Онлайн-сервисы</span><span class="sp"></span><button id="theme" type="button">Тема</button></header>
+<main>
+  <h1>Калькулятор остатка кромки в бухте</h1>
+  <p class="lead">Сколько метров кромки осталось на бухте: измерьте диаметр намотки или взвесьте бухту. Внизу — хватит ли на заказ.</p>
+
+  <section class="card">
+    <div class="seg" id="mode"><button type="button" data-m="d" class="on">По диаметру</button><button type="button" data-m="w">По весу</button></div>
+
+    <div id="mD">
+      <div class="fig"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="60" cy="60" r="20" fill="none" stroke="currentColor" stroke-width="2"/>
+        <circle cx="60" cy="60" r="44" fill="none" stroke="currentColor" stroke-opacity=".25"/><circle cx="60" cy="60" r="33" fill="none" stroke="currentColor" stroke-opacity=".25"/>
+        <path d="M6 60h108" stroke="var(--neon)" stroke-width="1.6"/><path d="M40 72h40" stroke="#22d3ee" stroke-width="1.6"/>
+        <text x="60" y="55" font-size="11" text-anchor="middle" fill="var(--neon)">D</text><text x="60" y="86" font-size="11" text-anchor="middle" fill="#22d3ee">d</text></svg></div>
+      <div class="grid">
+        <label><b>Толщина кромки, мм</b><input id="t" type="number" inputmode="decimal" min="0.1" max="10" step="0.1" value="2">
+          <span class="chips" data-for="t"><button type="button">0.4</button><button type="button">0.8</button><button type="button">1</button><button type="button">2</button></span></label>
+        <label><b>Наружный диаметр намотки D, мм</b><input id="D" type="number" inputmode="decimal" min="0" step="1" placeholder="например 250"></label>
+        <label><b>Диаметр втулки d, мм</b><input id="d" type="number" inputmode="decimal" min="0" step="1" placeholder="например 76">
+          <span>по наружной стороне втулки (катушки)</span></label>
+        <label><b>Поправка на неплотную намотку, %</b><input id="k" type="number" inputmode="decimal" min="0" max="30" step="0.5" value="0">
+          <span>0 — плотная заводская намотка; 2–5 — перемотанная вручную</span></label>
+      </div>
+      <details id="calib"><summary>Точнее: настроить по новой бухте</summary>
+        <p class="muted">Если известны длина и диаметр полной бухты (на этикетке или замер новой), калькулятор посчитает реальную толщину витка и будет точнее для этой кромки.</p>
+        <div class="grid">
+          <label><b>Длина полной бухты, м</b><input id="L0" type="number" inputmode="decimal" min="0" step="1" placeholder="например 100"></label>
+          <label><b>Её диаметр намотки D, мм</b><input id="D0" type="number" inputmode="decimal" min="0" step="1" placeholder="например 300"></label>
+          <label><b>&nbsp;</b><span id="calOut" class="muted">Заполните оба поля и диаметр втулки.</span></label>
+        </div>
+      </details>
+    </div>
+
+    <div id="mW" hidden>
+      <div class="grid">
+        <label><b>Масса бухты, кг</b><input id="m" type="number" inputmode="decimal" min="0" step="0.01" placeholder="например 3.2"></label>
+        <label><b>Масса пустой втулки, г</b><input id="tare" type="number" inputmode="decimal" min="0" step="1" value="0"><span>0 — если кромка без втулки или втулку не вычитаем</span></label>
+        <label><b>Ширина кромки, мм</b><input id="wd" type="number" inputmode="decimal" min="1" step="0.5" value="22">
+          <span class="chips" data-for="wd"><button type="button">19</button><button type="button">22</button><button type="button">35</button><button type="button">42</button></span></label>
+        <label><b>Толщина кромки, мм</b><input id="tw" type="number" inputmode="decimal" min="0.1" max="10" step="0.1" value="2">
+          <span class="chips" data-for="tw"><button type="button">0.4</button><button type="button">0.8</button><button type="button">1</button><button type="button">2</button></span></label>
+        <label><b>Материал</b><select id="mat">
+          <option value="1.40">ПВХ — 1,40 г/см³</option><option value="1.05">ABS — 1,05 г/см³</option><option value="1.19">Акрил (PMMA) — 1,19 г/см³</option><option value="0.91">ПП — 0,91 г/см³</option><option value="x">Своя плотность…</option></select></label>
+        <label id="rhoBox" hidden><b>Плотность, г/см³</b><input id="rho" type="number" inputmode="decimal" min="0.3" max="3" step="0.01" value="1.40"></label>
+      </div>
+      <p class="muted">Плотность у разных заводов немного отличается. Для точности взвесьте 1 метр этой кромки: масса 1 м (г) ÷ (ширина × толщина) × 1000 = плотность.</p>
+    </div>
+
+    <div class="res"><div><div class="muted">Осталось в бухте</div><div class="big" id="out">—</div></div><div class="muted" id="out2"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Хватит ли на заказ</h2>
+    <div class="grid">
+      <label><b>Нужно по заказу, м</b><input id="need" type="number" inputmode="decimal" min="0" step="0.1" placeholder="из спецификации"><span>кромка без свесов, как в спецификации KONTUR</span></label>
+      <label><b>Запас на свесы и торцовку, %</b><input id="zap" type="number" inputmode="decimal" min="0" max="100" step="1" value="10"></label>
+    </div>
+    <div class="res"><div id="enough" class="muted">Введите остаток и сколько нужно.</div></div>
+  </section>
+
+  <p class="muted">Формулы: по диаметру L = π·(D² − d²) ÷ (4·t); по весу L = масса ÷ (плотность × ширина × толщина). Результат — оценка: перед раскроем оставляйте запас.</p>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = 'kontur-kromka', ids = ['t', 'D', 'd', 'k', 'L0', 'D0', 'm', 'tare', 'wd', 'tw', 'mat', 'rho', 'need', 'zap'];
+  var st = {}; try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { st = {}; }
+  ids.forEach(function (i) { if (st[i] != null && st[i] !== '') $(i).value = st[i]; });
+  var mode = st.mode === 'w' ? 'w' : 'd';
+  var num = function (i) { var v = parseFloat(String($(i).value).replace(',', '.')); return isFinite(v) ? v : NaN; };
+  var fm = function (v, dg) { return v.toLocaleString('ru-RU', { minimumFractionDigits: dg, maximumFractionDigits: dg }); };
+  function teff() {                                   // толщина витка: по новой бухте, если задана
+    var L0 = num('L0'), D0 = num('D0'), d = num('d');
+    if (L0 > 0 && D0 > 0 && d >= 0 && D0 > d) return Math.PI * (D0 * D0 - d * d) / (4 * L0 * 1000);
+    return NaN;
+  }
+  function calc() {
+    var L = NaN, info = '';
+    if (mode === 'd') {
+      var t = num('t'), D = num('D'), d = num('d') || 0, k = num('k') || 0, te = teff();
+      $('calOut').textContent = te > 0 ? 'Реальная толщина витка: ' + fm(te, 3) + ' мм (по кромке ' + fm(t || 0, 2) + ' мм). Используется в расчёте.' : 'Заполните оба поля и диаметр втулки.';
+      var tt = te > 0 ? te : t;
+      if (tt > 0 && D > 0 && D > d) {
+        L = Math.PI * (D * D - d * d) / (4 * tt) / 1000 * (1 - (te > 0 ? 0 : k) / 100);
+        info = 'Витков ≈ ' + Math.round((D - d) / 2 / tt) + ' · слой намотки ' + fm((D - d) / 2, 0) + ' мм';
+      } else if (D > 0 && d > 0 && D <= d) info = 'Наружный диаметр должен быть больше диаметра втулки.';
+    } else {
+      var m = num('m'), tare = num('tare') || 0, w = num('wd'), tw = num('tw');
+      var rho = $('mat').value === 'x' ? num('rho') : parseFloat($('mat').value);
+      $('rhoBox').hidden = $('mat').value !== 'x';
+      var g = m * 1000 - tare;
+      if (g > 0 && w > 0 && tw > 0 && rho > 0) {
+        L = g / (rho * w * tw);                         // г ÷ (г/см³ · мм · мм) = м
+        info = '1 м весит ≈ ' + fm(rho * w * tw, 1) + ' г';
+      } else if (m > 0 && g <= 0) info = 'Масса втулки больше массы бухты.';
+    }
+    $('out').innerHTML = L > 0 ? fm(L, 1) + ' <small>м</small>' : '—';
+    $('out2').textContent = info;
+    var need = num('need'), z = num('zap') || 0, box = $('enough');
+    if (L > 0 && need > 0) {
+      var n2 = need * (1 + z / 100), left = L - n2;
+      box.className = left >= 0 ? 'ok' : 'bad';
+      box.textContent = left >= 0 ? 'Хватит: нужно ' + fm(n2, 1) + ' м с запасом, останется ≈ ' + fm(left, 1) + ' м.'
+        : 'Не хватит: нужно ' + fm(n2, 1) + ' м с запасом, не хватает ≈ ' + fm(-left, 1) + ' м.';
+    } else { box.className = 'muted'; box.textContent = 'Введите остаток и сколько нужно.'; }
+    var o = { mode: mode }; ids.forEach(function (i) { o[i] = $(i).value; });
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { /* приватный режим */ }
+    document.querySelectorAll('.chips').forEach(function (c) {
+      var v = num(c.dataset.for); c.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', parseFloat(b.textContent) === v); });
+    });
+  }
+  function setMode(m) {
+    mode = m; $('mD').hidden = m !== 'd'; $('mW').hidden = m !== 'w';
+    document.querySelectorAll('#mode button').forEach(function (b) { b.classList.toggle('on', b.dataset.m === m); });
+    calc();
+  }
+  document.querySelector('main').addEventListener('input', calc);
+  document.querySelector('main').addEventListener('change', calc);
+  $('mode').onclick = function (e) { var b = e.target.closest('button'); if (b) setMode(b.dataset.m); };
+  document.querySelectorAll('.chips').forEach(function (c) {
+    c.onclick = function (e) { var b = e.target.closest('button'); if (!b) return; $(c.dataset.for).value = b.textContent; calc(); };
+  });
+  $('theme').onclick = function () {
+    var d = document.documentElement, t = d.dataset.theme === 'light' ? 'dark' : 'light';
+    d.dataset.theme = t; try { localStorage.setItem('bqr-theme', t); } catch (e) { /* ok */ }
+  };
+  if (st.L0 || st.D0) $('calib').open = true;
+  setMode(mode);
+})();
+</script>
+</body>
+</html>
