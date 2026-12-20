@@ -172,7 +172,10 @@ export function initAnnotations(root, store) {
   const calloutEls = sheet => {
     // все картинки листа с выносками подряд (на листе их может быть несколько)
     const S = [...sheet.querySelectorAll('svg.co')], all = q => S.flatMap(v => [...v.querySelectorAll(q)]);
-    return { lines: all('line'), groups: all('g'), dots: all('circle.dot, circle.fdot') };
+    const lines = all('line');
+    // точка выноски — кружок сразу после её линии (отдельные точки крепежа без выносок не считаем)
+    const dots = lines.map(l => { const n = l.nextElementSibling; return n && n.tagName.toLowerCase() === 'circle' ? n : null; });
+    return { lines, groups: all('g'), dots };
   };
   const textEls = sheet => [...sheet.querySelectorAll('.sc-head h1, .sc-meta, .sc-sub, .sct td, .sct th, .sc-foot')];
   function applyColors(sheet, key) {
@@ -247,6 +250,9 @@ export function initAnnotations(root, store) {
     ln.setAttribute('x1', (bx + (x2 - bx) / L * rr).toFixed(2)); ln.setAttribute('y1', (by + (y2 - by) / L * rr).toFixed(2));
   }
   function applyMoves(sheet, key) {
+    // точки крепежа без выносок не мешают хватать точки выносок под ними
+    const own = new Set(calloutEls(sheet).dots);
+    sheet.querySelectorAll('svg.co circle.dot, svg.co circle.fdot').forEach(c => { if (!own.has(c)) c.style.pointerEvents = 'none'; });
     const m = rec(key).m; if (!m) return;
     const done = new Set(); for (const k of Object.keys(m)) { const i = +k.slice(1); if (!done.has(i)) { done.add(i); moveCallout(sheet, i, key); } }
   }
