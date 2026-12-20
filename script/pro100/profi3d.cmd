@@ -4,7 +4,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$f='%~f0'; iex ((Get-Con
 exit /b
 #=PS=#
 # ---------------------------------------------------------------------------------------------
-# «KONTUR для PRO100» — помощник выгрузки (версия 2).
+# «KONTUR для PRO100» — помощник выгрузки (версия 3: сетки сжаты, большие кухни сохраняются быстро).
 # Запускается плагином KONTUR из PRO100 (кнопка «KONTUR ▶ на сайт») — путь к OBJ в PROFI3D_OBJ,
 # или вручную: тогда берёт последний экспорт OBJ (Рабочий стол, Документы, Загрузки) или даёт выбрать файл.
 # 1) Переводит OBJ + MTL + текстуры в формат сайта (тот же разбор, что js/pro100.js на сайте).
@@ -310,7 +310,7 @@ public static class P100 {
     sb.Append("],\"meshes\":[");
     for (int i = 0; i < meshes.Count; i++) {
       if (i > 0) sb.Append(',');
-      sb.Append("{\"v\":").Append(Arr(meshes[i].Key)).Append(",\"f\":[").Append(string.Join(",", meshes[i].Value)).Append("]}");
+      PackMesh(sb, meshes[i].Key, meshes[i].Value);
     }
     sb.Append("],\"mats\":{").Append(matJson).Append("},\"holes\":[],\"fasteners\":[],\"furn\":[]}");
     Prog("Готово", 1);
@@ -322,6 +322,22 @@ public static class P100 {
     return v.ToString("R", CultureInfo.InvariantCulture);
   }
   static string Arr(double[] a) { return "[" + string.Join(",", a.Select(N)) + "]"; }
+  // Сетка в сжатом виде { qv, qf } (как у скрипта Базиса 4.15+; сайт разбирает в model.js unpackMesh):
+  // координаты в 0,01 мм, разности, VLQ-строка. Строку сервер записывает в разы быстрее, чем массив чисел.
+  const string B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  static void Vlq(StringBuilder sb, long x) {
+    ulong n = x < 0 ? (ulong)(-x) * 2 + 1 : (ulong)x * 2;
+    do { int d = (int)(n & 31); n >>= 5; if (n > 0) d |= 32; sb.Append(B64[d]); } while (n > 0);
+  }
+  static void PackMesh(StringBuilder sb, double[] v, int[] f) {
+    var q = new long[v.Length];
+    for (int i = 0; i < v.Length; i++) q[i] = (long)Math.Round(v[i] * 100, MidpointRounding.AwayFromZero);
+    sb.Append("{\"qv\":\"");
+    for (int i = 0; i < q.Length; i++) Vlq(sb, i < 3 ? q[i] : q[i] - q[i - 3]);
+    sb.Append("\",\"qf\":\"");
+    for (int i = 0; i < f.Length; i++) Vlq(sb, i > 0 ? (long)f[i] - f[i - 1] : f[i]);
+    sb.Append("\"}");
+  }
   public static string Js(string s) {
     var sb = new StringBuilder(s.Length + 2); sb.Append('"');
     foreach (char c in s) {
