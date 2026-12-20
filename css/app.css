@@ -1706,3 +1706,5 @@ svg.cutsec .dt.l { text-anchor: start; }
 .ann-edit .sc-sheet :is(.sc-head h1, .sc-meta, .sc-sub, .sct td, .sct th, .sc-foot, .sc-tabs h3, .sc-tabs p):hover { outline: 1px dashed #a855f7; outline-offset: 1px; cursor: text; }
 .ann-edit .sc-sheet svg text { cursor: text; pointer-events: auto; }
 .ann-edit .sc-sheet svg text:hover { fill: #a855f7 !important; }
+/* Нижняя панель инструментов: при «⋮» кнопки переносятся в несколько рядов и не уходят за край */
+.dock.open { flex-wrap: wrap; justify-content: center; row-gap: 4px; width: max-content; max-width: min(calc(100% - 24px), 860px); border-radius: 20px; }
