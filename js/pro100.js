@@ -101,6 +101,24 @@ function isBox(w) {
   return true;
 }
 
+// Сетка «покупного» в сжатом виде { qv, qf } (как у скрипта Базиса 4.15+, разбирает model.js unpackMesh):
+// координаты в 0,01 мм, разности, VLQ-строка. Строку база пишет в десятки раз быстрее, чем массив чисел —
+// большие кухни из PRO100 сохранялись дольше лимита сервера.
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function vlq(vals) {
+  let s = '';
+  for (const x of vals) {
+    let n = x < 0 ? -2 * x + 1 : 2 * x;
+    do { let d = n % 32; n = Math.floor(n / 32); if (n > 0) d |= 32; s += B64[d]; } while (n > 0);
+  }
+  return s;
+}
+export function packMesh(m) {
+  const q = m.v.map(x => Math.round(x * 100)), dv = q.map((x, i) => i < 3 ? x : x - q[i - 3]);
+  const df = m.f.map((x, i) => i ? x - m.f[i - 1] : x);
+  return { qv: vlq(dv), qf: vlq(df) };
+}
+
 export async function importPro100(files, onProgress = () => {}) {
   const list = [...files];
   const objF = list.find(f => /\.obj$/i.test(f.name));
@@ -244,7 +262,7 @@ export async function importPro100(files, onProgress = () => {}) {
   const name = objF.name.replace(/\.obj$/i, '');
   const data = {
     v: 1, format: 'bazisqr', source: 'pro100', id: 'pro100-' + name, name, file: name, order: '', code: '',
-    date: new Date().toISOString(), parts, meshes, mats, holes: [], fasteners: [], furn: []
+    date: new Date().toISOString(), parts, meshes: meshes.map(packMesh), mats, holes: [], fasteners: [], furn: []
   };
   onProgress('Готово', 1);
   return { name, data, count: parts.filter(p => !p.buy).length };
