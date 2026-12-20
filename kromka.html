@@ -7,61 +7,66 @@
 <title>Калькулятор остатка кромки в бухте — KONTUR</title>
 <meta name="description" content="Онлайн-калькулятор: сколько метров кромки осталось в бухте — по диаметру намотки или по весу. Хватит ли на заказ.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='none' stroke-width='2.6' stroke-linejoin='round'><path stroke='%23ec4899' d='M3 23L16 29L29 23L16 17Z'/><path stroke='%23a78bfa' d='M3 16L16 22L29 16L16 10Z'/><path stroke='%2322d3ee' d='M3 9L16 15L29 9L16 3Z'/></g></svg>">
-<script>try { var t = localStorage.getItem('bqr-theme'), n = localStorage.getItem('bqr-neon'), d = document.documentElement;
-  d.dataset.theme = t === 'light' ? 'light' : 'dark'; if (/^#[0-9a-f]{6}$/i.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
+<link rel="preload" href="fonts/gost_a.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="css/app.css?v=202612202230">
+<script>try { var L = localStorage, t = L.getItem('bqr-theme'), n = L.getItem('bqr-neon'), d = document.documentElement;
+  if (t !== 'light' && t !== 'dark') t = 'dark';
+  var no = L.getItem('bqr-neon-' + t), pg = L.getItem('bqr-bgpage-' + t), sc = L.getItem('bqr-scroll'), hex = /^#[0-9a-f]{6}$/i;
+  d.dataset.theme = t; d.dataset.neon = no === '0' ? 'off' : 'on';
+  if (hex.test(pg || '')) { d.dataset.pg = '1'; d.style.setProperty('--pg', pg); }
+  if (hex.test(sc || '')) d.style.setProperty('--scroll', sc);
+  if (hex.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
 <style>
-:root { --neon: #a855f7; --bg: #efe9e1; --panel: #fbf9f6; --ink: #1f1b17; --muted: #81786d; --line: #e0d8cc; --ok: #2f8a52; --bad: #c8463f; --field: #fff; }
-:root[data-theme="dark"] { --bg: #000; --panel: #111; --ink: #f2f0ed; --muted: #8d8a86; --line: #2a2a2a; --ok: #4cc27a; --bad: #ff6b62; --field: #0b0b0b; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
-header a { color: var(--ink); text-decoration: none; font-weight: 700; letter-spacing: .5px; }
-header .sp { flex: 1; }
-header button { background: none; border: 1px solid var(--line); color: var(--ink); border-radius: 10px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 13px; }
-main { max-width: 860px; margin: 0 auto; padding: 18px 16px 60px; }
-h1 { font-size: 26px; margin: 6px 0 4px; }
-.lead { color: var(--muted); margin: 0 0 18px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 0 0 16px; box-shadow: 0 0 14px color-mix(in srgb, var(--neon) 14%, transparent); }
-.card h2 { font-size: 17px; margin: 0 0 12px; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 0 14px; }
-.seg button { border: 0; background: none; color: var(--ink); padding: 8px 14px; font: inherit; cursor: pointer; }
-.seg button.on { background: var(--neon); color: #fff; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 16px; }
-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
-label b { color: var(--ink); font-weight: 600; font-size: 14px; }
-input, select { font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--ink); width: 100%; }
-input:focus, select:focus { outline: 2px solid var(--neon); outline-offset: 0; }
-.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
-.chips button { border: 1px solid var(--line); background: none; color: var(--ink); border-radius: 8px; padding: 3px 9px; cursor: pointer; font: inherit; font-size: 13px; }
-.chips button.on { border-color: var(--neon); color: var(--neon); }
-.res { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: baseline; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
-.big { font-size: 34px; font-weight: 800; }
-.big small { font-size: 16px; font-weight: 600; color: var(--muted); }
-.muted { color: var(--muted); font-size: 13px; }
-.ok { color: var(--ok); font-weight: 700; } .bad { color: var(--bad); font-weight: 700; }
-details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); }
-.fig { float: right; margin: 0 0 8px 12px; }
-.fig svg { width: 132px; height: 132px; }
-@media (max-width: 560px) { .fig { display: none; } .big { font-size: 28px; } }
+/* Калькулятор кромки — в оформлении сайта (css/app.css): шрифт ГОСТ А, стеклянные панели, тема и неон как в 3D просмотрщике */
+html, body { height: auto; min-height: 100%; }
+.kr-main { flex: 1; width: 100%; max-width: 900px; margin: 0 auto; padding: 18px 16px 60px; }
+.kr-main h1 { font-size: 28px; margin: 6px 0 4px; font-weight: 700; letter-spacing: .2px; }
+.kr-lead { color: var(--muted); margin: 0 0 18px; }
+.kr-card { padding: 18px; margin: 0 0 16px; }
+.kr-card h2 { font-size: 19px; margin: 0 0 12px; font-weight: 700; }
+.kr-card .seg2 { margin: 0 0 14px; }
+.kr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 16px; }
+.kr-main label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+.kr-main label b { color: var(--ink); font-weight: 600; font-size: 15px; }
+.kr-main input, .kr-main select { font: inherit; font-size: 17px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); width: 100%; outline: none; }
+.kr-main input:focus, .kr-main select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.kr-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.kr-chips button { border-radius: 999px; padding: 3px 11px; font-size: 13px; background: transparent; }
+.kr-res { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: baseline; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.kr-big { font-size: 38px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.kr-big small { font-size: 18px; font-weight: 600; }
+:root[data-neon="on"] .kr-big { color: var(--neon-ink); text-shadow: var(--glow); }
+.kr-sm { color: var(--muted); font-size: 14px; }
+.kr-ok { color: var(--ok); font-weight: 700; } .kr-bad { color: var(--bad); font-weight: 700; }
+.kr-main details { margin-top: 12px; } .kr-main summary { cursor: pointer; color: var(--muted); }
+.kr-fig { float: right; margin: 0 0 8px 12px; color: var(--ink); }
+.kr-fig svg { width: 132px; height: 132px; }
+.top .title { flex: 1; }
+@media (max-width: 560px) { .kr-fig { display: none; } .kr-big { font-size: 30px; } .kr-main h1 { font-size: 23px; } }
 </style>
 </head>
 <body>
-<header><a href="./">◆ KONTUR</a><span class="muted">Онлайн-сервисы</span><span class="sp"></span><button id="theme" type="button">Тема</button></header>
-<main>
+<header class="top">
+  <a class="brand" href="./" title="KONTUR"><span class="logo" data-orb="28" data-small="1"></span><span class="bt kt" data-type>KONTUR</span></a>
+  <span class="sitenav"><button id="navBack" class="btn ghost icon" type="button" title="Назад"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><a class="btn ghost icon" href="./" title="На стартовую страницу"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></a></span>
+  <div class="title">Калькулятор кромки</div>
+  <div class="actions"><button id="theme" class="btn ghost icon" type="button" title="Светлая / тёмная тема"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="kr-main">
   <h1>Калькулятор остатка кромки в бухте</h1>
-  <p class="lead">Сколько метров кромки осталось на бухте: измерьте диаметр намотки или взвесьте бухту. Внизу — хватит ли на заказ.</p>
+  <p class="kr-lead">Сколько метров кромки осталось на бухте: измерьте диаметр намотки или взвесьте бухту. Внизу — хватит ли на заказ.</p>
 
-  <section class="card">
-    <div class="seg" id="mode"><button type="button" data-m="d" class="on">По диаметру</button><button type="button" data-m="w">По весу</button></div>
+  <section class="kr-card glass">
+    <div class="seg2" id="mode"><button type="button" data-m="d" class="on">По диаметру</button><button type="button" data-m="w">По весу</button></div>
 
     <div id="mD">
-      <div class="fig"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="60" cy="60" r="20" fill="none" stroke="currentColor" stroke-width="2"/>
+      <div class="kr-fig"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="60" cy="60" r="20" fill="none" stroke="currentColor" stroke-width="2"/>
         <circle cx="60" cy="60" r="44" fill="none" stroke="currentColor" stroke-opacity=".25"/><circle cx="60" cy="60" r="33" fill="none" stroke="currentColor" stroke-opacity=".25"/>
         <path d="M6 60h108" stroke="var(--neon)" stroke-width="1.6"/><path d="M40 72h40" stroke="#22d3ee" stroke-width="1.6"/>
         <text x="60" y="55" font-size="11" text-anchor="middle" fill="var(--neon)">D</text><text x="60" y="86" font-size="11" text-anchor="middle" fill="#22d3ee">d</text></svg></div>
-      <div class="grid">
+      <div class="kr-grid">
         <label><b>Толщина кромки, мм</b><input id="t" type="number" inputmode="decimal" min="0.1" max="10" step="0.1" value="2">
-          <span class="chips" data-for="t"><button type="button">0.4</button><button type="button">0.8</button><button type="button">1</button><button type="button">2</button></span></label>
+          <span class="kr-chips" data-for="t"><button type="button">0.4</button><button type="button">0.8</button><button type="button">1</button><button type="button">2</button></span></label>
         <label><b>Наружный диаметр намотки D, мм</b><input id="D" type="number" inputmode="decimal" min="0" step="1" placeholder="например 250"></label>
         <label><b>Диаметр втулки d, мм</b><input id="d" type="number" inputmode="decimal" min="0" step="1" placeholder="например 76">
           <span>по наружной стороне втулки (катушки)</span></label>
@@ -69,43 +74,43 @@ details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); }
           <span>0 — плотная заводская намотка; 2–5 — перемотанная вручную</span></label>
       </div>
       <details id="calib"><summary>Точнее: настроить по новой бухте</summary>
-        <p class="muted">Если известны длина и диаметр полной бухты (на этикетке или замер новой), калькулятор посчитает реальную толщину витка и будет точнее для этой кромки.</p>
-        <div class="grid">
+        <p class="kr-sm">Если известны длина и диаметр полной бухты (на этикетке или замер новой), калькулятор посчитает реальную толщину витка и будет точнее для этой кромки.</p>
+        <div class="kr-grid">
           <label><b>Длина полной бухты, м</b><input id="L0" type="number" inputmode="decimal" min="0" step="1" placeholder="например 100"></label>
           <label><b>Её диаметр намотки D, мм</b><input id="D0" type="number" inputmode="decimal" min="0" step="1" placeholder="например 300"></label>
-          <label><b>&nbsp;</b><span id="calOut" class="muted">Заполните оба поля и диаметр втулки.</span></label>
+          <label><b>&nbsp;</b><span id="calOut" class="kr-sm">Заполните оба поля и диаметр втулки.</span></label>
         </div>
       </details>
     </div>
 
     <div id="mW" hidden>
-      <div class="grid">
+      <div class="kr-grid">
         <label><b>Масса бухты, кг</b><input id="m" type="number" inputmode="decimal" min="0" step="0.01" placeholder="например 3.2"></label>
         <label><b>Масса пустой втулки, г</b><input id="tare" type="number" inputmode="decimal" min="0" step="1" value="0"><span>0 — если кромка без втулки или втулку не вычитаем</span></label>
         <label><b>Ширина кромки, мм</b><input id="wd" type="number" inputmode="decimal" min="1" step="0.5" value="22">
-          <span class="chips" data-for="wd"><button type="button">19</button><button type="button">22</button><button type="button">35</button><button type="button">42</button></span></label>
+          <span class="kr-chips" data-for="wd"><button type="button">19</button><button type="button">22</button><button type="button">35</button><button type="button">42</button></span></label>
         <label><b>Толщина кромки, мм</b><input id="tw" type="number" inputmode="decimal" min="0.1" max="10" step="0.1" value="2">
-          <span class="chips" data-for="tw"><button type="button">0.4</button><button type="button">0.8</button><button type="button">1</button><button type="button">2</button></span></label>
+          <span class="kr-chips" data-for="tw"><button type="button">0.4</button><button type="button">0.8</button><button type="button">1</button><button type="button">2</button></span></label>
         <label><b>Материал</b><select id="mat">
           <option value="1.40">ПВХ — 1,40 г/см³</option><option value="1.05">ABS — 1,05 г/см³</option><option value="1.19">Акрил (PMMA) — 1,19 г/см³</option><option value="0.91">ПП — 0,91 г/см³</option><option value="x">Своя плотность…</option></select></label>
         <label id="rhoBox" hidden><b>Плотность, г/см³</b><input id="rho" type="number" inputmode="decimal" min="0.3" max="3" step="0.01" value="1.40"></label>
       </div>
-      <p class="muted">Плотность у разных заводов немного отличается. Для точности взвесьте 1 метр этой кромки: масса 1 м (г) ÷ (ширина × толщина) × 1000 = плотность.</p>
+      <p class="kr-sm">Плотность у разных заводов немного отличается. Для точности взвесьте 1 метр этой кромки: масса 1 м (г) ÷ (ширина × толщина) × 1000 = плотность.</p>
     </div>
 
-    <div class="res"><div><div class="muted">Осталось в бухте</div><div class="big" id="out">—</div></div><div class="muted" id="out2"></div></div>
+    <div class="kr-res"><div><div class="kr-sm">Осталось в бухте</div><div class="kr-big" id="out">—</div></div><div class="kr-sm" id="out2"></div></div>
   </section>
 
-  <section class="card">
+  <section class="kr-card glass">
     <h2>Хватит ли на заказ</h2>
-    <div class="grid">
+    <div class="kr-grid">
       <label><b>Нужно по заказу, м</b><input id="need" type="number" inputmode="decimal" min="0" step="0.1" placeholder="из спецификации"><span>кромка без свесов, как в спецификации KONTUR</span></label>
       <label><b>Запас на свесы и торцовку, %</b><input id="zap" type="number" inputmode="decimal" min="0" max="100" step="1" value="10"></label>
     </div>
-    <div class="res"><div id="enough" class="muted">Введите остаток и сколько нужно.</div></div>
+    <div class="kr-res"><div id="enough" class="kr-sm">Введите остаток и сколько нужно.</div></div>
   </section>
 
-  <p class="muted">Формулы: по диаметру L = π·(D² − d²) ÷ (4·t); по весу L = масса ÷ (плотность × ширина × толщина). Результат — оценка: перед раскроем оставляйте запас.</p>
+  <p class="kr-sm">Формулы: по диаметру L = π·(D² − d²) ÷ (4·t); по весу L = масса ÷ (плотность × ширина × толщина). Результат — оценка: перед раскроем оставляйте запас.</p>
 </main>
 <script>
 (function () {
@@ -146,13 +151,13 @@ details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); }
     var need = num('need'), z = num('zap') || 0, box = $('enough');
     if (L > 0 && need > 0) {
       var n2 = need * (1 + z / 100), left = L - n2;
-      box.className = left >= 0 ? 'ok' : 'bad';
+      box.className = left >= 0 ? 'kr-ok' : 'kr-bad';
       box.textContent = left >= 0 ? 'Хватит: нужно ' + fm(n2, 1) + ' м с запасом, останется ≈ ' + fm(left, 1) + ' м.'
         : 'Не хватит: нужно ' + fm(n2, 1) + ' м с запасом, не хватает ≈ ' + fm(-left, 1) + ' м.';
-    } else { box.className = 'muted'; box.textContent = 'Введите остаток и сколько нужно.'; }
+    } else { box.className = 'kr-sm'; box.textContent = 'Введите остаток и сколько нужно.'; }
     var o = { mode: mode }; ids.forEach(function (i) { o[i] = $(i).value; });
     try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { /* приватный режим */ }
-    document.querySelectorAll('.chips').forEach(function (c) {
+    document.querySelectorAll('.kr-chips').forEach(function (c) {
       var v = num(c.dataset.for); c.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', parseFloat(b.textContent) === v); });
     });
   }
@@ -164,16 +169,18 @@ details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); }
   document.querySelector('main').addEventListener('input', calc);
   document.querySelector('main').addEventListener('change', calc);
   $('mode').onclick = function (e) { var b = e.target.closest('button'); if (b) setMode(b.dataset.m); };
-  document.querySelectorAll('.chips').forEach(function (c) {
+  document.querySelectorAll('.kr-chips').forEach(function (c) {
     c.onclick = function (e) { var b = e.target.closest('button'); if (!b) return; $(c.dataset.for).value = b.textContent; calc(); };
   });
+  $('navBack').onclick = function () { if (history.length > 1) history.back(); else location.href = './'; };
   $('theme').onclick = function () {
     var d = document.documentElement, t = d.dataset.theme === 'light' ? 'dark' : 'light';
-    d.dataset.theme = t; try { localStorage.setItem('bqr-theme', t); } catch (e) { /* ok */ }
+    d.dataset.theme = t; try { localStorage.setItem('bqr-theme', t); var no = localStorage.getItem('bqr-neon-' + t); d.dataset.neon = no === '0' ? 'off' : 'on'; } catch (e) { /* ok */ }
   };
   if (st.L0 || st.D0) $('calib').open = true;
   setMode(mode);
 })();
 </script>
+<script type="module">import { mountOrbs } from './js/orb.js?v=202612202230'; try { mountOrbs(); } catch (e) { /* логотип не обязателен */ }</script>
 </body>
 </html>

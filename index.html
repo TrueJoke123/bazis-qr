@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='none' stroke-width='2.6' stroke-linejoin='round'><path stroke='%23ec4899' d='M3 23L16 29L29 23L16 17Z'/><path stroke='%23a78bfa' d='M3 16L16 22L29 16L16 10Z'/><path stroke='%2322d3ee' d='M3 9L16 15L29 9L16 3Z'/></g></svg>">
 <link rel="preload" href="fonts/gost_a.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/app.css?v=202612202140">
+<link rel="stylesheet" href="css/app.css?v=202612202230">
 <script>try { var L = localStorage, t = L.getItem('bqr-theme'), n = L.getItem('bqr-neon'), d = document.documentElement;
   if (t !== 'light' && t !== 'dark') t = 'dark';
   if (n === '#ff9a1f') { L.removeItem('bqr-neon'); n = ''; }   // прежний цвет по умолчанию
@@ -21,30 +21,30 @@
   if (hex.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612202140",
-  "./js/sheets.js": "./js/sheets.js?v=202612202140",
-  "./js/assembly.js": "./js/assembly.js?v=202612202140",
-  "./js/review.js": "./js/review.js?v=202612202140",
-  "./js/orb.js": "./js/orb.js?v=202612202140",
-  "./js/callouts.js": "./js/callouts.js?v=202612202140",
-  "./js/annotate.js": "./js/annotate.js?v=202612202140",
-  "./js/tour.js": "./js/tour.js?v=202612202140",
-  "./js/build3d.js": "./js/build3d.js?v=202612202140",
-  "./js/backend.js": "./js/backend.js?v=202612202140",
-  "./js/drawing.js": "./js/drawing.js?v=202612202140",
-  "./js/drill.js": "./js/drill.js?v=202612202140",
-  "./js/sections.js": "./js/sections.js?v=202612202140",
-  "./js/dxf.js": "./js/dxf.js?v=202612202140",
-  "./js/i18n.js": "./js/i18n.js?v=202612202140",
-  "./js/geom.js": "./js/geom.js?v=202612202140",
-  "./js/labels.js": "./js/labels.js?v=202612202140",
-  "./js/layout.js": "./js/layout.js?v=202612202140",
-  "./js/model.js": "./js/model.js?v=202612202140",
-  "./js/smeta.js": "./js/smeta.js?v=202612202140",
-  "./js/photo.js": "./js/photo.js?v=202612202140",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612202140",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612202140",
-  "./js/viewer.js": "./js/viewer.js?v=202612202140",
+  "./js/app.js": "./js/app.js?v=202612202230",
+  "./js/sheets.js": "./js/sheets.js?v=202612202230",
+  "./js/assembly.js": "./js/assembly.js?v=202612202230",
+  "./js/review.js": "./js/review.js?v=202612202230",
+  "./js/orb.js": "./js/orb.js?v=202612202230",
+  "./js/callouts.js": "./js/callouts.js?v=202612202230",
+  "./js/annotate.js": "./js/annotate.js?v=202612202230",
+  "./js/tour.js": "./js/tour.js?v=202612202230",
+  "./js/build3d.js": "./js/build3d.js?v=202612202230",
+  "./js/backend.js": "./js/backend.js?v=202612202230",
+  "./js/drawing.js": "./js/drawing.js?v=202612202230",
+  "./js/drill.js": "./js/drill.js?v=202612202230",
+  "./js/sections.js": "./js/sections.js?v=202612202230",
+  "./js/dxf.js": "./js/dxf.js?v=202612202230",
+  "./js/i18n.js": "./js/i18n.js?v=202612202230",
+  "./js/geom.js": "./js/geom.js?v=202612202230",
+  "./js/labels.js": "./js/labels.js?v=202612202230",
+  "./js/layout.js": "./js/layout.js?v=202612202230",
+  "./js/model.js": "./js/model.js?v=202612202230",
+  "./js/smeta.js": "./js/smeta.js?v=202612202230",
+  "./js/photo.js": "./js/photo.js?v=202612202230",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612202230",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612202230",
+  "./js/viewer.js": "./js/viewer.js?v=202612202230",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
@@ -149,7 +149,7 @@
       </div>
       <button id="bDimPanel" class="tg gbtn" title="Размеры: общие и по шкафам, внутренние, посадка на замер, линейка, размер и цвет цифр"><i class="ic"><svg viewBox="0 0 24 24"><path d="M3 7v10M21 7v10M3 12h18"/><path d="m7 9-4 3 4 3M17 9l4 3-4 3"/></svg></i><span class="tx">Размеры</span><i class="gdot"></i></button>
       <button id="bFacadeTop" class="tg gbtn" title="Скрыть фасады: прячет двери и фасады и показывает синие внутренние размеры между полками, штангами и в ящиках; съёмные полки подписаны «Съёмная полка»"><i class="ic"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg></i><span class="tx">Скрыть фасады</span></button>
-      <button id="bNames" class="tg gbtn" title="Наименование блоков: подписи блоков (ШК-1, ШК-2…) на их лицевых панелях. Кружок на кнопке — цвет надписей"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></i><span class="tx">Наименование блоков</span><i class="ncol" title="Цвет надписей"></i></button>
+      <button id="bNames" class="tg gbtn" title="Наименование блоков: подписи блоков из структуры модели на их лицевых панелях (шрифт ГОСТ А). Кружок на кнопке — цвет и размер надписей"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></i><span class="tx">Наименование блоков</span><i class="ncol" title="Цвет и размер надписей"></i></button>
       <div class="grp">
         <button class="gbtn" title="Ещё: заметки, скриншот, переставить кнопки"><i class="ic"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></i><span class="tx">Ещё</span><b class="car">▾</b></button>
         <div class="pop glass">
@@ -233,6 +233,6 @@
 </div>
 <div id="tip" class="tip" hidden></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612202140"></script>
+<script type="module" src="js/app.js?v=202612202230"></script>
 </body>
 </html>
