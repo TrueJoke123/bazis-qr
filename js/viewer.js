@@ -1963,9 +1963,9 @@ export class Viewer {
       ctx.lineWidth = 16; ctx.strokeStyle = edge; ctx.strokeText(name, cv.width / 2, cv.height / 2 + 4);
       ctx.fillStyle = col; ctx.fillText(name, cv.width / 2, cv.height / 2 + 4);
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-      // Размер: высота букв ~16% меньшей стороны лица (40…220 мм), но не шире 85% ширины блока.
+      // Размер: высота надписи ~34% меньшей стороны лица (60…330 мм), но не шире 85% ширины блока.
       const ar = cv.width / cv.height;
-      let h = Math.min(220, Math.max(40, Math.min(W, H) * 0.16) * 1.45);
+      let h = Math.min(330, Math.max(60, Math.min(W, H) * 0.34));
       if (h * ar > W * 0.85) h = W * 0.85 / ar;
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.FrontSide });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(h * ar, h), mat);

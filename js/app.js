@@ -1184,7 +1184,7 @@ async function portfolioPage(code) {
   $('#home').innerHTML = `<div class="doc pfpage"><div class="homehead"><div><small>Портфолио${d.author ? ' · ' + esc(d.author) : ''}</small><h1>${esc(d.title || 'Портфолио')}</h1></div>
       <span class="muted">${items.length} мод.</span></div>
     ${items.length ? `<div class="mlist">${items.map((m, i) => `<div class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms"><a class="mcard-link" href="?s=${encodeURIComponent(m.code)}">
-      ${m.thumb ? `<span class="mth"><img src="${esc(m.thumb)}" alt="" loading="lazy"></span>` : `<span class="mi">${ICON.cab}</span>`}<b>${esc(m.name)}</b><span class="mo">${esc(m.ord || '')}</span>
+      ${m.thumb ? `<span class="mth"><img src="${esc(m.thumb)}" alt="" loading="lazy"></span>` : `<span class="mi">${ICON.cab}</span>`}<b>${esc(m.name)}</b>
       <small>${m.parts ? m.parts + ' дет. · ' : ''}открыть в 3D</small></a></div>`).join('')}</div>` : '<p class="muted">В портфолио пока нет моделей.</p>'}</div>`;
 }
 
@@ -2276,7 +2276,7 @@ async function openModel(id, opts = {}) {
   const bNames = $('#bNames');
   if (bNames) {
     const dot = bNames.querySelector('.ncol');
-    let col = LS.get('bqr-bname-col') || '#ffffff';
+    let col = LS.get('bqr-bname-col') || '#1e1e1e';
     const pick = document.createElement('input'); pick.type = 'color'; pick.className = 'ncolpick'; pick.value = col; pick.tabIndex = -1;
     bNames.after(pick);
     const paint = () => { if (dot) dot.style.background = col; };
