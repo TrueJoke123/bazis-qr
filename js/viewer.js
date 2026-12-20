@@ -1740,6 +1740,9 @@ export class Viewer {
       return Math.abs(dir.y) >= 0.6 && sz.y < 60 && sz.x > 60 && sz.z > 60 && !exclRe.test(p.name || '');
     }).sort((a, c) => a.y0 - c.y0);
     if (lv.length < 3) return null;
+    const lvS = new Set(lv), shFront = Math.max(...lv.map(r => r.d)), shBack = Math.min(...lv.map(r => r.dn));
+    // стойки и перегородки внутри шкафа: размер ставим рядом с ними, а не поверх (иначе их пришлось бы прятать)
+    const posts = body.filter(r => !lvS.has(r) && !drw.has(r.it.part) && r.dn < shFront - 5 && r.d > shBack + 5);
     const dims = [];
     for (let i = 0; i < lv.length; i++) for (let j = i + 1; j < lv.length; j++) {
       const yA = lv[i].y1, yB = lv[j].y0, gap = yB - yA;
@@ -1753,6 +1756,15 @@ export class Viewer {
         for (const [p0, p1] of pieces) { if (l.u1 <= p0 || l.u0 >= p1) { next.push([p0, p1]); continue; } if (l.u0 > p0) next.push([p0, l.u0]); if (l.u1 < p1) next.push([l.u1, p1]); }
         pieces = next;
       }
+      // вычитаем стойки, перекрывающие промежуток по высоте; если места не осталось — как было
+      let free = pieces;
+      for (const l of posts) {
+        if (Math.min(yB, l.y1) - Math.max(yA, l.y0) < 10) continue;
+        const next = [];
+        for (const [p0, p1] of free) { if (l.u1 <= p0 || l.u0 >= p1) { next.push([p0, p1]); continue; } if (l.u0 > p0) next.push([p0, l.u0]); if (l.u1 < p1) next.push([l.u1, p1]); }
+        free = next;
+      }
+      if (free.some(p => p[1] - p[0] >= 40)) pieces = free;
       let best = null; for (const p of pieces) if (!best || p[1] - p[0] > best[1] - best[0]) best = p;
       if (best && best[1] - best[0] >= 40) dims.push({ u: (best[0] + best[1]) / 2, y0: yA, y1: yB, gap });
     }
@@ -1763,7 +1775,6 @@ export class Viewer {
     const tick = (x, y) => `<line x1="${(x - fs * 0.35).toFixed(1)}" y1="${(y + fs * 0.35).toFixed(1)}" x2="${(x + fs * 0.35).toFixed(1)}" y2="${(y - fs * 0.35).toFixed(1)}"/>`;
     // скрываем то, что мешает видеть полки и размеры: ящики, детали целиком перед полками
     // и всё (кроме полок), что закрывает линию размера
-    const lvS = new Set(lv), shFront = Math.max(...lv.map(r => r.d)), shBack = Math.min(...lv.map(r => r.dn));
     const hides = r => {
       if (lvS.has(r)) return false;
       if (drw.has(r.it.part)) return true;
