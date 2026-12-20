@@ -557,7 +557,7 @@ async function bfileDialog(id, after) {
   dialog(`<h2>Файл Базиса</h2><p class="muted">${esc(row.name || '')}</p>
     ${row.bfile_name ? `<p class="bfrow">📄 <b>${esc(row.bfile_name)}</b> <span class="muted">· ${fmtBytes(row.bfile_size)}</span></p>
       <div class="sharebtns"><button class="btn grad big" data-a="get">${ICON.down}<span>Скачать .b3d</span></button></div>`
-      : `<p class="muted">${own ? 'Файл Базиса к этой модели ещё не приложен.' : 'Владелец ещё не приложил файл Базиса к этой модели.'}</p>`}
+      : `<p class="muted">${own ? 'Файл Базиса к этой модели ещё не приложен. Скрипт KONTUR 4.21 и новее прикладывает его сам, когда вы выгружаете сохранённую модель из Базиса.' : 'Владелец ещё не приложил файл Базиса к этой модели.'}</p>`}
     ${own ? `<form class="form" id="bfForm"><label>${row.bfile_name ? 'Заменить файл' : 'Приложить файл модели из Базиса'} (.b3d, до 50 МБ)<input type="file" name="f" accept=".b3d" required></label>
       <div class="err"></div><div class="sharebtns"><button class="btn${row.bfile_name ? '' : ' grad'} big" type="submit"><span>${row.bfile_name ? 'Заменить' : 'Приложить'}</span></button>
       ${row.bfile_name ? '<button class="btn ghost big" type="button" data-a="del">Удалить файл</button>' : ''}</div></form>
