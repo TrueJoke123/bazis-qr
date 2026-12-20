@@ -1233,7 +1233,7 @@ a.mbtn { text-decoration: none; }
   .brand { margin-right: auto; }
   .actions { display: contents; }
   .actions > .btn { order: 2; }
-  .actions > #shareBtn, .actions > #b3dBtn, .actions > #regBtn { order: 0; min-height: 38px; }
+  .actions > #shareBtn, .actions > #b3dBtn, .actions > #bfBtn, .actions > #regBtn { order: 0; min-height: 38px; }
   .top::before { content: ""; order: 1; flex: 0 0 100%; height: 0; margin-top: -8px; }
   #shareBtn span, .sitenav:not([hidden]) ~ .actions #regBtn span { display: none; }
   .top:has(#shareBtn:not([hidden])) .bname { max-width: 100px; }
@@ -1531,3 +1531,39 @@ svg.cutsec .dm { stroke: #111; stroke-width: .2; }
 svg.cutsec .ex { stroke: #444; stroke-width: .12; }
 svg.cutsec .dt { font-size: 3px; text-anchor: middle; fill: #111; font-family: var(--gost, Arial); }
 svg.cutsec .dt.l { text-anchor: start; }
+
+/* Файл Базиса (.b3d) у модели — п.22 */
+#bfBtn.on { color: #fff; background: #1f8a4c; border-color: transparent; }
+.mbtn.bfb.on { color: #fff; background: #1f8a4c; border-color: transparent; }
+.bfrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; word-break: break-all; }
+
+/* «Управление»: время на сайте, вес, диаграммы, три списка — п.23–26 */
+.admgrid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.admgrid .admmain { min-width: 0; }
+.admchart { position: sticky; top: 12px; margin-top: 14px; display: grid; gap: 12px; }
+@media (max-width: 960px) { .admgrid { grid-template-columns: 1fr; } .admchart { position: static; order: -1; margin-top: 6px; } }
+.achead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.achead .seg2 { display: flex; gap: 4px; }
+.achead .seg2 button { padding: 4px 9px; border-radius: 8px; border: 1px solid var(--line, #d7dbe6); background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.achead .seg2 button.on { background: var(--neon); color: #fff; border-color: transparent; }
+.acbox { padding: 10px 12px 8px; border-radius: 12px; border: 1px solid var(--line, #d7dbe6); background: var(--card, transparent); }
+.actitle { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.actitle b { font-size: 15px; }
+.acbox small { display: block; margin-top: 2px; font-size: 11px; line-height: 1.3; }
+.minibars { position: relative; padding-bottom: 14px; }
+.minibars svg { display: block; width: 100%; border-bottom: 1px solid var(--line, #d7dbe6); }
+.minibars svg g:hover rect:last-child { filter: brightness(1.2); }
+.mbax { position: absolute; left: 0; right: 0; bottom: 0; height: 13px; font-size: 10px; color: var(--muted, #677187); }
+.mbax span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.utime { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 16px; margin: 4px 0 8px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, #0aa6c2 6%, transparent); }
+.utime small { display: block; font-size: 11px; color: var(--muted, #677187); margin-bottom: 4px; }
+.utnone { font-size: 12px; margin: 2px 0 8px; }
+.ugrp { display: grid; gap: 12px; }
+.ugrp + .ugrp { margin-top: 10px; }
+.ugrph { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; font-size: 17px; cursor: pointer; user-select: none; }
+.ugrph em { font-style: normal; font-size: 13px; padding: 1px 8px; border-radius: 99px; background: color-mix(in srgb, var(--neon) 16%, transparent); }
+.ugrph small { font-weight: 400; font-size: 12px; color: var(--muted, #677187); }
+.ugrph .chev { display: inline-block; transition: transform .2s; color: var(--muted, #677187); font-size: .8em; }
+.ugrp.shut .chev { transform: rotate(-90deg); }
+.ugrp.shut .ugrpl { display: none; }
+.ugrpl { display: grid; gap: 12px; }
