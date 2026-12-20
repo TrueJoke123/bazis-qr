@@ -1702,3 +1702,7 @@ svg.cutsec .dt.l { text-anchor: start; }
 .cut-svg text.cut-dim { fill: #555; }
 .cut-list .sct { font-size: 9px; }
 .cut-n { font-size: 11px; color: #555; margin-top: 8px; }
+/* Сборочный: правка любого текста листа в режиме «Редактировать» */
+.ann-edit .sc-sheet :is(.sc-head h1, .sc-meta, .sc-sub, .sct td, .sct th, .sc-foot, .sc-tabs h3, .sc-tabs p):hover { outline: 1px dashed #a855f7; outline-offset: 1px; cursor: text; }
+.ann-edit .sc-sheet svg text { cursor: text; pointer-events: auto; }
+.ann-edit .sc-sheet svg text:hover { fill: #a855f7 !important; }

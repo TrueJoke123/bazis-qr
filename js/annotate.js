@@ -41,13 +41,13 @@ export function initAnnotations(root, store) {
   const sheets = [...root.querySelectorAll('.sc-sheet')];
   if (!sheets.length) return;
 
-  const keyOf = (sheet, i) => { const h = sheet.querySelector('.sc-head h1'); return (h && h.textContent.trim()) || ('лист ' + (i + 1)); };
+  const keyOf = (sheet, i) => { if (sheet.dataset.ak) return sheet.dataset.ak; const h = sheet.querySelector('.sc-head h1'); return (sheet.dataset.ak = (h && h.textContent.trim()) || ('лист ' + (i + 1))); };
   // запись листа: { a:[пометки], c:{перекраски} }; старый формат (массив) превращаем в новый
   const rec = key => {
     let r = data[key];
     if (Array.isArray(r)) r = data[key] = { a: r, c: {} };
     if (!r || typeof r !== 'object') r = data[key] = { a: [], c: {} };
-    if (!Array.isArray(r.a)) r.a = []; if (!r.c || typeof r.c !== 'object') r.c = {};
+    if (!Array.isArray(r.a)) r.a = []; if (!r.c || typeof r.c !== 'object') r.c = {}; if (!r.t || typeof r.t !== 'object') r.t = {};
     return r;
   };
   const rectPct = (sheet, clientX, clientY) => {
@@ -79,7 +79,8 @@ export function initAnnotations(root, store) {
       <div class="annpal">${PALETTE.map(c => `<button type="button" class="annc" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>
       <label class="annsz">Размер<input type="range" data-a="size" min="9" max="54" value="${size}"></label>
       <button type="button" data-a="del" class="anndel" disabled>🗑 Удалить</button>
-      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой, двойной клик — правка.</p>
+      <button type="button" data-a="undo" title="Вернуть исходные надписи на листе, который сейчас на экране">↺ Исходный текст листа</button>
+      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой. Двойной клик по любой надписи листа — заголовку, ячейке таблицы, номеру выноски или размеру на картинке — правка; пустой номер выноски убирает её.</p>
     </div>
     <input type="file" accept="image/*" class="annfile" hidden>`;
   root.prepend(bar);
@@ -110,6 +111,7 @@ export function initAnnotations(root, store) {
     if (a === 'lead') return addLead();
     if (a === 'img') return file.click();
     if (a === 'del') return sel && removeSel();
+    if (a === 'undo') { const sh = firstSheet(); if (sh && confirm('Вернуть исходные надписи на этом листе? Ваши пометки останутся.')) { resetTexts(sh, keyOf(sh, sheets.indexOf(sh))); location.reload(); } return; }
   });
   bar.addEventListener('input', e => {
     if (e.target.dataset.a === 'size') { size = +e.target.value; if (sel && sel.a.t !== 'img') setProp(sel, 'fs', size); }
@@ -184,6 +186,52 @@ export function initAnnotations(root, store) {
     const txt = textEls(sheet);
     for (let i = 0; i < txt.length; i++) { const col = c['T' + i]; if (col) txt[i].style.color = col; }
   }
+  // Правка любого текста листа (п. «весь лист редактируемый»): заголовок, шапка, таблицы, подписи,
+  // номера выносок и размеры на картинках. Хранится по листу: r.t = { 'E<i>': текст, 'S<i>': текст SVG }.
+  // Пустой текст у номера выноски — выноска убирается.
+  const editEls = sheet => [...textEls(sheet), ...sheet.querySelectorAll('.sc-tabs h3, .sc-tabs p, .cut-n, .sc-rnote')];
+  const svgTexts = sheet => [...sheet.querySelectorAll('svg text')];
+  function applyTexts(sheet, key) {
+    const t = rec(key).t; if (!t || !Object.keys(t).length) return;
+    const he = editEls(sheet), st = svgTexts(sheet);
+    for (const [k, v] of Object.entries(t)) {
+      const i = +k.slice(1);
+      if (k[0] === 'E' && he[i]) { he[i].innerText = v; he[i].classList.add('annchg'); }
+      if (k[0] === 'S' && st[i]) {
+        const el = st[i], g = el.closest('svg.co g');
+        if (!String(v).trim() && g) { g.style.display = 'none'; const L = calloutEls(sheet), j = L.groups.indexOf(g); if (L.lines[j]) L.lines[j].style.display = 'none'; continue; }
+        el.textContent = v;
+      }
+    }
+  }
+  function editSheetText(sheet, el, key) {
+    const he = editEls(sheet), i = he.indexOf(el);
+    if (i >= 0) {
+      el.setAttribute('contenteditable', 'plaintext-only'); el.classList.add('annedit-on'); el.focus();
+      const rng = document.createRange(); rng.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(rng);
+      const put = () => { rec(key).t['E' + i] = el.innerText.replace(/\n+$/, ''); el.classList.add('annchg'); save(); };
+      const done = () => {
+        el.removeAttribute('contenteditable'); el.classList.remove('annedit-on'); put();
+        el.removeEventListener('blur', done); el.removeEventListener('keydown', kd); el.removeEventListener('input', put);
+      };
+      el.addEventListener('input', put);
+      const kd = ev => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); el.blur(); } if (ev.key === 'Escape') el.blur(); };
+      el.addEventListener('blur', done); el.addEventListener('keydown', kd);
+      return true;
+    }
+    const st = svgTexts(sheet), j = st.indexOf(el);
+    if (j < 0) return false;
+    const co = !!el.closest('svg.co');
+    const v = prompt(co ? 'Номер выноски (пусто — убрать выноску)' : 'Текст на чертеже', el.textContent);
+    if (v == null) return true;
+    rec(key).t['S' + j] = v.trim(); save();
+    if (!v.trim() && !co) rec(key).t['S' + j] = el.textContent;     // подпись размера пустой не оставляем
+    sheet.querySelectorAll('.annchg').forEach(x => x.classList.remove('annchg'));
+    applyTexts(sheet, key); save();
+    return true;
+  }
+  // Вернуть исходный текст листа
+  function resetTexts(sheet, key) { rec(key).t = {}; save(); }
   function recolorCallout(sheet, el, key) {
     const { lines, groups } = calloutEls(sheet);
     let i = groups.indexOf(el.closest('g')); if (i < 0) i = lines.indexOf(el);
@@ -195,7 +243,7 @@ export function initAnnotations(root, store) {
     rec(key).c['T' + i] = color; save(); applyColors(sheet, key);
   }
 
-  const renderAll = () => sheets.forEach((s, i) => renderSheet(s, keyOf(s, i)));
+  const renderAll = () => sheets.forEach((s, i) => { const k = keyOf(s, i); renderSheet(s, k); try { applyTexts(s, k); } catch (e) { console.warn('ann texts', e); } });
 
   // ---------- выбор / свойства пометок ----------
   const markEl = s => s && s.el && (s.a.t === 'lead' ? (s.el.querySelector('.annlab') || s.el) : s.el);
@@ -215,7 +263,7 @@ export function initAnnotations(root, store) {
     if (!sel) return;
     const r = rec(sel.key), i = r.a.findIndex(x => x.id === sel.a.id);
     if (i >= 0) r.a.splice(i, 1);
-    if (!r.a.length && !Object.keys(r.c).length) delete data[sel.key];
+    if (!r.a.length && !Object.keys(r.c).length && !Object.keys(r.t || {}).length) delete data[sel.key];
     save(); const sheet = sel.sheet, key = sel.key; select(null); renderSheet(sheet, key);
   }
 
@@ -295,7 +343,14 @@ export function initAnnotations(root, store) {
   // двойной клик — правка текста пометки
   root.addEventListener('dblclick', e => {
     if (!editing) return;
-    const obj = e.target.closest('.annobj'); if (!obj) return;
+    const obj = e.target.closest('.annobj');
+    if (!obj) {
+      const sh = e.target.closest('.sc-sheet'); if (!sh) return;
+      const k = keyOf(sh, sheets.indexOf(sh));
+      const t = e.target.closest('svg text') || e.target.closest('.sc-head h1, .sc-meta, .sc-sub, .sct td, .sct th, .sc-foot, .sc-tabs h3, .sc-tabs p, .cut-n, .sc-rnote');
+      if (t) { e.preventDefault(); editSheetText(sh, t, k); }
+      return;
+    }
     const sheet = e.target.closest('.sc-sheet'), key = keyOf(sheet, sheets.indexOf(sheet));
     const a = rec(key).a.find(x => x.id === obj.dataset.id);
     if (a && (a.t === 'text' || a.t === 'lead')) { select({ a, el: obj, key, sheet }); editText(a.t === 'lead' ? obj.querySelector('.annlab') : obj); }
