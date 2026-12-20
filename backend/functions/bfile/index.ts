@@ -24,8 +24,12 @@ Deno.serve(async (req) => {
   try { const b = await req.json(); code = String(b.code || ''); mode = b.mode === 'url' ? 'url' : 'info'; } catch { /* пусто */ }
   if (!/^[A-Za-z0-9_-]{4,64}$/.test(code)) return json({ file: null });
 
+  // Таблицы закрыты и для service_role, поэтому модель ищем функцией bfile_by_share (schema11.sql),
+  // а временную ссылку на файл подписывает хранилище с полными правами.
   const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-  const { data: m } = await sb.from('models').select('id, owner, name, bfile_name, bfile_size').eq('share_code', code).maybeSingle();
+  const { data: rows, error: e1 } = await sb.rpc('bfile_by_share', { p_code: code });
+  if (e1) console.error('bfile_by_share', e1.message);
+  const m = Array.isArray(rows) ? rows[0] : rows;
   if (!m || !m.bfile_name) return json({ file: null });
   if (mode === 'info') return json({ file: { name: m.bfile_name, size: m.bfile_size } });
 
