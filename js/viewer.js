@@ -1343,6 +1343,7 @@ export class Viewer {
     this.applyVisibility();
     if (on) this.buildInnerDims();
     if (this.dims) this.rebuildDims();   // красные размеры лежат на фасадах — без фасадов переносим их на корпус
+    if (this.blockNames) { this._dropNames(); this.buildBlockNames(); }
     this.render();
   }
 
@@ -1911,6 +1912,73 @@ export class Viewer {
     this._g.add(spr);
   }
 
+  // ---------------------------------------------------------------- наименования блоков (п.34)
+  // Надпись с именем блока (ШК-1 …) лежит на лицевой плоскости блока, по центру, повёрнута к зрителю этого лица.
+  // Цвет — выбранный пользователем, с контрастной обводкой. Прячется при разнесении деталей и в снимках.
+  setBlockNames(on, color) {
+    this.blockNames = !!on;
+    if (color) this.blockNameColor = color;
+    this._dropNames();
+    if (on) this.buildBlockNames();
+    this.render();
+  }
+  _dropNames() { if (this.nameGroup) { this.scene.remove(this.nameGroup); disposeTree(this.nameGroup); this.nameGroup = null; } }
+  _namesVis() {
+    if (!this.nameGroup) return;
+    this.nameGroup.visible = !!this.blockNames && !(this.explode > 0.001) && !this._shooting && !this.buildState;
+    const vis = new Set();
+    for (const it of this.items) if (it.obj.visible && it.part && !it.part.buy) vis.add(it.part.block || '—');
+    for (const m of this.nameGroup.children) m.visible = vis.has(m.userData.block);
+  }
+  buildBlockNames() {
+    if (!this.items || !this.items.length) return 0;
+    const fac = this.facadeSet(), blocks = new Map();
+    for (const it of this.items) {
+      const p = it.part;
+      if (!p || p.buy || it.cat === 'room' || !it.box || it.box.isEmpty()) continue;
+      const b = p.block || '—';
+      if (b === '—') continue;
+      if (!blocks.has(b)) blocks.set(b, { box: new THREE.Box3(), core: new THREE.Box3(), items: [] });
+      const r = blocks.get(b); r.box.union(it.box); r.items.push(it);
+      if (!/планк|цокол|карниз|уплотн|фальш/i.test((p.group || '') + ' ' + (p.name || '')) && !(this.hideFacades && fac.has(p))) r.core.union(it.box);
+    }
+    const g = this.nameGroup = new THREE.Group(); g.name = 'blockNames'; this.scene.add(g);
+    const col = this.blockNameColor || '#ffffff';
+    const lum = c => { const x = new THREE.Color(c); return 0.299 * x.r + 0.587 * x.g + 0.114 * x.b; };
+    const edge = lum(col) > 0.55 ? 'rgba(0,0,0,.78)' : 'rgba(255,255,255,.9)';
+    let n = 0;
+    for (const [name, r] of blocks) {
+      const B = r.core.isEmpty() ? r.box : r.core, sz = B.getSize(new THREE.Vector3());
+      if (Math.max(sz.x, sz.y, sz.z) < 120) continue;
+      const fr = this._blockFront(r.items, fac, B), pl = this._facePlane(B, fr);
+      const W = Math.abs(pl.u1 - pl.u0), H = sz.y;
+      if (W < 40 || H < 40) continue;
+      // Текст на канве
+      const fs = 120, pad = 26, cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+      const font = `800 ${fs}px Manrope, 'Arial Narrow', Arial, sans-serif`;
+      ctx.font = font;
+      const tw = Math.ceil(ctx.measureText(name).width);
+      cv.width = tw + pad * 2; cv.height = Math.ceil(fs * 1.3) + pad * 2;
+      ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      ctx.lineWidth = 16; ctx.strokeStyle = edge; ctx.strokeText(name, cv.width / 2, cv.height / 2 + 4);
+      ctx.fillStyle = col; ctx.fillText(name, cv.width / 2, cv.height / 2 + 4);
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+      // Размер: высота букв ~16% меньшей стороны лица (40…220 мм), но не шире 85% ширины блока.
+      const ar = cv.width / cv.height;
+      let h = Math.min(220, Math.max(40, Math.min(W, H) * 0.16) * 1.45);
+      if (h * ar > W * 0.85) h = W * 0.85 / ar;
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.FrontSide });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(h * ar, h), mat);
+      const uc = (pl.u0 + pl.u1) / 2, at = pl.at(uc, B.min.y + H / 2);
+      mesh.position.copy(at).add(pl.n.clone().multiplyScalar(1.5));
+      mesh.rotation.y = fr.axis === 'z' ? (fr.sign > 0 ? 0 : Math.PI) : (fr.sign > 0 ? Math.PI / 2 : -Math.PI / 2);
+      mesh.renderOrder = 900; mesh.userData.block = name;
+      g.add(mesh); n++;
+    }
+    this._namesVis();
+    return n;
+  }
+
   // ---------------------------------------------------------------- снимки для схемы сборки
   // Снимок всей модели (обложка): PNG dataURL в заданном виде.
   shotModel(view = 'iso', size = 1600) {
@@ -2185,6 +2253,7 @@ export class Viewer {
     const old = new THREE.Vector2(); r.getSize(old);
     const save = { aspect: cam.aspect, block: this.block, hidden: new Set(this.hidden), dims: this.dims, explode: this.explode, pos: cam.position.clone(), tgt: this.controls.target.clone(), near: cam.near, far: cam.far, xray: this.xray, colorMode: this.colorMode, autoRoom: this.autoRoom };
     if (this.dims) this.setDims(false);
+    const namesG = this.nameGroup; this._shooting = true; if (namesG) namesG.visible = false;
     this.autoRoom = false;                                   // в снимках для PDF помещение не прячем автоматически
     this.xray = false; this.colorMode = 'color';            // снимки для PDF — всегда в обычном цвете
     if (this.explode) { this.explode = 0; for (const it of this.items) this.placeItem(it); }
@@ -2202,6 +2271,7 @@ export class Viewer {
       cam.aspect = save.aspect; cam.near = save.near; cam.far = save.far; cam.updateProjectionMatrix();
       cam.position.copy(save.pos); this.controls.target.copy(save.tgt); this.controls.update();
       if (save.dims) this.setDims(true);
+      this._shooting = false; if (namesG) this._namesVis();
       this.render();
     }
     return res;
@@ -2550,10 +2620,11 @@ export class Viewer {
       this.tweens = this.tweens.filter(t => t.key !== 'explode');
       this.explode = k;
       for (const it of this.items) this.placeItem(it);
+      this._namesVis();
       this.render(); return;
     }
     const from = this.explode;
-    this.tween(600, e => { this.explode = from + (k - from) * e; for (const it of this.items) this.placeItem(it); }, 'explode', easeInOut);
+    this.tween(600, e => { this.explode = from + (k - from) * e; for (const it of this.items) this.placeItem(it); this._namesVis(); }, 'explode', easeInOut);
   }
 
   applyVisibility() {
@@ -2604,6 +2675,7 @@ export class Viewer {
       } else if (bs === 'cur') { mt.emissive.set(0xff8a1f); mt.emissiveIntensity = 0.45; it.lines.material.opacity = 0.9; it.lines.material.color.set(0xc2410c); }
     }
     this.furnBoxes.visible = !this.buildState && this.showFurn && !this.block;
+    this._namesVis();
     this.render();
   }
 

@@ -13,9 +13,32 @@ export const LIGHTS = {
   front: { name: 'Спереди', d: 0.85, s: 0.08, h: 0.45, i: 1.9, env: 0.6, r: 0.8 },
   top: { name: 'Сверху', d: 0.12, s: 0.02, h: 0.95, i: 2.2, env: 0.5, r: 0.5 },
   evening: { name: 'Вечер с подсветкой', d: 0.4, s: 0.5, h: 0.6, i: 0.22, env: 0.16, r: 1.2, dark: true },
+  custom: { name: 'Свой (перетащите солнце)', d: 0.35, s: 0.3, h: 0.8, i: 1.9, env: 0.55, r: 0.9, custom: true },
 };
+// Свой свет: lp = { x, y } — где пользователь поставил «солнце» на кадре (доли 0..1, y — вниз), i — сила (0.3..2.5).
+// Слева на кадре — свет слева от камеры, выше — выше; d чуть растёт к центру кадра (свет со стороны зрителя).
+export function lightOf(key, lp) {
+  const L = LIGHTS[key] || LIGHTS.studio;
+  if (!L.custom) return L;
+  const x = Math.min(1, Math.max(0, lp && lp.x != null ? +lp.x : 0.3)), y = Math.min(1, Math.max(0, lp && lp.y != null ? +lp.y : 0.15));
+  const k = Math.min(2.5, Math.max(0.3, lp && lp.i ? +lp.i : 1));
+  return { ...L, s: (0.5 - x) * 1.8, h: 0.08 + (1 - y) * 0.95, d: 0.2 + 0.5 * (1 - Math.min(1, Math.abs(x - 0.5) * 2)), i: L.i * k, env: L.env * Math.min(1.4, 0.6 + 0.4 * k) };
+}
+// Вращение/приближение вида в окне рендера: от позы (или готового ракурса) — новая поза вокруг центра изделия.
+export function orbitPose(v, view, pose, ar, dYaw, dPitch, zoom) {
+  const cam = photoCam(v, view, ar, pose);
+  const c = v.visibleBox().getCenter(new THREE.Vector3());
+  const off = cam.position.clone().sub(c);
+  const sp = new THREE.Spherical().setFromVector3(off);
+  sp.theta -= dYaw; sp.phi = Math.min(Math.PI - 0.06, Math.max(0.06, sp.phi - dPitch));
+  sp.radius = Math.max(50, sp.radius * (zoom || 1));
+  cam.position.copy(c).add(new THREE.Vector3().setFromSpherical(sp));
+  cam.up.set(0, 1, 0); cam.lookAt(c);
+  cam.near = Math.max(1, sp.radius / 100); cam.far = Math.max(cam.far, sp.radius * 20);
+  return { p: cam.position.toArray(), q: cam.quaternion.toArray(), f: cam.fov, n: cam.near, x: cam.far };
+}
 export const VIEWS = {
-  cur: { name: 'Как на экране' },
+  cur: { name: 'Свой вид' },
   iso: { name: 'Три четверти справа', d: [0.55, 0.3, 1] },
   iso2: { name: 'Три четверти слева', d: [-0.55, 0.3, 1] },
   front: { name: 'Прямо', d: [0, 0.04, 1] },
@@ -62,7 +85,9 @@ export function photoCam(v, view, ar, pose) {
 export function photoPreview(v, view, pose, w = 640) {
   const src = v.renderer.domElement, ar = src.width / src.height || 1.6;
   const c = document.createElement('canvas'); c.width = Math.round(ar >= 1 ? w : w * ar); c.height = Math.round(c.width / ar);
+  const ng = v.nameGroup, nv = ng && ng.visible; if (ng) ng.visible = false;   // надписи блоков — не в кадр
   v.renderer.render(v.scene, photoCam(v, view, ar, pose));
+  if (ng) ng.visible = nv;
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
   v.render();
   return c;
@@ -179,6 +204,76 @@ function finish(src, r, scene, cam, bg, tone, L) {
   return c.toDataURL('image/png');
 }
 
+// Карты кадра для очистки шума: nd — нормаль (xyz) и глубина (w, 0 — фон); al — цвет материала без света.
+function gbuffers(r, scene, cam, W, H) {
+  const mk = () => new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthBuffer: true });
+  const nd = mk(), al = mk();
+  const ndMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide,
+    vertexShader: 'varying vec3 vn; varying float vz; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vn = normalize(normalMatrix * normal); vz = -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'varying vec3 vn; varying float vz; void main(){ vec3 n = normalize(vn); if (!gl_FrontFacing) n = -n; gl_FragColor = vec4(n, vz); }' });
+  const keep = new Map(), tmp = [];
+  scene.traverse(o => { if (o.isMesh) keep.set(o, o.material); });
+  const bg = scene.background, env = scene.environment; scene.background = null; scene.environment = null;
+  const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(), tm = r.toneMapping;
+  r.toneMapping = THREE.NoToneMapping; r.setClearColor(0x000000, 0); r.autoClear = true;
+  keep.forEach((m, o) => { o.material = ndMat; });
+  r.setRenderTarget(nd); r.clear(); r.render(scene, cam);
+  keep.forEach((m, o) => {
+    const a = new THREE.MeshBasicMaterial({ color: m.color ? m.color.clone() : new THREE.Color(1, 1, 1), map: m.map || null, side: m.side, toneMapped: false });
+    if (m.emissiveIntensity > 1 || (m.transmission || 0) > 0.3 || (m.metalness || 0) > 0.6) a.color.set(1, 1, 1), a.map = null;   // свет, стекло, металл — без демодуляции
+    tmp.push(a); o.material = a;
+  });
+  r.setRenderTarget(al); r.clear(); r.render(scene, cam);
+  keep.forEach((m, o) => { o.material = m; }); tmp.forEach(a => a.dispose()); ndMat.dispose();
+  scene.background = bg; scene.environment = env; r.setRenderTarget(null); r.setClearColor(cc, ca); r.toneMapping = tm;
+  return { nd, al };
+}
+// Очистка шума «à-trous» (вейвлет с учётом краёв): свет отделяем от цвета материала, сглаживаем 5 раз
+// с шагом 1, 2, 4, 8, 16 пикселей и не переходим через края (другая нормаль, глубина или яркость).
+function atrous(r, scene, cam, tex, W, H, FullScreenQuad, spp) {
+  const { nd, al } = gbuffers(r, scene, cam, W, H);
+  const mk = () => new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthBuffer: false });
+  let a = mk(), b = mk();
+  const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+  // 1) демодуляция: освещённость = цвет / цвет материала
+  const demod = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tC: { value: tex }, tA: { value: al.texture } }, vertexShader: vs,
+    fragmentShader: 'uniform sampler2D tC, tA; varying vec2 vUv; void main(){ vec4 c = texture2D(tC, vUv); vec3 al = texture2D(tA, vUv).rgb; gl_FragColor = vec4(c.rgb / max(al, vec3(0.03)), c.a); }' }));
+  r.setRenderTarget(a); demod.render(r); demod.material.dispose(); demod.dispose();
+  const pass = new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { tC: { value: null }, tN: { value: nd.texture }, px: { value: new THREE.Vector2(1 / W, 1 / H) }, stp: { value: 1 }, sc: { value: 1 } },
+    vertexShader: vs,
+    fragmentShader: `uniform sampler2D tC, tN; uniform vec2 px; uniform float stp, sc; varying vec2 vUv;
+      float lum(vec3 c){ c = c / (1.0 + c); return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+      void main(){
+        vec4 c0 = texture2D(tC, vUv); vec4 n0 = texture2D(tN, vUv);
+        if (n0.w <= 0.0) { gl_FragColor = c0; return; }
+        float l0 = lum(c0.rgb); vec4 sum = vec4(0.0); float ws = 0.0;
+        for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+          vec2 uv = vUv + vec2(float(i), float(j)) * px * stp;
+          vec4 n = texture2D(tN, uv); if (n.w <= 0.0) continue;
+          vec4 c = texture2D(tC, uv);
+          float h = (i == 0 ? 0.375 : (abs(i) == 1 ? 0.25 : 0.0625)) * (j == 0 ? 0.375 : (abs(j) == 1 ? 0.25 : 0.0625));
+          float wn = pow(max(0.0, dot(n0.xyz, n.xyz)), 64.0);
+          float wz = exp(-abs(n.w - n0.w) / (0.012 * n0.w * stp + 1e-3));
+          float dl = lum(c.rgb) - l0; float wl = exp(-dl * dl / (sc * sc + 1e-6));
+          float w = h * wn * wz * wl; sum += c * w; ws += w;
+        }
+        gl_FragColor = ws > 0.0 ? sum / ws : c0;
+      }` }));
+  const it = 5, s0 = spp < 60 ? 0.35 : spp < 200 ? 0.22 : 0.14;
+  for (let k = 0; k < it; k++) {
+    pass.material.uniforms.tC.value = a.texture; pass.material.uniforms.stp.value = 1 << k; pass.material.uniforms.sc.value = s0 / Math.pow(1.6, k);
+    r.setRenderTarget(b); pass.render(r); [a, b] = [b, a];
+  }
+  pass.material.dispose(); pass.dispose();
+  // 2) обратно: освещённость × цвет материала
+  const remod = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tC: { value: a.texture }, tA: { value: al.texture } }, vertexShader: vs,
+    fragmentShader: 'uniform sampler2D tC, tA; varying vec2 vUv; void main(){ vec4 c = texture2D(tC, vUv); vec3 al = texture2D(tA, vUv).rgb; gl_FragColor = vec4(c.rgb * max(al, vec3(0.03)), c.a); }' }));
+  r.setRenderTarget(b); remod.render(r); remod.material.dispose(); remod.dispose();
+  r.setRenderTarget(null); a.dispose(); nd.dispose(); al.dispose();
+  return b;
+}
+
 // opts: { maxW, samples, light, kelvin, view, pose, bg, onCanvas(canvas), onProgress(k, samples), signal: { stop, cancel } }
 // signal.stop — досчитать сейчас (с шумоподавлением), signal.cancel — бросить. → Promise<dataURL | null>
 export async function photoRender(v, opts = {}) {
@@ -193,7 +288,7 @@ export async function photoRender(v, opts = {}) {
   r.setPixelRatio(1); r.setSize(W, H, false);
   r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.05;   // белое остаётся белым
   r.outputColorSpace = THREE.SRGBColorSpace;
-  const L = LIGHTS[opts.light] || LIGHTS.studio, tone = kelvin(opts.kelvin);
+  const L = lightOf(opts.light, opts.lp), tone = kelvin(opts.kelvin);
   const cam = photoCam(v, opts.view, W / H, opts.pose); cam.near = Math.max(cam.near, 2); cam.updateProjectionMatrix();
   const glow = L.dark && !v.glow && v.setGlow;                // вечером светильники изделия горят всегда
   if (glow) v.setGlow(true);
@@ -224,11 +319,18 @@ export async function photoRender(v, opts = {}) {
       await frame();
     }
     if (sig.cancel) return null;
-    // Шумоподавление по краям (тем сильнее, чем меньше проходов) — финальный кадр.
-    const sp = Math.max(1, pt.samples), q = new FullScreenQuad(new DenoiseMaterial({
-      map: pt.target.texture, sigma: sp < 60 ? 4 : sp < 200 ? 3 : 2, threshold: sp < 60 ? 0.12 : sp < 200 ? 0.07 : 0.04, kSigma: 1 }));
+    // Очистка шума (п.29): сначала фильтр по «картам» кадра — нормали, глубина, цвет материалов
+    // (шум убирается на ровных поверхностях, а края деталей и рисунок текстур остаются чёткими),
+    // затем мягкое шумоподавление по краям — финальный кадр.
+    const sp = Math.max(1, pt.samples);
+    if (opts.onProgress) opts.onProgress(1, Math.floor(pt.samples), pt, 'denoise');
+    await frame();
+    let src = pt.target.texture, tmp = null;
+    if (opts.denoise !== false) { try { tmp = atrous(r, scene, cam, src, W, H, FullScreenQuad, sp); if (tmp) src = tmp.texture; } catch (x) { console.warn('denoise', x); } }
+    const q = new FullScreenQuad(new DenoiseMaterial({
+      map: src, sigma: sp < 60 ? 3 : sp < 200 ? 2.5 : 2, threshold: sp < 60 ? 0.08 : sp < 200 ? 0.05 : 0.03, kSigma: 1 }));
     r.setRenderTarget(null); r.autoClear = true; q.render(r);
-    q.material.dispose(); q.dispose();
+    q.material.dispose(); q.dispose(); if (tmp) tmp.dispose();
     return finish(canvas, r, scene, cam, opts.bg || '#ffffff', tone, L);
   } finally {
     try { pt.dispose(); } catch { /* ok */ }

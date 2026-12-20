@@ -1038,6 +1038,7 @@ function orderDialog() {
 // поэтому свои фильтруем по owner, а чужие показываем отдельной вкладкой «Пользователей».
 let worksTab = 'mine';
 async function myWorks() {
+  window.__pfDecorate = null;
   $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
   const admin = me.role === 'admin';
   let all = [], users = [];
@@ -1051,17 +1052,140 @@ async function myWorks() {
   const draw = q => {
     const rows = list.filter(m => !q || (m.name + ' ' + (m.ord || '') + ' ' + (loginOf[m.owner] || '')).toLowerCase().includes(q));
     $('#mGrid').innerHTML = rows.map((m, i) => smcard(m, i, worksTab === 'others' ? (loginOf[m.owner] || '—') : '')).join('') || '<p class="muted">Ничего не найдено.</p>';
+    if (window.__pfDecorate) window.__pfDecorate();
   };
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
   const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».';
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
       <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${tabs}
-    ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
-  if (list.length) { draw(''); $('#mGrid').onclick = e => modelCardAction(e, myWorks); }
-  if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
+    ${list.length ? (worksTab === 'mine' ? '<div class="pfwrap"><div class="pfmain"><div class="mlist" id="mGrid"></div></div><aside class="pfcol" id="pfCol"></aside></div>' : '<div class="mlist" id="mGrid"></div>') : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
+  const pfx = worksTab === 'mine' && list.length ? portfolioCol(mine) : null;
+  if (list.length) {
+    draw('');
+    $('#mGrid').onclick = e => { if (pfx && pfx.click(e)) return; modelCardAction(e, myWorks); };
+  }
+  if ($('#mSearch')) $('#mSearch').oninput = e => { draw(e.target.value.trim().toLowerCase()); if (pfx) pfx.decorate(); };
   document.querySelectorAll('.wtabs button').forEach(b => { b.onclick = () => { worksTab = b.dataset.w; myWorks(); }; });
   $('#p100Btn').onclick = pro100Dialog;
+}
+
+// п.28 «Портфолио» справа в «Мои работы»: перетащите модели (или «В портфолио» на карточке),
+// упорядочьте и отправьте одну ссылку ./?pf=<код> — по ней видно список, каждая модель открывается как у клиента (только 3D).
+function portfolioCol(mine) {
+  const col = $('#pfCol'); if (!col) return null;
+  const byId = new Map(mine.map(m => [m.id, m]));
+  let pf = null, items = [], title = '', timer = 0, saving = false, dragId = null;
+  const url = () => pf && pf.code ? BASE + '?pf=' + pf.code : '';
+  const save = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      saving = true; const st = col.querySelector('.pfst'); if (st) st.textContent = 'Сохраняю…';
+      try { pf = await api.savePortfolio({ title, items }); if (st) st.textContent = '✓ Сохранено'; }
+      catch (x) { if (st) st.textContent = 'Не сохранилось: ' + (x.message || x); }
+      saving = false; foot();
+    }, 450);
+  };
+  const row = (id, i) => { const m = byId.get(id); return `<div class="pfrow" draggable="true" data-id="${esc(id)}">
+      <span class="pfn">${i + 1}</span><span class="pfth">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : ICON.cab}</span>
+      <span class="pft"><b>${esc(m.name)}</b>${m.ord ? `<small>${esc(m.ord)}</small>` : ''}</span>
+      <span class="pfa"><button type="button" data-pf="up" title="Выше">↑</button><button type="button" data-pf="down" title="Ниже">↓</button><button type="button" data-pf="del" title="Убрать из портфолио">✕</button></span></div>`; };
+  const foot = () => {
+    const f = col.querySelector('.pffoot'); if (!f) return;
+    const ok = !!(url() && items.length);
+    f.querySelectorAll('button,a').forEach(b => { b.disabled = !ok; b.classList.toggle('dis', !ok); });
+    const a = f.querySelector('[data-pf=open]'); if (a) a.href = ok ? url() : '#';
+  };
+  const list = () => {
+    const l = col.querySelector('.pflist');
+    l.innerHTML = items.length ? items.map(row).join('') : '<p class="pfempty">Перетащите сюда модели слева или нажмите «В портфолио» на карточке.</p>';
+    col.querySelector('.pfcnt').textContent = items.length;
+    decorate(); foot();
+  };
+  const put = (id, at) => {
+    if (!byId.has(id)) return;
+    const was = items.indexOf(id); if (was >= 0) { items.splice(was, 1); if (at > was) at--; }
+    items.splice(at == null || at < 0 ? items.length : Math.min(at, items.length), 0, id);
+    list(); save();
+  };
+  const drop = id => { const i = items.indexOf(id); if (i >= 0) { items.splice(i, 1); list(); save(); } };
+  // Кнопка на карточках слева + перетаскивание.
+  const decorate = () => {
+    document.querySelectorAll('#mGrid .mcard[data-id]').forEach(c => {
+      c.draggable = true; const a = c.querySelector('.mcard-link'); if (a) a.draggable = false;
+      let b = c.querySelector('.pfb');
+      if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'mbtn pfb'; b.dataset.act = 'pf'; c.querySelector('.mcard-acts').prepend(b); }
+      const on = items.includes(c.dataset.id);
+      b.classList.toggle('on', on); b.title = on ? 'Убрать из портфолио' : 'Добавить в портфолио (или перетащите карточку вправо)';
+      b.innerHTML = `${ICON.list}<span>${on ? 'В портфолио ✓' : 'В портфолио'}</span>`;
+    });
+  };
+  window.__pfDecorate = () => { if (pf) decorate(); };
+  const grid = $('#mGrid');
+  grid.addEventListener('dragstart', e => { const c = e.target.closest && e.target.closest('.mcard[data-id]'); if (!c) return; dragId = c.dataset.id; e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'copyMove'; col.classList.add('pfwant'); });
+  grid.addEventListener('dragend', () => { dragId = null; col.classList.remove('pfwant', 'pfover'); });
+  const posOf = y => { const rows = [...col.querySelectorAll('.pfrow')]; for (let i = 0; i < rows.length; i++) { const r = rows[i].getBoundingClientRect(); if (y < r.top + r.height / 2) return i; } return rows.length; };
+  col.addEventListener('dragstart', e => { const r = e.target.closest && e.target.closest('.pfrow'); if (!r) return; dragId = r.dataset.id; e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; r.classList.add('drag'); });
+  col.addEventListener('dragend', () => { dragId = null; col.classList.remove('pfwant', 'pfover'); col.querySelectorAll('.drag').forEach(x => x.classList.remove('drag')); });
+  col.addEventListener('dragover', e => { if (!dragId && !e.dataTransfer.types.includes('text/plain')) return; e.preventDefault(); col.classList.add('pfover'); });
+  col.addEventListener('dragleave', e => { if (!col.contains(e.relatedTarget)) col.classList.remove('pfover'); });
+  col.addEventListener('drop', e => { e.preventDefault(); const id = dragId || e.dataTransfer.getData('text/plain'); col.classList.remove('pfwant', 'pfover'); if (id) put(id, posOf(e.clientY)); dragId = null; });
+  col.addEventListener('click', async e => {
+    const b = e.target.closest('[data-pf]'); if (!b) return;
+    const act = b.dataset.pf, r = b.closest('.pfrow'), id = r && r.dataset.id, i = items.indexOf(id);
+    if (act === 'del') drop(id);
+    else if (act === 'up' && i > 0) { items.splice(i, 1); items.splice(i - 1, 0, id); list(); save(); }
+    else if (act === 'down' && i >= 0 && i < items.length - 1) { items.splice(i, 1); items.splice(i + 1, 0, id); list(); save(); }
+    else if (act === 'copy') { e.preventDefault(); if (!url() || !items.length) return; await copyText(url()); toast('✓ Ссылка на портфолио скопирована'); }
+    else if (act === 'share') {
+      e.preventDefault(); if (!url() || !items.length) return;
+      const text = (title || 'Моё портфолио') + ' — KONTUR';
+      if (navigator.share) { try { await navigator.share({ title: text, text, url: url() }); } catch { /* отменили */ } }
+      else { await copyText(text + '\n' + url()); toast('✓ Текст со ссылкой скопирован — вставьте в мессенджер'); }
+    } else if (act === 'open' && (!url() || !items.length)) e.preventDefault();
+  });
+  col.innerHTML = `<div class="pfhead"><b>Портфолио</b><em class="pfcnt">0</em><span class="sp"></span><small class="pfst muted"></small></div>
+    <input class="pftitle" maxlength="120" placeholder="Название, например «Кухни и шкафы 2026»">
+    <div class="pflist"><p class="pfempty muted">Загружаю…</p></div>
+    <div class="pffoot"><button type="button" class="btn sm grad" data-pf="copy">${ICON.share}<span>Скопировать ссылку</span></button>
+      <button type="button" class="btn sm" data-pf="share"><span>Поделиться</span></button>
+      <a class="btn sm ghost" data-pf="open" target="_blank" rel="noopener" href="#"><span>Открыть</span></a></div>
+    <p class="pfhint muted">По ссылке видно этот список; каждая модель открывается в 3D, как по ссылке для клиента.</p>`;
+  (async () => {
+    pf = await api.myPortfolio().catch(() => null);
+    if (!pf) { col.closest('.pfwrap').classList.add('nopf'); col.remove(); window.__pfDecorate = null; return; }
+    items = (pf.items || []).filter(id => byId.has(id)); title = pf.title || '';
+    const ti = col.querySelector('.pftitle'); ti.value = title;
+    ti.oninput = () => { title = ti.value; save(); };
+    list();
+  })();
+  return {
+    decorate: () => { if (pf) decorate(); },
+    click: e => {
+      const b = e.target.closest('[data-act=pf]'); if (!b) return false;
+      if (!pf) return true;
+      const id = b.closest('.mcard').dataset.id;
+      if (items.includes(id)) drop(id); else { put(id); toast('✓ Добавлено в портфолио', 1600); }
+      return true;
+    },
+  };
+}
+
+// Страница портфолио по ссылке ./?pf=<код>: список моделей автора, каждая открывается как по ссылке для клиента.
+async function portfolioPage(code) {
+  $('#home').hidden = false;
+  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
+  let d = null;
+  try { d = await api.portfolioByCode(code); } catch { d = null; }
+  if (!d) { $('#home').innerHTML = '<div class="doc empty"><h1>Портфолио не найдено</h1><p class="muted">Возможно, ссылка устарела.</p><p><a href="./">← На главную</a></p></div>'; return; }
+  const items = d.items || [];
+  document.title = (d.title || 'Портфолио') + ' — KONTUR';
+  if (d.brand || d.logo) applyBrand({ brand: d.brand, logo: d.logo });
+  $('#home').innerHTML = `<div class="doc pfpage"><div class="homehead"><div><small>Портфолио${d.author ? ' · ' + esc(d.author) : ''}</small><h1>${esc(d.title || 'Портфолио')}</h1></div>
+      <span class="muted">${items.length} мод.</span></div>
+    ${items.length ? `<div class="mlist">${items.map((m, i) => `<div class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms"><a class="mcard-link" href="?s=${encodeURIComponent(m.code)}">
+      ${m.thumb ? `<span class="mth"><img src="${esc(m.thumb)}" alt="" loading="lazy"></span>` : `<span class="mi">${ICON.cab}</span>`}<b>${esc(m.name)}</b><span class="mo">${esc(m.ord || '')}</span>
+      <small>${m.parts ? m.parts + ' дет. · ' : ''}открыть в 3D</small></a></div>`).join('')}</div>` : '<p class="muted">В портфолио пока нет моделей.</p>'}</div>`;
 }
 
 // Перевести экспорт PRO100 в модель сайта, сохранить в «Мои работы» и открыть.
@@ -2147,6 +2271,26 @@ async function openModel(id, opts = {}) {
     bFacadeTop.onclick = () => { bFacade.click(); syncFacTop(); };
     bFacade.addEventListener('click', () => setTimeout(syncFacTop, 0));
     syncFacTop();
+  }
+  // Наименование блоков (п.34): подписи на лицевых панелях блоков; цвет — кружок на кнопке (запоминается).
+  const bNames = $('#bNames');
+  if (bNames) {
+    const dot = bNames.querySelector('.ncol');
+    let col = LS.get('bqr-bname-col') || '#ffffff';
+    const pick = document.createElement('input'); pick.type = 'color'; pick.className = 'ncolpick'; pick.value = col; pick.tabIndex = -1;
+    bNames.after(pick);
+    const paint = () => { if (dot) dot.style.background = col; };
+    paint();
+    const set = on => {
+      bNames.classList.toggle('on', on);
+      viewer.setBlockNames(on, col);
+      if (on && !(viewer.nameGroup && viewer.nameGroup.children.length)) toast('В модели не нашлось блоков с именами (ШК-1, ШК-2…). Имена берутся из групп модели в Базисе.', 4600);
+    };
+    bNames.onclick = e => {
+      if (e.target === dot) { e.stopPropagation(); try { pick.showPicker(); } catch { pick.click(); } return; }
+      set(!bNames.classList.contains('on'));
+    };
+    pick.oninput = () => { col = pick.value; LS.set('bqr-bname-col', col); paint(); if (bNames.classList.contains('on')) viewer.setBlockNames(true, col); };
   }
   const bFit = $('#bFit');
   if (bFit) bFit.onclick = e => {
@@ -3272,8 +3416,8 @@ window.profi3dWhatsNew = () => whatsNew(true);
   siteNews();
   timeTrack();
   const recov = params.get('reset') || api.recovery.link || api.recovery.error;
-  if (!(params.get('s') && params.get('f') !== '1') && !recov) setTimeout(() => whatsNew(false), 1200);
-  if (infoMissing() && !params.get('s') && !recov) setTimeout(infoDialog, 1800);
+  if (!(params.get('s') && params.get('f') !== '1') && !recov && !params.get('pf')) setTimeout(() => whatsNew(false), 1200);
+  if (infoMissing() && !params.get('s') && !recov && !params.get('pf')) setTimeout(infoDialog, 1800);
   refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) { refreshBell(); refreshAdmBadge(); } }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
   if (me && ownNeon(me.brand_neon) && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
@@ -3282,7 +3426,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы.
   { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
-    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'reset', 'm'].some(k => sp.has(k));
+    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'reset', 'm', 'pf'].some(k => sp.has(k));
     if (nav && !onStart) {
       nav.hidden = false;
       if (W) $('#navHome').href = './?w=' + W;
@@ -3297,6 +3441,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   // ссылка из письма открыла главную без ?reset=1 — событие от Supabase приходит чуть позже
   addEventListener('kontur-recovery', () => resetPasswordPage(), { once: true });
   if (params.get('s')) return openShared(params.get('s'), params.get('f') === '1');
+  if (params.get('pf')) return portfolioPage(params.get('pf'));
   if (params.get('admin') === '1') return adminPage();
   if (params.get('scripts')) return scriptsPage();
   if (params.get('programs')) return programsPage();
@@ -3317,33 +3462,41 @@ const PHOTO_Q = {
 const PHOTO_SC = () => [{ view: 'cur', light: 'studio', k: 5000 }, { view: 'front', light: 'studio', k: 5000 }, { view: 'iso2', light: 'left', k: 5000 }, { view: 'iso', light: 'evening', k: 3500 }];
 const photoPoses = new WeakMap();   // запомненные «виды с экрана» для четырёх сцен (пока модель открыта)
 async function openPhotoRender() {
-  if (!viewer || !viewer.renderer || document.querySelector('.photo-dlg')) return;
+  if (!viewer || !viewer.renderer) return;
+  const ex = document.querySelector('.photo-dlg');
+  if (ex) { if (ex.__restore) ex.__restore(); return; }        // свёрнутое окно рендера — развернуть
   const v = viewer, m = document.createElement('div');
   m.className = 'modal photo-dlg';
   document.body.appendChild(m);
   let PH;
   try { PH = await import('./photo.js'); } catch { m.remove(); toast('Рендер не загрузился — проверьте интернет', 3000); return; }
   const { LIGHTS, VIEWS, photoRender, photoPreview, poseOf } = PH;
+  const orbitPose = PH.orbitPose;
   let q = store.get('bqr-photo-q', 'good'); if (!PHOTO_Q[q]) q = 'good';
+  let dn = store.get('bqr-photo-dn', true) !== false;
   const def = PHOTO_SC(), sv = store.get('bqr-photo-sc', null) || {};
   let four = !!sv.four, cur = 0;
-  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); return s; });
+  const okLp = p => p && isFinite(p.x) && isFinite(p.y) ? { x: Math.min(1, Math.max(0, +p.x)), y: Math.min(1, Math.max(0, +p.y)), i: Math.min(2.5, Math.max(0.3, +p.i || 1)) } : { x: 0.3, y: 0.15, i: 1 };
+  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); s.lp = okLp(s.lp); return s; });
   const keep = () => store.set('bqr-photo-sc', { four, sc });
-  const now = poseOf(v);
   if (!photoPoses.has(v)) photoPoses.set(v, []);
   const poses = photoPoses.get(v);
-  const poseFor = i => four ? (poses[i] || (poses[i] = now)) : now;
-  let sig = null, urls = [];
+  const now = poseOf(v);
+  if (!four || !poses[0]) poses[0] = now;                     // одна сцена — всегда вид, который сейчас на экране
+  const poseFor = i => poses[i] || (poses[i] = now);
+  let sig = null, urls = [], got = [];
   const opt = o => Object.entries(o).map(([k, x]) => `<option value="${k}">${x.name}</option>`).join('');
   m.innerHTML = `<div class="mbox">
     <div class="mhead"><b>Рендер</b><span class="ph-q">${Object.entries(PHOTO_Q).map(([k, o]) => `<button data-q="${k}" title="${o.w} px — ${o.hint}">${o.name}</button>`).join('')}</span>
-      <span class="sp"></span><button class="ph-x" title="Закрыть">✕</button></div>
+      <span class="sp"></span><button class="ph-min" title="Свернуть: рендер продолжится, а вы пользуйтесь 3D просмотром">—</button><button class="ph-full" title="Развернуть во весь экран">⛶</button><button class="ph-x" title="Закрыть">✕</button></div>
     <div class="ph-set">
       <span class="ph-n"><button data-n="1">1 сцена</button><button data-n="4">4 сцены</button></span>
       <label><span>Свет</span><select class="ph-light">${opt(LIGHTS)}</select></label>
+      <label class="ph-lil" hidden><span>Сила</span><input type="range" class="ph-li" min="0.3" max="2.5" step="0.1"><b class="ph-liv"></b></label>
       <label class="ph-kl"><span>Температура</span><input type="range" class="ph-k" min="2700" max="6500" step="100"><b class="ph-kv"></b></label>
       <label><span>Вид</span><select class="ph-v">${opt(VIEWS)}</select></label>
       <button class="ph-take" title="Запомнить для выбранной сцены вид, который сейчас на экране">Взять вид с экрана</button>
+      <label class="ph-dnl" title="После расчёта картинка автоматически очищается от зерна (шума)"><input type="checkbox" class="ph-dn"><span>Убирать шум</span></label>
     </div>
     <div class="ph-view"></div>
     <div class="ph-foot"><div class="ph-bar"><i></i></div><span class="ph-st"></span><span class="sp"></span>
@@ -3353,43 +3506,174 @@ async function openPhotoRender() {
   const el = s => m.querySelector(s), view = el('.ph-view'), bar = el('.ph-bar i'), st = el('.ph-st');
   const setQ = k => { q = k; store.set('bqr-photo-q', k); m.querySelectorAll('.ph-q button').forEach(b => b.classList.toggle('on', b.dataset.q === k)); };
   setQ(q);
+  el('.ph-dn').checked = dn;
+  el('.ph-dn').onchange = e => { dn = e.target.checked; store.set('bqr-photo-dn', dn); };
   const show = (...sel) => { for (const b of m.querySelectorAll('.ph-foot button')) b.hidden = !sel.some(s => b.matches(s)); };
-  const close = () => { if (sig) sig.cancel = true; m.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = e => { if (e.key === 'Escape') close(); };
+
+  // ---- свернуть / развернуть (п.32): окно прячется, рендер идёт дальше, внизу — значок с прогрессом
+  let pill = null, pillT = 0;
+  const restore = () => {
+    m.classList.remove('mini'); clearInterval(pillT); pillT = 0;
+    if (pill) { pill.remove(); pill = null; }
+    requestAnimationFrame(() => placeAll());
+  };
+  const minimize = () => {
+    if (m.classList.contains('mini')) return;
+    m.classList.add('mini');
+    pill = document.createElement('button');
+    pill.className = 'ph-pill'; pill.type = 'button'; pill.title = 'Открыть окно рендера';
+    pill.innerHTML = '<b>Рендер</b><span class="ph-pst"></span><i class="ph-pbar"><i></i></i>';
+    pill.onclick = restore;
+    document.body.appendChild(pill);
+    const tick = () => {
+      if (!pill) return;
+      pill.querySelector('.ph-pst').textContent = sig ? st.textContent : (urls.length ? 'готов — открыть' : 'открыть');
+      pill.querySelector('.ph-pbar i').style.width = bar.style.width || '0%';
+      pill.classList.toggle('done', !sig && !!urls.length);
+    };
+    tick(); pillT = setInterval(tick, 400);
+  };
+  m.__restore = restore;
+  el('.ph-min').onclick = minimize;
+  const full = on => { m.classList.toggle('full', on); el('.ph-full').title = on ? 'Обычный размер' : 'Развернуть во весь экран'; store.set('bqr-photo-full', on); requestAnimationFrame(() => placeAll()); };
+  full(!!store.get('bqr-photo-full', false));
+  el('.ph-full').onclick = () => full(!m.classList.contains('full'));
+
+  const close = () => { if (sig) sig.cancel = true; lbClose(); restore(); m.remove(); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', placeAll); };
+  const onKey = e => {
+    if (lb) { if (e.key === 'Escape') lbClose(); else if (e.key === 'ArrowRight') lbGo(1); else if (e.key === 'ArrowLeft') lbGo(-1); return; }
+    if (m.classList.contains('mini')) return;
+    if (e.key === 'Escape') close();
+  };
   document.addEventListener('keydown', onKey);
   el('.ph-x').onclick = close;
   m.addEventListener('pointerdown', e => { if (e.target === m && !sig) close(); });
   m.querySelectorAll('.ph-q button').forEach(b => b.onclick = () => { if (!sig) setQ(b.dataset.q); });
 
+  // ---- просмотр готовой картинки во весь экран (п.33)
+  let lb = null, lbI = 0;
+  const lbList = () => list().filter(i => got[i]);
+  const lbShow = () => {
+    const ids = lbList(); if (!ids.length) return lbClose();
+    const i = ids[Math.max(0, ids.indexOf(lbI))]; lbI = i;
+    lb.querySelector('img').src = got[i];
+    lb.querySelector('.ph-lbn').textContent = ids.length > 1 ? `Сцена ${i + 1} · ${ids.indexOf(i) + 1} из ${ids.length}` : '';
+    lb.querySelectorAll('.ph-lbp,.ph-lbf').forEach(b => b.hidden = ids.length < 2);
+  };
+  const lbGo = d => { const ids = lbList(); if (ids.length < 2) return; lbI = ids[(ids.indexOf(lbI) + d + ids.length) % ids.length]; lbShow(); };
+  const lbOpen = i => {
+    if (!got[i]) return;
+    lbI = i;
+    if (!lb) {
+      lb = document.createElement('div'); lb.className = 'ph-lb';
+      lb.innerHTML = '<img alt="Рендер"><button class="ph-lbx" title="Закрыть (Esc)">✕</button><button class="ph-lbp" title="Предыдущая">‹</button><button class="ph-lbf" title="Следующая">›</button><span class="ph-lbn"></span>';
+      lb.onclick = e => { if (e.target === lb || e.target.tagName === 'IMG') lbClose(); };
+      lb.querySelector('.ph-lbx').onclick = lbClose;
+      lb.querySelector('.ph-lbp').onclick = e => { e.stopPropagation(); lbGo(-1); };
+      lb.querySelector('.ph-lbf').onclick = e => { e.stopPropagation(); lbGo(1); };
+      m.appendChild(lb);
+    }
+    lbShow();
+  };
+  const lbClose = () => { if (lb) { lb.remove(); lb = null; } };
+
   const list = () => four ? [0, 1, 2, 3] : [0];
   const cell = i => view.querySelector(`.ph-cell[data-i="${i}"]`);
-  const cap = i => `${four ? `<b>${i + 1}</b> ` : ''}<span>${VIEWS[sc[i].view].name}</span> · <span>${LIGHTS[sc[i].light].name}</span> · ${sc[i].k} К`;
-  const put = (i, node) => { const b = cell(i).querySelector('.ph-pic'); b.innerHTML = ''; b.appendChild(node); };
+  const cap = i => `${four ? `<b>${i + 1}</b> ` : ''}<span>${VIEWS[sc[i].view].name}</span> · <span>${sc[i].light === 'custom' ? 'Свой свет' : LIGHTS[sc[i].light].name}</span> · ${sc[i].k} К`;
+  const put = (i, node) => { const b = cell(i).querySelector('.ph-pic'); b.innerHTML = ''; b.appendChild(node); placeSun(i); };
   const preview = i => {
     try { const c = photoPreview(v, sc[i].view, poseFor(i), four ? 640 : 1100); c.className = 'ph-img ph-pre'; put(i, c); } catch (x) { console.warn(x); }
     cell(i).querySelector('.ph-cap').innerHTML = cap(i);
   };
+  // ---- «солнце» своего света (п.31): точка на кадре — откуда светит; тянется мышкой/пальцем
+  const placeSun = i => {
+    const c = cell(i); if (!c) return;
+    const sun = c.querySelector('.ph-sun'), gl = c.querySelector('.ph-glow'), img = c.querySelector('.ph-pic .ph-img');
+    const on = sc[i].light === 'custom' && !got[i] && !!img;
+    sun.hidden = gl.hidden = !on;
+    if (!on) return;
+    const r = img.getBoundingClientRect(), cr = c.getBoundingClientRect(), lp = sc[i].lp;
+    if (!r.width) return;
+    Object.assign(gl.style, { left: (r.left - cr.left) + 'px', top: (r.top - cr.top) + 'px', width: r.width + 'px', height: r.height + 'px',
+      background: `radial-gradient(circle at ${lp.x * 100}% ${lp.y * 100}%, rgba(255,236,190,${0.18 + 0.14 * lp.i}) 0, rgba(255,236,190,0) ${38 + 10 * lp.i}%)` });
+    sun.style.left = (r.left - cr.left + lp.x * r.width) + 'px'; sun.style.top = (r.top - cr.top + lp.y * r.height) + 'px';
+  };
+  const placeAll = () => { if (view.isConnected) list().forEach(placeSun); };
+  window.addEventListener('resize', placeAll);
+
   const sync = () => {
     const s = sc[cur];
     el('.ph-light').value = s.light; el('.ph-v').value = s.view; el('.ph-k').value = s.k; el('.ph-kv').textContent = s.k + ' К';
+    el('.ph-lil').hidden = s.light !== 'custom'; el('.ph-li').value = s.lp.i; el('.ph-liv').textContent = '×' + (+s.lp.i).toFixed(1);
     m.querySelectorAll('.ph-n button').forEach(b => b.classList.toggle('on', (b.dataset.n === '4') === four));
-    el('.ph-take').hidden = !four;
     view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('on', four && +c.dataset.i === cur));
   };
-  const reset = () => { urls = []; st.textContent = four ? 'Нажмите на сцену, чтобы настроить её' : 'Набросок. Нажмите «Начать» — посчитаем свет'; bar.style.width = '0%'; show('.ph-go'); };
+  const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + 'Вид крутите мышкой или пальцем, колёсико или ± — приближение'
+    + (list().some(i => sc[i].light === 'custom') ? ', «солнце» — откуда свет' : '');
+  const reset = () => { urls = []; got = []; view.classList.remove('res'); st.textContent = hint(); bar.style.width = '0%'; show('.ph-go'); placeAll(); };
   const build = () => {
     if (!four) cur = 0;
     view.classList.toggle('four', four);
-    view.innerHTML = list().map(i => `<div class="ph-cell" data-i="${i}"><div class="ph-pic"></div><div class="ph-cap"></div></div>`).join('');
-    view.querySelectorAll('.ph-cell').forEach(c => c.onclick = () => { if (four) { cur = +c.dataset.i; sync(); } });
+    view.innerHTML = list().map(i => `<div class="ph-cell" data-i="${i}"><div class="ph-pic"></div><div class="ph-glow" hidden></div><div class="ph-sun" hidden title="Источник света — перетащите"></div>
+      <span class="ph-zm"><button data-z="0.85" title="Приблизить">+</button><button data-z="1.18" title="Отдалить">−</button></span><div class="ph-cap"></div></div>`).join('');
+    view.querySelectorAll('.ph-cell').forEach(setupCell);
     list().forEach(preview); sync(); reset();
   };
-  const changed = redraw => { keep(); if (urls.length) { list().forEach(preview); reset(); } else if (redraw) preview(cur); else cell(cur).querySelector('.ph-cap').innerHTML = cap(cur); sync(); };
+  const changed = redraw => { keep(); if (urls.length || got.length) { list().forEach(preview); reset(); } else if (redraw) preview(cur); else { cell(cur).querySelector('.ph-cap').innerHTML = cap(cur); placeSun(cur); } sync(); st.textContent = hint(); };
+
+  // ---- свой вид в каждом окне (п.30): тянуть — вращение вокруг изделия, колёсико/± — приближение
+  const ar = () => { const s = v.renderer.domElement; return s.width / s.height || 1.6; };
+  let raf = 0, pend = null;
+  const orbit = (i, dYaw, dPitch, zoom) => {
+    poses[i] = orbitPose(v, sc[i].view, poseFor(i), ar(), dYaw, dPitch, zoom);
+    if (sc[i].view !== 'cur') { sc[i].view = 'cur'; keep(); if (i === cur) sync(); }
+    pend = i;
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pend != null) preview(pend); pend = null; });
+  };
+  const back = () => { if (urls.length || got.length) { list().forEach(preview); reset(); } };
+  function setupCell(c) {
+    const i = +c.dataset.i, pic = c.querySelector('.ph-pic'), sun = c.querySelector('.ph-sun');
+    let drag = null, moved = false;
+    pic.addEventListener('pointerdown', e => {
+      if (sig || e.button > 0) return;
+      if (four && cur !== i) { cur = i; sync(); }
+      moved = false;
+      if (got[i]) return;                                   // готовая картинка — по клику откроется на весь экран
+      drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; pic.setPointerCapture(e.pointerId); pic.classList.add('grab');
+    });
+    pic.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true; drag.x = e.clientX; drag.y = e.clientY;
+      orbit(i, dx * 0.009, dy * 0.009, 1);
+    });
+    const up = () => { drag = null; pic.classList.remove('grab'); };
+    pic.addEventListener('pointerup', up); pic.addEventListener('pointercancel', up);
+    pic.addEventListener('click', () => { if (!moved && got[i]) lbOpen(i); });
+    pic.addEventListener('wheel', e => { if (sig || got[i]) return; e.preventDefault(); orbit(i, 0, 0, e.deltaY > 0 ? 1.1 : 0.91); }, { passive: false });
+    c.querySelectorAll('.ph-zm button').forEach(b => b.onclick = e => { e.stopPropagation(); if (sig) return; back(); orbit(i, 0, 0, +b.dataset.z); });
+    c.addEventListener('click', () => { if (four && !sig && cur !== i) { cur = i; sync(); } });
+    // солнце
+    let sd = null;
+    sun.addEventListener('pointerdown', e => { if (sig) return; e.stopPropagation(); sd = e.pointerId; sun.setPointerCapture(e.pointerId); if (four && cur !== i) { cur = i; sync(); } });
+    sun.addEventListener('pointermove', e => {
+      if (sd !== e.pointerId) return;
+      const img = c.querySelector('.ph-pic .ph-img'); if (!img) return;
+      const r = img.getBoundingClientRect();
+      sc[i].lp.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); sc[i].lp.y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      placeSun(i);
+    });
+    const sUp = () => { if (sd == null) return; sd = null; keep(); };
+    sun.addEventListener('pointerup', sUp); sun.addEventListener('pointercancel', sUp);
+  }
+
   m.querySelectorAll('.ph-n button').forEach(b => b.onclick = () => { if (sig) return; four = b.dataset.n === '4'; keep(); build(); });
   el('.ph-light').onchange = e => { sc[cur].light = e.target.value; changed(); };
+  el('.ph-li').oninput = e => { sc[cur].lp.i = +e.target.value; el('.ph-liv').textContent = '×' + (+e.target.value).toFixed(1); keep(); placeSun(cur); };
   el('.ph-k').oninput = e => { sc[cur].k = +e.target.value; changed(); };
   el('.ph-v').onchange = e => { sc[cur].view = e.target.value; changed(true); };
-  el('.ph-take').onclick = () => { poses[cur] = now; sc[cur].view = 'cur'; changed(true); };
+  el('.ph-take').onclick = () => { poses[cur] = poseOf(v); sc[cur].view = 'cur'; changed(true); };
 
   const base = ((model && model.name) || 'model').replace(/[^\wа-яёА-ЯЁ .-]+/gi, '_') + ' — рендер';
   const down = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
@@ -3410,11 +3694,11 @@ async function openPhotoRender() {
   el('.ph-png').onclick = () => save('png');
   el('.ph-jpg').onclick = () => save('jpg');
   el('.ph-one').onclick = async () => { for (let i = 0; i < urls.length; i++) { down(urls[i], `${base} ${i + 1}.png`); await new Promise(r => setTimeout(r, 350)); } toast('✓ Рендер сохранён', 2400); };
-  el('.ph-stop').onclick = () => { if (sig && sig.one) { sig.one.stop = sig.stop = true; st.textContent = 'Убираю шум…'; } };
+  el('.ph-stop').onclick = () => { if (sig && sig.one) { sig.one.stop = sig.stop = true; st.textContent = 'Заканчиваю…'; } };
   const start = async () => {
-    const o = PHOTO_Q[q], ids = list(), all = sig = { }; urls = [];
+    const o = PHOTO_Q[q], ids = list(), all = sig = { }; urls = []; got = [];
     Object.defineProperty(all, 'cancel', { get: () => all._c, set: x => { all._c = x; if (all.one) all.one.cancel = x; } });
-    m.classList.add('busy'); show('.ph-stop'); bar.style.width = '0%';
+    m.classList.add('busy'); show('.ph-stop'); bar.style.width = '0%'; placeAll();
     const t0 = performance.now(), out = []; let tS = 0, n0 = 0;
     try {
       for (const [j, i] of ids.entries()) {
@@ -3423,10 +3707,11 @@ async function openPhotoRender() {
         st.textContent = pre + 'Подготовка сцены…';
         if (four) view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('now', +c.dataset.i === i));
         const s = sc[i];
-        const res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, kelvin: s.k, view: s.view, pose: poseFor(i),
+        const res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, kelvin: s.k, view: s.view, pose: poseFor(i), denoise: dn,
           onCanvas: cv => { cv.className = 'ph-img'; put(i, cv); },
-          onProgress: (k, n) => {
+          onProgress: (k, n, _pt, phase) => {
             bar.style.width = ((j + k) / ids.length * 100).toFixed(1) + '%';
+            if (phase === 'denoise') { st.textContent = pre + (dn ? 'Убираю шум…' : 'Заканчиваю…'); return; }
             if (!n) return;
             if (!tS) { tS = performance.now(); n0 = n; }
             if (one.stop) return;
@@ -3435,13 +3720,15 @@ async function openPhotoRender() {
             st.textContent = `${pre}Проход ${n} из ${o.s} · осталось ≈ ${left > 90 ? Math.ceil(left / 60) + ' мин' : Math.max(1, Math.ceil(left)) + ' с'}`;
           } });
         if (!res || all.cancel) return;
-        out.push(res);
+        out.push(res); got[i] = res;
         const im = new Image(); im.src = res; im.className = 'ph-img'; im.alt = 'Рендер'; put(i, im);
       }
       urls = out;
+      view.classList.add('res');
       bar.style.width = '100%';
-      st.textContent = `Готово за ${Math.round((performance.now() - t0) / 1000)} с`;
+      st.textContent = `Готово за ${Math.round((performance.now() - t0) / 1000)} с · нажмите на картинку, чтобы открыть во весь экран`;
       show('.ph-png', '.ph-jpg', '.ph-again', ...(four ? ['.ph-one'] : []));
+      if (m.classList.contains('mini')) toast('✓ Рендер готов — нажмите «Рендер» внизу экрана', 4000);
     } catch (x) {
       if (all.cancel) return;
       list().forEach(preview); reset();

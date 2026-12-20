@@ -248,6 +248,29 @@ export async function bfileByShare(code, mode = 'info') {
   return data && (mode === 'info' ? data.file : data) || null;
 }
 
+// ---------------------------------------------------------------- портфолио (schema12.sql)
+// Одно портфолио на пользователя: заголовок + упорядоченный список своих моделей; ссылка ./?pf=<code>.
+let hasPf = true;
+export const pfReady = () => hasPf;
+export async function myPortfolio() {
+  const s = await session(); if (!s) return null;
+  const { data, error } = await sb.from('portfolios').select('owner,code,title,items,updated_at').eq('owner', s.user.id).maybeSingle();
+  if (error) { if (/portfolios|relation|schema cache/i.test(error.message)) hasPf = false; return null; }
+  return data || { owner: s.user.id, code: null, title: '', items: [] };
+}
+export async function savePortfolio({ title, items }) {
+  const s = await session(); if (!s) throw new Error('Нужно войти');
+  const row = { owner: s.user.id, title: String(title || '').slice(0, 120), items: (items || []).slice(0, 200), updated_at: new Date().toISOString() };
+  const { data, error } = await sb.from('portfolios').upsert(row, { onConflict: 'owner' }).select('owner,code,title,items,updated_at').single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function portfolioByCode(code) {
+  const { data, error } = await sb.rpc('portfolio_by_code', { p_code: code });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
 // ---------------------------------------------------------------- время на сайте и вес файлов (schema11.sql)
 let hasTime = true;
 export async function timePing(sec) {
