@@ -1915,11 +1915,17 @@ export class Viewer {
   // ---------------------------------------------------------------- наименования блоков (п.34)
   // Надпись с именем блока (ШК-1 …) лежит на лицевой плоскости блока, по центру, повёрнута к зрителю этого лица.
   // Цвет — выбранный пользователем, с контрастной обводкой. Прячется при разнесении деталей и в снимках.
-  setBlockNames(on, color) {
+  setBlockNames(on, color, scale) {
     this.blockNames = !!on;
     if (color) this.blockNameColor = color;
+    if (scale) this.blockNameScale = Math.min(4, Math.max(0.3, +scale || 1));
     this._dropNames();
-    if (on) this.buildBlockNames();
+    if (on) {
+      this.buildBlockNames();
+      // Шрифт ГОСТ А: если ещё не загружен — перерисуем надписи, когда загрузится.
+      const F = document.fonts;
+      if (F && !F.check("700 120px 'GOST A'")) F.load("700 120px 'GOST A'").then(() => { if (this.blockNames) { this._dropNames(); this.buildBlockNames(); this.render(); } }).catch(() => {});
+    }
     this.render();
   }
   _dropNames() { if (this.nameGroup) { this.scene.remove(this.nameGroup); disposeTree(this.nameGroup); this.nameGroup = null; } }
@@ -1947,15 +1953,30 @@ export class Viewer {
     const lum = c => { const x = new THREE.Color(c); return 0.299 * x.r + 0.587 * x.g + 0.114 * x.b; };
     const edge = lum(col) > 0.55 ? 'rgba(0,0,0,.78)' : 'rgba(255,255,255,.9)';
     let n = 0;
+    // Лицо каждого блока. Блок «вразброс» (цоколи, планки по всей кухне): центр его габарита пустой —
+    // тогда надпись ставим на самую большую его деталь, лицом туда же, куда смотрит ближайший обычный блок.
+    const info = [];
     for (const [name, r] of blocks) {
-      const B = r.core.isEmpty() ? r.box : r.core, sz = B.getSize(new THREE.Vector3());
-      if (Math.max(sz.x, sz.y, sz.z) < 120) continue;
-      const fr = this._blockFront(r.items, fac, B), pl = this._facePlane(B, fr);
-      const W = Math.abs(pl.u1 - pl.u0), H = sz.y;
-      if (W < 40 || H < 40) continue;
+      const B0 = r.core.isEmpty() ? r.box : r.core, fr0 = this._blockFront(r.items, fac, B0), c = B0.getCenter(new THREE.Vector3());
+      const covered = r.items.some(it => (fr0.axis === 'z' ? it.box.min.x <= c.x && c.x <= it.box.max.x : it.box.min.z <= c.z && c.z <= it.box.max.z) && it.box.min.y <= c.y && c.y <= it.box.max.y);
+      info.push({ name, r, B: B0, fr: fr0, covered });
+    }
+    for (const o of info) {
+      if (o.covered) continue;
+      const area = it => { const z = it.box.getSize(new THREE.Vector3()); return Math.max(z.x, z.z) * z.y; };
+      const a = o.r.items.reduce((m, it) => area(it) > area(m) ? it : m, o.r.items[0]), ac = a.box.getCenter(new THREE.Vector3());
+      let best = null, bd = Infinity;
+      for (const p of info) if (p !== o && p.covered) { const d = p.B.distanceToPoint(ac); if (d < bd) { bd = d; best = p; } }
+      o.B = a.box.clone(); if (best) o.fr = best.fr;
+    }
+    for (const { name, B, fr } of info) {
+      const sz = B.getSize(new THREE.Vector3());
+      // Подписываем каждый блок из структуры модели, даже маленький (полка, планка): минимум 30 мм по стороне.
+      const pl = this._facePlane(B, fr);
+      const W = Math.max(30, Math.abs(pl.u1 - pl.u0)), H = Math.max(30, sz.y);
       // Текст на канве
       const fs = 120, pad = 26, cv = document.createElement('canvas'), ctx = cv.getContext('2d');
-      const font = `800 ${fs}px Manrope, 'Arial Narrow', Arial, sans-serif`;
+      const font = `700 ${fs}px 'GOST A', 'Arial Narrow', Arial, sans-serif`;
       ctx.font = font;
       const tw = Math.ceil(ctx.measureText(name).width);
       cv.width = tw + pad * 2; cv.height = Math.ceil(fs * 1.3) + pad * 2;
@@ -1965,8 +1986,9 @@ export class Viewer {
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
       // Размер: высота надписи ~34% меньшей стороны лица (60…330 мм), но не шире 85% ширины блока.
       const ar = cv.width / cv.height;
-      let h = Math.min(330, Math.max(60, Math.min(W, H) * 0.34));
-      if (h * ar > W * 0.85) h = W * 0.85 / ar;
+      let h = Math.min(330, Math.max(24, Math.min(W, H) * 0.34));
+      h *= this.blockNameScale || 1;
+      if (h * ar > W * 0.95) h = W * 0.95 / ar;
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.FrontSide });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(h * ar, h), mat);
       const uc = (pl.u0 + pl.u1) / 2, at = pl.at(uc, B.min.y + H / 2);

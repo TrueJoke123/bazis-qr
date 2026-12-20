@@ -2272,25 +2272,40 @@ async function openModel(id, opts = {}) {
     bFacade.addEventListener('click', () => setTimeout(syncFacTop, 0));
     syncFacTop();
   }
-  // Наименование блоков (п.34): подписи на лицевых панелях блоков; цвет — кружок на кнопке (запоминается).
+  // Наименование блоков (п.34, 38): подписи блоков шрифтом ГОСТ А на лицевых панелях; кружок на кнопке —
+  // настройки: цвет и размер надписей (запоминаются).
   const bNames = $('#bNames');
   if (bNames) {
     const dot = bNames.querySelector('.ncol');
-    let col = LS.get('bqr-bname-col') || '#1e1e1e';
-    const pick = document.createElement('input'); pick.type = 'color'; pick.className = 'ncolpick'; pick.value = col; pick.tabIndex = -1;
-    bNames.after(pick);
+    let col = LS.get('bqr-bname-col') || '#1e1e1e', size = Math.min(3, Math.max(0.4, +LS.get('bqr-bname-size') || 1));
+    const pop = document.createElement('div'); pop.className = 'bnpop glass'; pop.hidden = true;
+    pop.innerHTML = `<b>Надписи блоков</b>
+      <label><span>Цвет</span><input type="color" class="bn-col"></label>
+      <label><span>Размер</span><input type="range" class="bn-size" min="0.4" max="3" step="0.1"><i class="bn-sv"></i></label>`;
+    document.body.appendChild(pop);
+    const pick = pop.querySelector('.bn-col'), rng = pop.querySelector('.bn-size'), sv = pop.querySelector('.bn-sv');
+    pick.value = col; rng.value = size; sv.textContent = Math.round(size * 100) + '%';
     const paint = () => { if (dot) dot.style.background = col; };
     paint();
-    const set = on => {
-      bNames.classList.toggle('on', on);
-      viewer.setBlockNames(on, col);
-      if (on && !(viewer.nameGroup && viewer.nameGroup.children.length)) toast('В модели не нашлось блоков с именами (ШК-1, ШК-2…). Имена берутся из групп модели в Базисе.', 4600);
+    const on = () => bNames.classList.contains('on');
+    const set = v => {
+      bNames.classList.toggle('on', v);
+      viewer.setBlockNames(v, col, size);
+      if (v && !(viewer.nameGroup && viewer.nameGroup.children.length)) toast('В модели не нашлось блоков с именами (ШК-1, ШК-2…). Имена берутся из групп модели в Базисе.', 4600);
     };
+    const place = () => { const r = bNames.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 248, r.right - 240)) + 'px'; pop.style.bottom = (innerHeight - r.top + 10) + 'px'; };
+    const closePop = e => { if (!pop.contains(e.target) && e.target !== dot) { pop.hidden = true; document.removeEventListener('pointerdown', closePop, true); } };
     bNames.onclick = e => {
-      if (e.target === dot) { e.stopPropagation(); try { pick.showPicker(); } catch { pick.click(); } return; }
-      set(!bNames.classList.contains('on'));
+      if (e.target === dot) {
+        e.stopPropagation(); pop.hidden = !pop.hidden;
+        if (!pop.hidden) { place(); if (!on()) set(true); document.addEventListener('pointerdown', closePop, true); }
+        return;
+      }
+      set(!on());
     };
-    pick.oninput = () => { col = pick.value; LS.set('bqr-bname-col', col); paint(); if (bNames.classList.contains('on')) viewer.setBlockNames(true, col); };
+    pick.oninput = () => { col = pick.value; LS.set('bqr-bname-col', col); paint(); if (on()) viewer.setBlockNames(true, col, size); };
+    let t = 0;
+    rng.oninput = () => { size = +rng.value; sv.textContent = Math.round(size * 100) + '%'; LS.set('bqr-bname-size', String(size)); clearTimeout(t); t = setTimeout(() => { if (on()) viewer.setBlockNames(true, col, size); }, 60); };
   }
   const bFit = $('#bFit');
   if (bFit) bFit.onclick = e => {

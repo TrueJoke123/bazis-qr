@@ -82,7 +82,7 @@ export function groupSame(list) {
 export function baseLogo() {
   const rh = (cy, c) => `<path d="M6 ${cy}L40 ${cy + 15}L74 ${cy}L40 ${cy - 15}Z" fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round"/>`;
   return `<svg class="sc-logo sc-blogo" viewBox="0 0 250 80" aria-label="KONTUR">${rh(58, '#e8399f')}${rh(40, '#7c4ddb')}${rh(22, '#0aa6c2')}`
-    + `<text x="86" y="52" font-size="31" font-weight="700" letter-spacing="3" fill="#111" font-family="Arial, sans-serif">KONTUR</text></svg>`;
+    + `<text x="86" y="53" font-size="38" letter-spacing="3" fill="#111" font-family="'GOST A', 'Arial Narrow', Arial, sans-serif">KONTUR</text></svg>`;
 }
 // logo: data:-картинка мастера, 'base' — базовый знак, пусто — без логотипа.
 export const logoHtml = logo => !logo ? '' : logo === 'base' ? baseLogo() : `<img class="sc-logo" src="${esc(logo)}" alt="">`;

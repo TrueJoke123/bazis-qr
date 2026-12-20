@@ -170,8 +170,8 @@ export function renderAssembly(root, model, viewer, meta = {}) {
 
   const logo = meta.logo || 'base';                 // свой логотип мастера или базовый знак KONTUR
   const head = (n, title, sub, qrUrl, qrCap) => `
-    <div class="sc-head">${cfg.logo ? logoHtml(logo) : ''}<h1>${esc(title)}</h1><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Сборочный чертёж</div>
-      ${qrUrl && cfg.qr ? `<div class="sc-qr" title="${esc(qrUrl)}">${qrSvg(qrUrl)}<small>${esc(qrCap)}</small></div>` : ''}</div>
+    <div class="sc-head sc-asm"><div class="sc-l">${cfg.logo ? logoHtml(logo) : ''}</div><h1>${esc(title)}</h1><div class="sc-r"><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Сборочный чертёж</div>
+      ${qrUrl && cfg.qr ? `<div class="sc-qr" title="${esc(qrUrl)}">${qrSvg(qrUrl)}<small>${esc(qrCap)}</small></div>` : ''}</div></div>
     <div class="sc-sub">${sub}</div>`;
   const foot = n => `<div class="sc-foot">${n} / ${total}</div>`;
 
