@@ -170,8 +170,9 @@ export function initAnnotations(root, store) {
   // ---------- перекраска самого чертежа (23 линии/номера, 24 текст) ----------
   // Пары выноски: в callouts() <line> и <g> с номером идут в одном порядке, поэтому line[i] ↔ group[i].
   const calloutEls = sheet => {
-    const svg = sheet.querySelector('.sc-view svg.co'); if (!svg) return { lines: [], groups: [] };
-    return { lines: [...svg.querySelectorAll('line')], groups: [...svg.querySelectorAll('g')], dots: [...svg.querySelectorAll('circle.dot, circle.fdot')] };
+    // все картинки листа с выносками подряд (на листе их может быть несколько)
+    const S = [...sheet.querySelectorAll('svg.co')], all = q => S.flatMap(v => [...v.querySelectorAll(q)]);
+    return { lines: all('line'), groups: all('g'), dots: all('circle.dot, circle.fdot') };
   };
   const textEls = sheet => [...sheet.querySelectorAll('.sc-head h1, .sc-meta, .sc-sub, .sct td, .sct th, .sc-foot')];
   function applyColors(sheet, key) {
@@ -307,7 +308,7 @@ export function initAnnotations(root, store) {
   root.addEventListener('pointerdown', e => {
     if (!editing) return;
     const tip = e.target.closest('.anntip'), res = e.target.closest('.annres'), obj = e.target.closest('.annobj');
-    const cg = !obj && !tip && !res && (e.target.closest('.sc-view svg.co g') || e.target.closest('.sc-view svg.co circle.dot, .sc-view svg.co circle.fdot'));
+    const cg = !obj && !tip && !res && (e.target.closest('svg.co g') || e.target.closest('svg.co circle.dot, svg.co circle.fdot'));
     if (cg) {                                                   // тащим номер выноски (C) или её точку на детали (D)
       const sheet = cg.closest('.sc-sheet'), key = keyOf(sheet, sheets.indexOf(sheet)), svg = cg.ownerSVGElement;
       const E = calloutEls(sheet), isDot = cg.tagName.toLowerCase() === 'circle';
