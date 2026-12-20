@@ -82,7 +82,7 @@ export function groupSame(list) {
 export function baseLogo() {
   const rh = (cy, c) => `<path d="M6 ${cy}L40 ${cy + 15}L74 ${cy}L40 ${cy - 15}Z" fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round"/>`;
   return `<svg class="sc-logo sc-blogo" viewBox="0 0 250 80" aria-label="KONTUR">${rh(58, '#e8399f')}${rh(40, '#7c4ddb')}${rh(22, '#0aa6c2')}`
-    + `<text x="86" y="53" font-size="38" letter-spacing="3" fill="#111" font-family="'GOST A', 'Arial Narrow', Arial, sans-serif">KONTUR</text></svg>`;
+    + `<text x="86" y="53" font-size="38" letter-spacing="3" fill="#111" font-style="normal" font-family="'GOST A', 'Arial Narrow', Arial, sans-serif">KONTUR</text></svg>`;
 }
 // logo: data:-картинка мастера, 'base' — базовый знак, пусто — без логотипа.
 export const logoHtml = logo => !logo ? '' : logo === 'base' ? baseLogo() : `<img class="sc-logo" src="${esc(logo)}" alt="">`;
@@ -141,13 +141,13 @@ function flow(html) {
 }
 
 // Все данные о детали таблицами.
-function partInfo(p, qty, nums, glue) {
+function partInfo(p, qty, nums, glue, asm) {
   const row = (k, v) => v ? `<tr><td>${k}</td><td>${v}</td></tr>` : '';
   const g = p.gab, size = `${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}`;
   const b = p.bend, vm = p.outer && p.outer.length > 2;
   const lg = edgeLegend(p);
   const tbl = h => h.replace(/class="tbl/g, 'class="sct pd').replace(/<table>/g, '<table class="sct pd">');
-  const cut = cutoutTable(p) || '';
+  const cut = cutoutTable(p, false, !asm) || '';
   return `<table class="sct pd kv"><tbody>
     ${row('Позиция', nums.map(n => '№' + n).join(', '))}${row('Количество', qty + ' шт.')}
     ${row('Блок', p.block && p.block !== '—' ? esc(p.block) : '')}${row('Материал', esc(p.mat || ''))}
@@ -160,7 +160,7 @@ function partInfo(p, qty, nums, glue) {
     </tbody></table>
     ${lg.length ? `<h3>Кромка</h3><table class="sct pd"><thead><tr><th>Обозн.</th><th>Материал</th><th>Длина</th></tr></thead><tbody>${lg.map(m =>
       `<tr><td><span class="pd-e" style="background:${m.color}"></span>${esc(m.sign || '')}</td><td>${esc(m.mat || '')}${m.t ? ' · ' + mm1(m.t) + ' мм' : ''}</td><td>${fmtL(m.len)}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${isCurved(p) ? `<h3>Контур</h3>${tbl(contourTable(p))}${tbl(cut)}` : ''}
+    ${isCurved(p) ? (asm ? tbl(cut) : `<h3>Контур</h3>${tbl(contourTable(p))}${tbl(cut)}`) : ''}
     <h3>Отверстия${p.holes.length ? ' · ' + p.holes.length : ''}</h3>${tbl(holeTable(p))}
     <p class="pd-n">X, Y — от левого нижнего угла чертежа. Сплошные отверстия — на видимой пласти, пунктир — на обратной, жёлтые — в торец.</p>`;
 }
@@ -170,7 +170,7 @@ export function partSheets(p, meta) {
   const parts = meta.parts || [p], nums = parts.map(x => x.n).filter(n => n != null), glue = meta.glue;
   const name = `№${nums.length > 3 ? nums.slice(0, 3).join(', ') + '…' : nums.join(', ')} ${title1(p)}`;
   const sub = `${esc(p.mat || '')} · ${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)} · ${parts.length} шт.${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''}${p.bend ? ' · на чертеже развёртка' : ''}`;
-  const cols = flow(partInfo(p, parts.length, nums, glue));
+  const cols = flow(partInfo(p, parts.length, nums, glue, meta.doc === 'Сборочный чертёж'));
   const qr = meta.qr !== false && meta.partUrl ? meta.partUrl(p) : '';
   const sheet = (body, cls, more) => (n, total) => `<section class="sheet sc-sheet">${headHtml(n, total, name + (more ? ' (продолжение)' : ''), sub, meta, more ? '' : qr, 'Деталь в 3D')}
     <div class="sc-body ${cls}">${body}</div><div class="sc-foot">${n} / ${total}</div></section>`;

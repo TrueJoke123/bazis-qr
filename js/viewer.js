@@ -1717,6 +1717,68 @@ export class Viewer {
   }
 
   // Куда смотрит шкаф: ось и знак нормали лицевой стороны (по фасадам; нет фасадов — вперёд, +Z).
+  // Вид спереди блока для сборочного чертежа: контуры деталей (без фасадов) в плоскости лица шкафа
+  // и цепочки просветов между полками в каждом отсеке. SVG в миллиметрах; null — у блока нет полок.
+  frontSvg(block) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), Y = V(0, 1, 0);
+    const its = (this.items || []).filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && (it.part.block || '—') === block);
+    if (!its.length) return null;
+    const fac = this.facadeSet(), drw = new Set();
+    for (const mv of this.movers || []) if (mv.type === 'drawer') for (const it of mv.items) if (it.part) drw.add(it.part);
+    const B = new THREE.Box3(); its.forEach(it => B.union(it.box));
+    const fr = this._blockFront(its, fac, B);
+    const uOf = (x, z) => fr.axis === 'z' ? (fr.sign > 0 ? x : -x) : (fr.sign > 0 ? -z : z);
+    const dOf = (x, z) => fr.axis === 'z' ? z * fr.sign : x * fr.sign;
+    const rect = b => { const us = [uOf(b.min.x, b.min.z), uOf(b.max.x, b.max.z)]; return { u0: Math.min(...us), u1: Math.max(...us), y0: b.min.y, y1: b.max.y, d: Math.max(dOf(b.min.x, b.min.z), dOf(b.max.x, b.max.z)) }; };
+    const body = its.filter(it => !fac.has(it.part)).map(it => ({ ...rect(it.box), it }));
+    if (!body.length) return null;
+    // полки, дно, крыша — по геометрии (как внутренние размеры в 3D)
+    const exclRe = /планк|царг|цокол|карн|штап|уплотн|фальш|штанг|перекладин|рейл|труб/i;
+    const lv = body.filter(r => {
+      const p = r.it.part; if (drw.has(p)) return false;
+      const dir = p.m ? V(p.m[9], p.m[10], p.m[11]).normalize() : Y, sz = r.it.box.getSize(V(0, 0, 0));
+      return Math.abs(dir.y) >= 0.6 && sz.y < 60 && sz.x > 60 && sz.z > 60 && !exclRe.test(p.name || '');
+    }).sort((a, c) => a.y0 - c.y0);
+    if (lv.length < 3) return null;
+    const dims = [];
+    for (let i = 0; i < lv.length; i++) for (let j = i + 1; j < lv.length; j++) {
+      const yA = lv[i].y1, yB = lv[j].y0, gap = yB - yA;
+      if (gap < 20) continue;
+      let pieces = [[Math.max(lv[i].u0, lv[j].u0), Math.min(lv[i].u1, lv[j].u1)]];
+      if (pieces[0][1] - pieces[0][0] < 40) continue;
+      for (let k = 0; k < lv.length && pieces.length; k++) {
+        if (k === i || k === j) continue;
+        const l = lv[k]; if (l.y0 < yA - 1 || l.y1 > yB + 1) continue;
+        const next = [];
+        for (const [p0, p1] of pieces) { if (l.u1 <= p0 || l.u0 >= p1) { next.push([p0, p1]); continue; } if (l.u0 > p0) next.push([p0, l.u0]); if (l.u1 < p1) next.push([l.u1, p1]); }
+        pieces = next;
+      }
+      let best = null; for (const p of pieces) if (!best || p[1] - p[0] > best[1] - best[0]) best = p;
+      if (best && best[1] - best[0] >= 40) dims.push({ u: (best[0] + best[1]) / 2, y0: yA, y1: yB, gap });
+    }
+    if (!dims.length) return null;
+    const U0 = Math.min(...body.map(r => r.u0)), U1 = Math.max(...body.map(r => r.u1)), Y0 = Math.min(...body.map(r => r.y0)), Y1 = Math.max(...body.map(r => r.y1));
+    const W = U1 - U0, H = Y1 - Y0, S = Math.max(W, H), fs = Math.max(14, S * 0.024), m = fs * 4.5;
+    const X = u => (u - U0 + m).toFixed(1), Yp = y => (Y1 - y + m).toFixed(1), r0 = v => String(Math.round(v));
+    const tick = (x, y) => `<line x1="${(x - fs * 0.35).toFixed(1)}" y1="${(y + fs * 0.35).toFixed(1)}" x2="${(x + fs * 0.35).toFixed(1)}" y2="${(y - fs * 0.35).toFixed(1)}"/>`;
+    let g = '';
+    for (const r of body.slice().sort((a, c) => a.d - c.d))
+      g += `<rect x="${X(r.u0)}" y="${Yp(r.y1)}" width="${(r.u1 - r.u0).toFixed(1)}" height="${(r.y1 - r.y0).toFixed(1)}"/>`;
+    let dm = '';
+    for (const d of dims) {
+      const x = +X(d.u), ya = +Yp(d.y0), yb = +Yp(d.y1), ym = (ya + yb) / 2, tf = Math.min(fs, (ya - yb) * 0.45);
+      dm += `<line x1="${x}" y1="${ya}" x2="${x}" y2="${yb}"/>${tick(x, ya)}${tick(x, yb)}<text x="${(x - fs * 0.5).toFixed(1)}" y="${ym.toFixed(1)}" font-size="${tf.toFixed(1)}" transform="rotate(-90 ${(x - fs * 0.5).toFixed(1)} ${ym.toFixed(1)})">${r0(d.gap)}</text>`;
+    }
+    // габариты: ширина снизу, высота справа
+    const yb = +Yp(Y0) + fs * 2.2, xr = +X(U1) + fs * 2.2;
+    dm += `<line x1="${X(U0)}" y1="${yb}" x2="${X(U1)}" y2="${yb}"/>${tick(+X(U0), yb)}${tick(+X(U1), yb)}<text x="${((+X(U0) + +X(U1)) / 2).toFixed(1)}" y="${(yb - fs * 0.3).toFixed(1)}" font-size="${fs.toFixed(1)}">${r0(W)}</text>`;
+    dm += `<line class="ext" x1="${X(U0)}" y1="${Yp(Y0)}" x2="${X(U0)}" y2="${(yb + fs * 0.6).toFixed(1)}"/><line class="ext" x1="${X(U1)}" y1="${Yp(Y0)}" x2="${X(U1)}" y2="${(yb + fs * 0.6).toFixed(1)}"/>`;
+    dm += `<line x1="${xr}" y1="${Yp(Y0)}" x2="${xr}" y2="${Yp(Y1)}"/>${tick(xr, +Yp(Y0))}${tick(xr, +Yp(Y1))}<text x="${(xr - fs * 0.3).toFixed(1)}" y="${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)}" font-size="${fs.toFixed(1)}" transform="rotate(-90 ${(xr - fs * 0.3).toFixed(1)} ${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)})">${r0(H)}</text>`;
+    dm += `<line class="ext" x1="${X(U1)}" y1="${Yp(Y0)}" x2="${(xr + fs * 0.6).toFixed(1)}" y2="${Yp(Y0)}"/><line class="ext" x1="${X(U1)}" y1="${Yp(Y1)}" x2="${(xr + fs * 0.6).toFixed(1)}" y2="${Yp(Y1)}"/>`;
+    const vw = W + 2 * m, vh = H + 2 * m;
+    return { dims: dims.length, ratio: vh / vw, svg: `<svg class="fv" viewBox="0 0 ${vw.toFixed(1)} ${vh.toFixed(1)}" preserveAspectRatio="xMidYMid meet"><g class="fvb">${g}</g><g class="fvd">${dm}</g></svg>` };
+  }
+
   _blockFront(items, fac, B) {
     const c = B.getCenter(new THREE.Vector3());
     let ax = 0, az = 0, sx = 0, sz = 0;
@@ -2145,7 +2207,8 @@ export class Viewer {
         const owner = legOwner.get(id), known = owner && ownBlocks.has(owner);
         const ob = grp && !grp.drawer ? grp.block : b;
         const leg = !(grp && grp.drawer) && legRe.test((it.part.name || '') + ' ' + (it.part.path || '')) && (!b || (known ? owner === ob
-          : it.box.min.y <= box.min.y + 30 && c.x >= box.min.x && c.x <= box.max.x && c.z >= box.min.z && c.z <= box.max.z));
+          // и доходит до низа блока сверху: под навесным шкафом ножки нижнего не рисуем
+          : it.box.min.y <= box.min.y + 30 && it.box.max.y >= box.min.y - 40 && c.x >= box.min.x && c.x <= box.max.x && c.z >= box.min.z && c.z <= box.max.z));
         it.obj.visible = mineIt || leg;
         if (!it.obj.visible) continue;
         if (leg) box.union(it.box);

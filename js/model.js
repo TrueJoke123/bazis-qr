@@ -262,6 +262,7 @@ export const uSfx = () => UNIT === 'in' ? '' : ' мм';
 // Гнутая панель, чью форму Базис не отдал: контур приходит развёрткой (прямой полосой), а габарит —
 // уже согнутый. Если длина развёртки и габарит сходятся с одной дугой, сгибаем полосу по ней.
 // Не сходятся (прямые участки, несколько радиусов) — форму не выдумываем, остаётся плоской.
+const RAW_GEO = (() => { try { return localStorage.getItem('bqr-raw') === '1'; } catch { return false; } })();
 export function bendStrip(p, bb) {
   const m = p.m, g = p.gab, t = Math.abs(p.t || 0);
   if (!(t > 0) || p.loops.length !== 1) return null;
@@ -358,7 +359,7 @@ export function prepare(model) {
     p.L = Math.max(p.dw, p.dh); p.W = Math.min(p.dw, p.dh);
     if (meshZ) { [p.z0, p.ed] = meshZ; if (!(p.t > 0)) p.t = r1(meshZ[1]); }
     else [p.z0, p.ed] = pickZ(p, bb);
-    if (p.k === 'p' && !p.mesh && p.gab) p.mesh = bendStrip(p, bb);
+    if (p.k === 'p' && !p.mesh && p.gab && !RAW_GEO) p.mesh = bendStrip(p, bb);   // «Как в Базисе» — полосу не сгибаем
     p.holes = [];
     p.label = p.des || p.name || ('Деталь ' + (p.n || ''));
   }

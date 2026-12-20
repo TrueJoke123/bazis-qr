@@ -100,8 +100,8 @@ function viewBox(shot, labelOf, fLabelOf) {
 // ---------------- Настройки вида листов: общие — на устройстве, по блокам — ещё и по модели
 const VIEWS = [['isoR', '3/4 справа'], ['isoL', '3/4 слева'], ['front', 'Спереди'], ['back', 'Сзади'], ['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['cam', 'Как повёрнута 3D-модель']];
 const MODES = [['xray', 'Прозрачный'], ['color', 'В цвете'], ['line', 'Чёрно-белый']];
-const FLAGS = [['fac', 'Фасады'], ['furn', 'Фурнитура и крепёж'], ['pCall', 'Номера деталей'], ['fCall', 'Номера фурнитуры'], ['pTab', 'Таблица деталей'], ['fTab', 'Таблица фурнитуры'], ['curv', 'Листы криволинейных деталей'], ['cover', 'Лист общего вида'], ['cuts', 'Разрезы фрезеровок и пазов'], ['qr', 'QR-код'], ['logo', 'Логотип']];
-const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true, cuts: true, lc: '', cc: '' };
+const FLAGS = [['fac', 'Фасады'], ['furn', 'Фурнитура и крепёж'], ['pCall', 'Номера деталей'], ['fCall', 'Номера фурнитуры'], ['pTab', 'Таблица деталей'], ['fTab', 'Таблица фурнитуры'], ['curv', 'Листы криволинейных деталей'], ['cover', 'Лист общего вида'], ['cuts', 'Разрезы фрезеровок и пазов'], ['front', 'Вид спереди с размерами полок'], ['qr', 'QR-код'], ['logo', 'Логотип']];
+const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true, cuts: true, front: true, lc: '', cc: '' };
 const HEX = /^#[0-9a-f]{6}$/i;
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } };
@@ -114,6 +114,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   const cfg = { ...DEF, ...load('bqr-asm') }, mkey = 'bqr-asm:' + (model.name || ''), per = { off: [], view: {}, dir: {}, del: [], ...load(mkey) };
   if (!per.dir || typeof per.dir !== 'object') per.dir = {};
   if (!Array.isArray(per.del)) per.del = [];
+  if (!Array.isArray(per.extra)) per.extra = [];     // пустые листы: { id, after, title }
   const isDir = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
   const own = (model.own || []).filter(p => !isRoom(p));
   const all = (model.blocks || []).filter(b => b && b !== '—' && own.some(p => p.block === b));
@@ -296,6 +297,13 @@ export function renderAssembly(root, model, viewer, meta = {}) {
           <div class="sc-tabs">${partTbl(right, ' (продолжение)')}${glueTbl}${furnTbl}</div></div>
         ${foot(nn)}</section>` });
     }
+    // вид спереди блока с полками (без фасадов): просветы между полками в каждом отсеке и габариты
+    if (cfg.front && key === b && viewer && viewer.frontSvg) {
+      let fv = null; try { fv = viewer.frontSvg(b); } catch (e) { console.warn('front view', e); }
+      if (fv) sheets.push({ id: 'f:' + key, title: `${label} — вид спереди`, f: nn => `<section class="sheet sc-sheet">
+        ${head(nn, `${label} — вид спереди`, sub() + ' · без фасадов, размеры — просветы между полками, мм', qr, '3D-сборка блока')}
+        <div class="sc-body solo"><div class="sc-front">${fv.svg}</div></div>${foot(nn)}</section>` });
+    }
     // разрезы фрезеровок, пазов и выборок деталей блока (по 3D-сетке детали) — отдельными листами
     if (cfg.cuts) {
       const cards = [];
@@ -332,7 +340,21 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     });
   });
   // «Удалить страницу»: удалённые листы не рисуются и не печатаются, нумерация — по оставшимся.
-  const built = (cfg.cover ? cover : []).concat(sheets);
+  // Лист «Рендер» — в конце; не нужен — «Удалить страницу». QR открывает картинку рендера на телефоне.
+  const rnd = (meta.render && meta.render()) || {};
+  const subM = `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''}`;
+  sheets.push({ id: 'render', title: 'Рендер: ' + model.name, render: true, f: nn => `<section class="sheet sc-sheet">${head(nn, 'Рендер: ' + model.name, subM, rnd.url && rnd.shared ? meta.renderUrl : '', 'Рендер на телефоне')}
+    <div class="sc-body solo">${rnd.url ? `<div class="sc-rnd"><img src="${rnd.url}" alt="Рендер"></div>${rnd.shared ? '' : '<p class="muted noprint sc-rnote">Рендер сохранён только в этом браузере: QR появится, когда владелец модели добавит рендер в чертёж.</p>'}`
+      : `<div class="sc-rnd ph"><div class="noprint"><p>Рендера пока нет. Сделайте его — картинка встанет на этот лист.</p><button type="button" class="primary" data-a="photo">📷 Сделать рендер</button><p class="muted">Не нужен — удалите лист кнопкой «🗑 Удалить страницу».</p></div></div>`}</div>${foot(nn)}</section>` });
+  let built = (cfg.cover ? cover : []).concat(sheets);
+  // Пустые листы (п.2): со своей шапкой, нумерацией и QR на 3D-модель; вставляются после выбранного листа.
+  for (const x of per.extra) {
+    if (!x || !x.id) continue;
+    const T = x.title || 'Лист', bl = { id: x.id, title: T, blank: true, f: nn => `<section class="sheet sc-sheet">${head(nn, T, subM, meta.url, '3D-модель')}
+      <div class="sc-body solo sc-empty"></div>${foot(nn)}</section>` };
+    const at = built.findIndex(sh => sh.id === x.after);
+    built.splice(at < 0 ? built.length : at + 1, 0, bl);
+  }
   const gone = built.filter(sh => per.del.includes(sh.id)), shown = built.filter(sh => !per.del.includes(sh.id));
   const nums = new Map(shown.map((sh, i) => [sh.id, i + 1]));
   pageOf = id => nums.get(id) || 0;
@@ -342,6 +364,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     out.push(`<div class="sc-tools noprint" data-i="${i}"><span class="muted">Лист ${i + 1}</span><span class="sp"></span>
       ${sh.rot != null && canRot ? `<button type="button" data-a="rot" title="Открыть этот блок на вкладке 3D, повернуть мышкой как нужно и применить к листу">⟳ Повернуть в модели</button>` : ''}
       ${sh.rot != null && isDir(per.dir[sh.rot]) ? `<button type="button" data-a="unrot" title="Вернуть ракурс из настроек «Вид чертежей»">↺ Обычный ракурс</button>` : ''}
+      ${sh.render ? `<button type="button" data-a="photo" title="Открыть окно рендера; готовую картинку — кнопкой «В сборочный чертёж»">📷 ${rnd.url ? 'Новый рендер' : 'Сделать рендер'}</button>` : ''}
+      ${sh.blank ? '<button type="button" data-a="ren" title="Название листа в шапке">✎ Название</button>' : ''}
+      <button type="button" data-a="blank" title="Добавить пустой лист после этого: шапка, номер и QR — как у остальных">＋ Пустой лист</button>
       <button type="button" data-a="dxf" title="Сохранить этот лист файлом DXF для AutoCAD (мм, 1:1 к листу A4). 3D-вид — контурами деталей">⬇ DXF</button>
       <button type="button" data-a="del" class="danger" title="Убрать лист из чертежа и печати. Вернуть можно кнопкой вверху">🗑 Удалить страницу</button></div>`);
     out.push(sh.f(i + 1));
@@ -361,7 +386,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     again();
   };
   { const c = set.querySelector('#asmCol'); if (c) c.onclick = () => { cfg.lc = ''; cfg.cc = ''; again(); }; }
-  set.querySelector('#asmReset').onclick = () => { Object.assign(cfg, DEF); per.off = []; per.view = {}; per.dir = {}; per.del = []; again(); };
+  set.querySelector('#asmReset').onclick = () => { Object.assign(cfg, DEF); per.off = []; per.view = {}; per.dir = {}; per.del = []; per.extra = []; again(); };
   // удалённые листы: сколько и вернуть
   const delBox = root.querySelector('#asmDel');
   if (gone.length) {
@@ -375,8 +400,25 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     };
   }
   root.querySelector('.sc').addEventListener('click', e => {
+    const ph = e.target.closest('.sc-rnd [data-a="photo"]');
+    if (ph) { if (meta.photo) meta.photo(); return; }
     const b = e.target.closest('.sc-tools button'); if (!b) return;
     const sh = shown[+b.closest('.sc-tools').dataset.i]; if (!sh) return;
+    if (b.dataset.a === 'photo') { if (meta.photo) meta.photo(); return; }
+    if (b.dataset.a === 'blank') {
+      const used = new Set(built.map(x => x.title)); let k = 1; while (used.has('Лист ' + k)) k++;
+      per.extra.push({ id: 'b:' + Date.now().toString(36), after: sh.id, title: 'Лист ' + k }); again(); return;
+    }
+    if (b.dataset.a === 'ren') {
+      const x = per.extra.find(o => o.id === sh.id); if (!x) return;
+      const t = prompt('Название листа', x.title || ''); if (t == null) return;
+      const used = new Set(built.filter(o => o.id !== sh.id).map(o => o.title));
+      x.title = t.trim() || x.title; if (used.has(x.title)) x.title += ' (2)'; again(); return;
+    }
+    if (b.dataset.a === 'del' && sh.blank) {
+      if (!confirm(`Удалить пустой лист «${sh.title}»?`)) return;
+      per.extra = per.extra.filter(o => o.id !== sh.id); again(); return;
+    }
     if (b.dataset.a === 'del') {
       if (!confirm(`Удалить лист «${sh.title}» из чертежа? Вернуть его можно кнопкой «Вернуть» вверху.`)) return;
       per.del = per.del.filter(x => x !== sh.id).concat(sh.id); again();

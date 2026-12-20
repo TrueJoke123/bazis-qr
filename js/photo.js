@@ -25,9 +25,17 @@ export function lightOf(key, lp) {
   return { ...L, s: (0.5 - x) * 1.8, h: 0.08 + (1 - y) * 0.95, d: 0.2 + 0.5 * (1 - Math.min(1, Math.abs(x - 0.5) * 2)), i: L.i * k, env: L.env * Math.min(1.4, 0.6 + 0.4 * k) };
 }
 // Вращение/приближение вида в окне рендера: от позы (или готового ракурса) — новая поза вокруг центра изделия.
-export function orbitPose(v, view, pose, ar, dYaw, dPitch, zoom) {
+// pan — сдвиг вида [вправо, вверх] в долях высоты кадра: камера и точка, вокруг которой вращаем, смещаются вместе.
+export function orbitPose(v, view, pose, ar, dYaw, dPitch, zoom, pan) {
   const cam = photoCam(v, view, ar, pose);
-  const c = v.visibleBox().getCenter(new THREE.Vector3());
+  const own = !(VIEWS[view] || {}).d && pose && Array.isArray(pose.t);
+  const c = own ? new THREE.Vector3().fromArray(pose.t) : v.visibleBox().getCenter(new THREE.Vector3());
+  if (pan && (pan[0] || pan[1])) {
+    const e = cam.matrixWorld.elements, X = new THREE.Vector3(e[0], e[1], e[2]), Y = new THREE.Vector3(e[4], e[5], e[6]);
+    const k = cam.position.distanceTo(c) * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const sh = X.multiplyScalar(-pan[0] * k).add(Y.multiplyScalar(pan[1] * k));
+    c.add(sh); cam.position.add(sh);
+  }
   const off = cam.position.clone().sub(c);
   const sp = new THREE.Spherical().setFromVector3(off);
   sp.theta -= dYaw; sp.phi = Math.min(Math.PI - 0.06, Math.max(0.06, sp.phi - dPitch));
@@ -35,7 +43,7 @@ export function orbitPose(v, view, pose, ar, dYaw, dPitch, zoom) {
   cam.position.copy(c).add(new THREE.Vector3().setFromSpherical(sp));
   cam.up.set(0, 1, 0); cam.lookAt(c);
   cam.near = Math.max(1, sp.radius / 100); cam.far = Math.max(cam.far, sp.radius * 20);
-  return { p: cam.position.toArray(), q: cam.quaternion.toArray(), f: cam.fov, n: cam.near, x: cam.far };
+  return { p: cam.position.toArray(), q: cam.quaternion.toArray(), f: cam.fov, n: cam.near, x: cam.far, t: c.toArray() };
 }
 export const VIEWS = {
   cur: { name: 'Свой вид' },

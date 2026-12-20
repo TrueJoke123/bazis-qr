@@ -299,9 +299,9 @@ export function cornerAngles(p, mirror = false) {
   return res;
 }
 
-export function cutoutTable(p, mirror = false) {
+export function cutoutTable(p, mirror = false, corners = true) {
   const zs = cutoutsOf(p, mirror);
-  const ca = cornerAngles(p, mirror);
+  const ca = corners ? cornerAngles(p, mirror) : [];
   let h = '';
   if (zs.length) h += `<h3>Вырезы</h3><table class="tbl"><thead><tr><th>№</th><th>Тип</th><th>X от левого края</th><th>Y от нижнего края</th><th>Ширина</th><th>Высота</th><th>До правого</th><th>До верхнего</th></tr></thead><tbody>` +
     zs.map((z, i) => `<tr><td>${i + 1}</td><td>${z.circle ? 'Круглый Ø' + fmtL(z.w) : 'Фигурный'}</td><td>${fmtL(z.u0)}</td><td>${fmtL(z.v0)}</td><td>${fmtL(z.w)}</td><td>${fmtL(z.h)}</td><td>${fmtL(viewMap(p, mirror).W - z.u1)}</td><td>${fmtL(viewMap(p, mirror).H - z.v1)}</td></tr>`).join('') + '</tbody></table>';

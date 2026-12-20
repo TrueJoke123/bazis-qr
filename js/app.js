@@ -10,6 +10,24 @@ import { applyLayout, startLayoutEdit } from './layout.js';
 import { makeOrb, mountOrbs } from './orb.js';
 import { startTour, MODEL_STEPS, HOME_STEPS } from './tour.js';
 import { drillSheet, hasDrill } from './drill.js';
+import * as TK from './ticker.js';
+import { renderCutting } from './cutting.js';
+try { TK.startTicker(); } catch (e) { console.warn('ticker', e); }
+// Приложение (PWA, п.1): сервис-воркер и кнопка «Установить приложение», когда браузер это разрешает
+// (Chrome, Edge, Яндекс на Android, Windows, Mac). Установленное приложение открывается без строки адреса.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) {
+  try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch { /* без приложения */ }
+}
+let installEv = null;
+addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); installEv = e;
+  const acts = document.querySelector('header.top .actions'); if (!acts || document.getElementById('appBtn')) return;
+  const b = document.createElement('button'); b.id = 'appBtn'; b.className = 'btn ghost'; b.title = 'Установить KONTUR как приложение на этот компьютер, планшет или телефон';
+  b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span>Приложение</span>';
+  b.onclick = async () => { if (!installEv) return; installEv.prompt(); const r = await installEv.userChoice.catch(() => null); if (r && r.outcome === 'accepted') b.remove(); installEv = null; };
+  acts.prepend(b);
+});
+addEventListener('appinstalled', () => { const b = document.getElementById('appBtn'); if (b) b.remove(); });
 
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -1509,7 +1527,8 @@ function showTab(t) {
   if (t === 'spec') renderSpec();
   if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
   if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'KONTUR',
-    logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), tab: x => showTab(x) });
+    logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), tab: x => showTab(x),
+    render: getRender, renderUrl: modelUrl(false) + '&render=1', photo: () => openPhotoRender() });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
   if (t === 'detail') renderDetail($('#tab-detail'), model, { logo: drawLogo(), partUrl, detUrl: CLIENT ? '' : modelUrl(false) + '&tab=detail', check: {
@@ -1517,6 +1536,7 @@ function showTab(t) {
     toggle: (ns, on) => { const c = store.get(ckKey(), {}); for (const n of ns) { if (on) c[n] = Date.now(); else delete c[n]; } store.set(ckKey(), c); if (current === 'check') refreshCheck(); },
   } });
   if (t === 'glass' || t === 'mirror') renderBlank($('#tab-' + t), model, t, blankCtx());
+  if (t === 'cut') renderCutting($('#tab-cut'), model, { logo: drawLogo() });
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
   history.replaceState(null, '', u);
@@ -2249,6 +2269,7 @@ async function openModel(id, opts = {}) {
   const savedMode = store.get('bqr-mode', 'color');
   setMode(savedMode === 'xray' || savedMode === 'mats' ? 'xray' : 'color');
   $('#bShadow').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setShadows(e.currentTarget.classList.contains('on')); };
+  { const r = $('#bRaw'); if (r) { r.classList.toggle('on', LS.get('bqr-raw') === '1'); r.onclick = () => { LS.set('bqr-raw', LS.get('bqr-raw') === '1' ? '0' : '1'); location.reload(); }; } }
   $('#bGrid').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setGrid(e.currentTarget.classList.contains('on')); };
   // Подиум по умолчанию выключен; выбор пользователя запоминаем на этом устройстве.
   { const bp = $('#bPodium'); if (bp) {
@@ -2446,6 +2467,7 @@ async function openModel(id, opts = {}) {
   const d = +params.get('d');
   current = '';
   showTab(params.get('tab') || '3d');
+  if (params.get('render')) setTimeout(showRenderLink, 1200);
   if (!(d && model.byN.get(d)) && viewer.intro) { viewer.intro(220); if (CLIENT) setTimeout(() => viewer.spin(true), 1700); }
   // подсказки по экрану — один раз, при первом открытии модели на этом устройстве
   setTimeout(() => { if (current === '3d' && $('#dlg').hidden) startTour(MODEL_STEPS, { key: 'kontur-tour-model' }); }, 2200);
@@ -2469,10 +2491,24 @@ async function openModel(id, opts = {}) {
 async function drawMsg(box) {
   box.innerHTML = `<div class="loading" style="position:static;padding:40px">${DOTS}</div>`;
   let mt = null, list = [], err = '';
-  try { [mt, list] = await Promise.all([api.getSetting('maint').catch(() => null), api.listBroadcasts()]); } catch (x) { err = x.message || String(x); }
+  let tk = null;
+  try { [mt, list, tk] = await Promise.all([api.getSetting('maint').catch(() => null), api.listBroadcasts(), api.getSetting('ticker').catch(() => null)]); } catch (x) { err = x.message || String(x); }
   mt = { on: false, text: '', ...(mt || {}) };
+  tk = TK.tickerNorm(tk);
+  const dl = v => { const d = v ? new Date(v) : null; return d && isFinite(d) ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; };
   const who = id => id ? (id === me.id ? 'только вам (проверка)' : 'одному пользователю') : 'всем';
   box.innerHTML = `<div class="admmsg">
+    <section class="folder" id="tkBox"><h2>Бегущая строка</h2>
+      <p class="muted">Строка бежит в шапке всех страниц сайта, по центру, шрифтом ГОСТ А. Появляется у пользователей в течение 2 минут.</p>
+      <p class="mtstate ${TK.tickerActive(tk) ? 'on' : ''}">${TK.tickerActive(tk) ? '● Сейчас показывается у всех' : tk.on ? '○ Включена, но сейчас вне времени показа' : '○ Выключена'}</p>
+      <textarea id="tkText" rows="2" maxlength="600" placeholder="Текст бегущей строки">${esc(tk.text)}</textarea>
+      <div class="tkrow"><label>Цвет <input type="color" id="tkColor" value="${tk.color}"></label>
+        <label>Скорость <input type="range" id="tkSpeed" min="10" max="300" step="5" value="${tk.speed}"> <span id="tkSpv">${tk.speed}</span> пикс/с</label></div>
+      <div class="tkrow"><label>Показывать с <input type="datetime-local" id="tkFrom" value="${dl(tk.from)}"></label>
+        <label>по <input type="datetime-local" id="tkTo" value="${dl(tk.to)}"></label><span class="muted">Пусто — без ограничения.</span></div>
+      <div class="frow"><button class="btn" id="tkPrev" type="button">Предпросмотр (только у вас)</button><span class="sp"></span>
+        ${tk.on ? '<button class="btn" id="tkSave" type="button">Сохранить</button><button class="btn grad" id="tkOff" type="button">Выключить</button>' : '<button class="btn grad" id="tkOn" type="button">Включить у всех</button>'}</div>
+    </section>
     <section class="folder"><h2>Технические работы</h2>
       <p class="muted">Пока включено, у всех, кто сейчас на сайте, всплывает окно с этим текстом (появляется в течение 30 секунд). Закрыть его можно — через 10 минут покажется снова. Выключите, когда закончите: у пользователей окно пропадёт, а если сайт обновился, им предложат обновить страницу.</p>
       <p class="mtstate ${mt.on ? 'on' : ''}">${mt.on ? '● Окно техработ сейчас ВКЛЮЧЕНО у всех' : '○ Выключено'}</p>
@@ -2497,6 +2533,17 @@ async function drawMsg(box) {
       : '<p class="muted">Сообщений пока не было.</p>'}
     </section></div>`;
   const q = s => box.querySelector(s);
+  const tkVal = on => ({ on, text: q('#tkText').value.trim(), color: q('#tkColor').value, speed: +q('#tkSpeed').value,
+    from: q('#tkFrom').value ? new Date(q('#tkFrom').value).toISOString() : '', to: q('#tkTo').value ? new Date(q('#tkTo').value).toISOString() : '' });
+  q('#tkSpeed').oninput = e => { q('#tkSpv').textContent = e.target.value; };
+  q('#tkPrev').onclick = () => { if (!q('#tkText').value.trim()) { toast('Напишите текст строки'); return; } TK.showTicker(tkVal(true), true); toast('Предпросмотр в шапке — только у вас', 2500); };
+  const setTk = async (on, msg) => {
+    const v = tkVal(on); if (on && !v.text) { toast('Напишите текст строки'); return; }
+    try { await api.setSetting('ticker', v); TK.showTicker(v); toast(msg); drawMsg(box); } catch (x) { toast('Ошибка: ' + (x.message || x)); }
+  };
+  if (q('#tkOn')) q('#tkOn').onclick = () => setTk(true, '✓ Бегущая строка включена');
+  if (q('#tkOff')) q('#tkOff').onclick = () => setTk(false, '✓ Бегущая строка выключена');
+  if (q('#tkSave')) q('#tkSave').onclick = () => setTk(true, '✓ Бегущая строка сохранена');
   const mtText = () => q('#mtText').value.trim();
   q('#mtPrev').onclick = () => showMaint(mtText(), true);
   const setMt = async (on, msg) => {
@@ -2944,7 +2991,8 @@ function saveRev(patch, R0 = REV) {
     if (!d.steps || !d.steps.length) { d.steps = []; d.intro = ''; }
     for (const k of ['anim', 'see']) if (!d[k] || !d[k].length) delete d[k];
     if (!d.blank || !Object.keys(d.blank).length) delete d.blank;
-    const val = d.steps.length || d.anim || d.see || d.blank ? d : null;
+    if (!d.render) delete d.render;
+    const val = d.steps.length || d.anim || d.see || d.blank || d.render ? d : null;
     await api.setReview(R0.id, val);
     R0.data = val;
   };
@@ -2959,6 +3007,41 @@ function saveLater(key, get, ok) {
     try { await saveRev({ [key]: get() }, R0); toast(ok); }
     catch (e) { toast('Не сохранилось: ' + e.message); }
   }, 900);
+}
+// Рендер для листа «Рендер» сборочного чертежа: владелец и админ — в модель (виден по QR), остальные — в браузер.
+const renderKey = () => 'bqr-render:' + (model.id || model.name || '');
+function getRender() {
+  const inM = REV.data && REV.data.render;
+  if (REV.edit && REV.id) return { url: inM || '', shared: !!inM };
+  const loc = store.get(renderKey(), '');
+  return loc ? { url: loc, shared: false } : { url: inM || '', shared: !!inM };
+}
+function shrinkJpeg(src, max = 1600) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => {
+      let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, max / Math.max(w, h)); w = Math.round(w * k); h = Math.round(h * k);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+      res(cv.toDataURL('image/jpeg', 0.82));
+    };
+    im.onerror = () => rej(new Error('картинка не открылась')); im.src = src;
+  });
+}
+async function putRender(src) {
+  const url = await shrinkJpeg(src);
+  if (REV.edit && REV.id) { await saveRev({ render: url }); toast('✓ Рендер добавлен в сборочный чертёж и в модель', 3000); }
+  else { store.set(renderKey(), url); toast('✓ Рендер добавлен в сборочный чертёж (в этом браузере)', 3000); }
+}
+// Ссылка из QR листа «Рендер»: показать картинку на весь экран.
+function showRenderLink() {
+  const r = getRender();
+  if (!r.url) { toast('Рендер для этой модели ещё не сделан', 3000); return; }
+  const lb = document.createElement('div'); lb.className = 'ph-lb';
+  lb.innerHTML = '<img alt="Рендер"><button class="ph-lbx" title="Закрыть">✕</button>';
+  lb.querySelector('img').src = r.url;
+  lb.onclick = () => lb.remove();
+  document.body.appendChild(lb);
 }
 // Правки бланков: владелец и админ пишут в модель, остальные — только в свой браузер.
 function blankCtx() {
@@ -3516,7 +3599,7 @@ async function openPhotoRender() {
     <div class="ph-view"></div>
     <div class="ph-foot"><div class="ph-bar"><i></i></div><span class="ph-st"></span><span class="sp"></span>
       <button class="ph-go primary">Начать</button><button class="ph-stop" hidden>Готово сейчас</button>
-      <button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-one" hidden>4 файла</button><button class="ph-again" hidden>Ещё раз</button></div>
+      <button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-one" hidden>4 файла</button><button class="ph-again" hidden>Ещё раз</button><button class="ph-asm" hidden title="Поставить эту картинку на лист «Рендер» сборочного чертежа">В сборочный чертёж</button></div>
   </div>`;
   const el = s => m.querySelector(s), view = el('.ph-view'), bar = el('.ph-bar i'), st = el('.ph-st');
   const setQ = k => { q = k; store.set('bqr-photo-q', k); m.querySelectorAll('.ph-q button').forEach(b => b.classList.toggle('on', b.dataset.q === k)); };
@@ -3623,14 +3706,14 @@ async function openPhotoRender() {
     m.querySelectorAll('.ph-n button').forEach(b => b.classList.toggle('on', (b.dataset.n === '4') === four));
     view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('on', four && +c.dataset.i === cur));
   };
-  const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + 'Вид крутите мышкой или пальцем, колёсико или ± — приближение'
+  const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + 'Вид крутите мышкой или пальцем, колёсико или ± — приближение, правая кнопка мыши, Shift или стрелки — сдвиг'
     + (list().some(i => sc[i].light === 'custom') ? ', «солнце» — откуда свет' : '');
   const reset = () => { urls = []; got = []; view.classList.remove('res'); st.textContent = hint(); bar.style.width = '0%'; show('.ph-go'); placeAll(); };
   const build = () => {
     if (!four) cur = 0;
     view.classList.toggle('four', four);
     view.innerHTML = list().map(i => `<div class="ph-cell" data-i="${i}"><div class="ph-pic"></div><div class="ph-glow" hidden></div><div class="ph-sun" hidden title="Источник света — перетащите"></div>
-      <span class="ph-zm"><button data-z="0.85" title="Приблизить">+</button><button data-z="1.18" title="Отдалить">−</button></span><div class="ph-cap"></div></div>`).join('');
+      <span class="ph-zm"><button data-z="0.85" title="Приблизить">+</button><button data-z="1.18" title="Отдалить">−</button><button data-p="-1,0" title="Сдвинуть влево">←</button><button data-p="1,0" title="Сдвинуть вправо">→</button><button data-p="0,1" title="Сдвинуть вверх">↑</button><button data-p="0,-1" title="Сдвинуть вниз">↓</button></span><div class="ph-cap"></div></div>`).join('');
     view.querySelectorAll('.ph-cell').forEach(setupCell);
     list().forEach(preview); sync(); reset();
   };
@@ -3639,8 +3722,8 @@ async function openPhotoRender() {
   // ---- свой вид в каждом окне (п.30): тянуть — вращение вокруг изделия, колёсико/± — приближение
   const ar = () => { const s = v.renderer.domElement; return s.width / s.height || 1.6; };
   let raf = 0, pend = null;
-  const orbit = (i, dYaw, dPitch, zoom) => {
-    poses[i] = orbitPose(v, sc[i].view, poseFor(i), ar(), dYaw, dPitch, zoom);
+  const orbit = (i, dYaw, dPitch, zoom, pan) => {
+    poses[i] = orbitPose(v, sc[i].view, poseFor(i), ar(), dYaw, dPitch, zoom, pan);
     if (sc[i].view !== 'cur') { sc[i].view = 'cur'; keep(); if (i === cur) sync(); }
     pend = i;
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pend != null) preview(pend); pend = null; });
@@ -3650,24 +3733,28 @@ async function openPhotoRender() {
     const i = +c.dataset.i, pic = c.querySelector('.ph-pic'), sun = c.querySelector('.ph-sun');
     let drag = null, moved = false;
     pic.addEventListener('pointerdown', e => {
-      if (sig || e.button > 0) return;
+      if (sig) return;
       if (four && cur !== i) { cur = i; sync(); }
       moved = false;
       if (got[i]) return;                                   // готовая картинка — по клику откроется на весь экран
-      drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; pic.setPointerCapture(e.pointerId); pic.classList.add('grab');
+      // левая кнопка — вращение; правая, средняя или Shift — сдвиг вида в любую сторону
+      drag = { x: e.clientX, y: e.clientY, id: e.pointerId, pan: e.button > 0 || e.shiftKey }; pic.setPointerCapture(e.pointerId); pic.classList.add('grab');
     });
     pic.addEventListener('pointermove', e => {
       if (!drag || e.pointerId !== drag.id) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       moved = true; drag.x = e.clientX; drag.y = e.clientY;
-      orbit(i, dx * 0.009, dy * 0.009, 1);
+      if (drag.pan || e.shiftKey) { const h = pic.getBoundingClientRect().height || 300; orbit(i, 0, 0, 1, [dx / h, dy / h]); }
+      else orbit(i, dx * 0.009, dy * 0.009, 1);
     });
+    pic.addEventListener('contextmenu', e => { if (!got[i]) e.preventDefault(); });
     const up = () => { drag = null; pic.classList.remove('grab'); };
     pic.addEventListener('pointerup', up); pic.addEventListener('pointercancel', up);
     pic.addEventListener('click', () => { if (!moved && got[i]) lbOpen(i); });
     pic.addEventListener('wheel', e => { if (sig || got[i]) return; e.preventDefault(); orbit(i, 0, 0, e.deltaY > 0 ? 1.1 : 0.91); }, { passive: false });
-    c.querySelectorAll('.ph-zm button').forEach(b => b.onclick = e => { e.stopPropagation(); if (sig) return; back(); orbit(i, 0, 0, +b.dataset.z); });
+    c.querySelectorAll('.ph-zm button').forEach(b => b.onclick = e => { e.stopPropagation(); if (sig) return; back();
+      if (b.dataset.p) { const [x, y] = b.dataset.p.split(',').map(Number); orbit(i, 0, 0, 1, [x * 0.08, y * 0.08]); } else orbit(i, 0, 0, +b.dataset.z); });
     c.addEventListener('click', () => { if (four && !sig && cur !== i) { cur = i; sync(); } });
     // солнце
     let sd = null;
@@ -3742,7 +3829,7 @@ async function openPhotoRender() {
       view.classList.add('res');
       bar.style.width = '100%';
       st.textContent = `Готово за ${Math.round((performance.now() - t0) / 1000)} с · нажмите на картинку, чтобы открыть во весь экран`;
-      show('.ph-png', '.ph-jpg', '.ph-again', ...(four ? ['.ph-one'] : []));
+      show('.ph-png', '.ph-jpg', '.ph-again', '.ph-asm', ...(four ? ['.ph-one'] : []));
       if (m.classList.contains('mini')) toast('✓ Рендер готов — нажмите «Рендер» внизу экрана', 4000);
     } catch (x) {
       if (all.cancel) return;
@@ -3751,6 +3838,10 @@ async function openPhotoRender() {
     } finally { sig = null; m.classList.remove('busy'); view.querySelectorAll('.now').forEach(c => c.classList.remove('now')); }
   };
   el('.ph-go').onclick = start;
+  el('.ph-asm').onclick = async () => {
+    const src = got[cur] || urls[0]; if (!src) return;
+    try { await putRender(src); if (current === 'assembly') showTab('assembly'); } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }
+  };
   el('.ph-again').onclick = () => { list().forEach(preview); reset(); };
   build();
 }

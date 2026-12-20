@@ -32,6 +32,8 @@ function farFromFaces(P, T, i, skip) {
 // pos — координаты вершин; idx — индексы треугольников (или null, если вершины уже идут тройками).
 // bent — гнутая панель: текстуру ведём по изгибу, а не проекцией.
 // → { position, normal, uv } по три вершины на треугольник и lines — отрезки контура.
+// «Как в Базисе» (п.7, кнопка в «Что показывать»): сетку не исправляем — «шипы» не убираем.
+const RAW = (() => { try { return localStorage.getItem('bqr-raw') === '1'; } catch { return false; } })();
 export function prepareSurface(pos, idx, bent) {
   const nc = idx ? idx.length : pos.length / 3;
   // 1. Сварка вершин с одинаковыми координатами (0,1 мм)
@@ -59,7 +61,7 @@ export function prepareSurface(pos, idx, bent) {
     T.push(a, b, d); N.push(nx / S, ny / S, nz / S); A.push(S); thin.push(S / L < 0.3 && L > 2);
   }
   // 2а. «Шип»: узкая длинная игла, остриё которой висит в стороне от всех других граней, — мусор Базиса
-  for (let t = A.length - 1; t >= 0; t--) {
+  for (let t = RAW ? -1 : A.length - 1; t >= 0; t--) {
     const v = [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]];
     if (!v.some(i => use[i] === 1)) continue;
     let L = 0;

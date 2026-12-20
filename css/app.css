@@ -863,7 +863,8 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sc-view svg.co g.f circle { stroke: #e8731a; fill: #fff7ed; }
 .sc-view svg.co g.f text { fill: #b93c05; }
 .sc-logo { max-width: 34mm; max-height: 15mm; object-fit: contain; flex: none; align-self: center; }
-.sc-blogo { width: 34mm; height: 11mm; }
+.sc-blogo { width: 34mm; height: 11mm; font-style: normal; }
+.sc-blogo text { font-style: normal; }
 .asmset { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 8px 12px; margin: 0 0 16px; }
 .asmset summary { cursor: pointer; font-weight: 600; }
 .sc-tools { width: 281mm; max-width: 100%; margin: 0 auto -10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
@@ -1622,7 +1623,7 @@ svg.cutsec .dt.l { text-anchor: start; }
 .photo-dlg .ph-sun::after { content: ''; position: absolute; inset: -7px; border-radius: 50%; border: 2px dashed rgba(255,201,60,.9); animation: phsun 6s linear infinite; }
 @keyframes phsun { to { transform: rotate(360deg); } }
 .photo-dlg.busy .ph-sun, .photo-dlg.busy .ph-glow, .photo-dlg .res .ph-sun, .photo-dlg .res .ph-glow { display: none; }
-.photo-dlg .ph-zm { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; z-index: 2; }
+.photo-dlg .ph-zm { position: absolute; right: 8px; bottom: 8px; display: grid; grid-template-columns: 30px 30px; gap: 4px; z-index: 2; }
 .photo-dlg .ph-zm button { width: 30px; height: 30px; padding: 0; border-radius: 9px; font-size: 18px; line-height: 1; background: rgba(0,0,0,.5); color: #fff; border: 0; }
 .photo-dlg .ph-zm button:hover { background: rgba(0,0,0,.7); }
 .photo-dlg.busy .ph-zm, .photo-dlg .res .ph-zm { display: none; }
@@ -1662,3 +1663,42 @@ svg.cutsec .dt.l { text-anchor: start; }
 .sc-head.sc-asm .sc-l { display: flex; align-items: center; min-width: 0; }
 .sc-head.sc-asm h1 { text-align: center; flex: none; max-width: 120mm; }
 .sc-head.sc-asm .sc-r { display: flex; align-items: flex-start; justify-content: flex-end; gap: 14px; min-width: 0; }
+
+/* Сборочный: лист «Рендер» и пустые листы */
+.sc-rnd { width: 100%; height: 100%; min-height: 150mm; display: flex; align-items: center; justify-content: center; }
+.sc-rnd img { max-width: 100%; max-height: 160mm; object-fit: contain; display: block; }
+.sc-rnd.ph { border: .8px dashed #bbb; text-align: center; color: #555; font-style: normal; font-family: system-ui, sans-serif; }
+.sc-rnd.ph button { margin: 6px 0; }
+.sc-rnote { text-align: center; font-size: 12px; font-style: normal; }
+.sc-empty { min-height: 150mm; }
+@media print { .sc-rnd.ph { border-color: #ddd; } }
+.sc-front { width: 100%; height: 158mm; display: flex; justify-content: center; }
+.sc-front svg.fv { width: 100%; height: 100%; }
+.fv .fvb rect { fill: #fff; stroke: #1b1f24; stroke-width: 1.1px; vector-effect: non-scaling-stroke; }
+.fv .fvd line { stroke: #1e5fd6; stroke-width: .8px; vector-effect: non-scaling-stroke; }
+.fv .fvd line.ext { stroke: #8aa6d8; stroke-width: .5px; }
+.fv .fvd text { fill: #1e3f9e; text-anchor: middle; font-family: var(--gost); font-style: italic; }
+
+/* Бегущая строка в шапке (п.6): текст и цвет — от администраторов, шрифт ГОСТ А */
+.ticker { flex: 1 1 220px; min-width: 140px; max-width: 46vw; margin: 0 auto; overflow: hidden; white-space: nowrap; position: relative; align-self: center;
+  font-family: var(--gost); font-style: normal; font-size: 18px; line-height: 1.5; color: var(--tk, #a855f7); text-shadow: 0 0 10px color-mix(in srgb, var(--tk, #a855f7) 45%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+.ticker-t { display: inline-block; padding-left: 100%; animation: tickerRun 20s linear infinite; will-change: transform; }
+.ticker:hover .ticker-t { animation-play-state: paused; }
+@keyframes tickerRun { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .ticker-t { animation-duration: 60s !important; } }
+@media (max-width: 760px) { .ticker { order: 9; flex-basis: 100%; max-width: none; font-size: 15px; } }
+@media print { .ticker { display: none; } }
+.tkrow { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 8px 0; }
+.tkrow label { display: flex; align-items: center; gap: 6px; }
+.tkrow input[type=color] { width: 42px; height: 30px; padding: 0; border: 0; background: none; }
+
+/* Раскрой (п.4) */
+.cut-body { flex: 1; display: grid; grid-template-columns: 1fr 34mm; gap: 4mm; align-items: start; margin-top: 2mm; }
+.cut-svg { width: 100%; max-height: 160mm; }
+.cut-svg .cut-sheet { stroke: #222; stroke-width: 3; }
+.cut-svg g rect { stroke: #333; stroke-width: 2.5; }
+.cut-svg text { text-anchor: middle; fill: #111; font-family: var(--gost); font-style: italic; }
+.cut-svg text.cut-dim { fill: #555; }
+.cut-list .sct { font-size: 9px; }
+.cut-n { font-size: 11px; color: #555; margin-top: 8px; }
