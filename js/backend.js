@@ -2,6 +2,16 @@
 // Вход по логину (почта по желанию), модели, посещения, админ.
 // Этот файл — единственное место, где сайт общается с базой.
 import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
+
+// Ссылка из письма «Сброс пароля». Supabase возвращает на сайт с #...type=recovery
+// (или с ошибкой, если ссылка устарела/уже использована) — иногда без нашего ?reset=1,
+// если адрес не в списке разрешённых. Запоминаем это ДО того, как клиент прочитает и сотрёт адрес.
+const _rq = new URLSearchParams((location.hash || '').replace(/^#/, '') + '&' + location.search.replace(/^\?/, ''));
+export const recovery = {
+  link: _rq.get('type') === 'recovery' || _rq.has('reset'),
+  error: (_rq.get('error_code') || _rq.get('error')) && /recover|otp|expired|access_denied|link/i.test(location.href)
+    ? (_rq.get('error_code') || _rq.get('error')) : ''
+};
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/+esm';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -64,6 +74,12 @@ export async function session() {
   return data.session || null;
 }
 export function onAuth(cb) { return sb.auth.onAuthStateChange((_e, s) => cb(s)); }
+// Вход по ссылке для смены пароля (событие приходит, даже если ?reset=1 потерялся).
+sb.auth.onAuthStateChange(e => {
+  if (e === 'PASSWORD_RECOVERY' && !recovery.link) { recovery.link = true; dispatchEvent(new Event('kontur-recovery')); }
+});
+// Есть ли сессия (после перехода по ссылке из письма — временная, для смены пароля).
+export async function hasSession() { const { data } = await sb.auth.getSession(); return !!data.session; }
 
 // Профиль текущего пользователя (логин, роль, блокировка, почта).
 export async function myProfile() {
@@ -98,7 +114,7 @@ export async function sendReset(login) {
   login = normLogin(login);
   const { data: email } = await sb.rpc('login_email', { p_login: login });
   if (!email || isSynth(email)) throw new Error('У этого аккаунта не указана почта — сбросить пароль письмом нельзя. Обратитесь к администратору.');
-  const redirectTo = location.origin + location.pathname + '?reset=1';
+  const redirectTo = location.origin + location.pathname.replace(/[^/]*$/, '') + '?reset=1';
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
   if (error) throw new Error(authError(error));
   return email;
@@ -114,12 +130,13 @@ export async function applyNewPassword(password) {
 // ---------------------------------------------------------------- модели
 // Список своих моделей (или, у админа, можно передать ownerId).
 // Колонка thumb (превью) есть, только если выполнен schema6.sql — иначе выбираем без неё.
-let hasThumb = true, hasPub = true;   // published — schema-feed.sql
+let hasThumb = true, hasPub = true, hasBf = true;   // published — schema-feed.sql, bfile_* — schema11.sql
 export async function listModels(ownerId) {
   const run = cols => { let q = sb.from('models').select(cols).order('updated_at', { ascending: false }); if (ownerId) q = q.eq('owner', ownerId); return q; };
-  const base = 'id,slug,name,ord,parts,share_code,views,updated_at';
-  const cols = () => base + (hasThumb ? ',thumb' : '') + (hasPub ? ',published' : '');
+  const base = 'id,owner,slug,name,ord,parts,share_code,views,updated_at';
+  const cols = () => base + (hasThumb ? ',thumb' : '') + (hasPub ? ',published' : '') + (hasBf ? ',bfile_name,bfile_size' : '');
   let { data, error } = await run(cols());
+  if (error && /bfile/.test(error.message)) { hasBf = false; ({ data, error } = await run(cols())); }
   if (error && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(cols())); }
   if (error && /thumb/.test(error.message)) { hasThumb = false; ({ data, error } = await run(cols())); }
   if (error) throw new Error(error.message);
@@ -137,8 +154,9 @@ export async function setThumb(id, thumb) {
 export async function listAllModels() {
   const run = cols => sb.from('models').select(cols).order('updated_at', { ascending: false });
   const base = 'id,owner,slug,name,ord,parts,share_code,views,updated_at,created_at';
-  const cols = () => base + (hasThumb ? ',thumb' : '') + (hasPub ? ',published' : '');
+  const cols = () => base + (hasThumb ? ',thumb' : '') + (hasPub ? ',published' : '') + (hasBf ? ',bfile_name,bfile_size' : '');
   let { data, error } = await run(cols());
+  if (error && /bfile/.test(error.message)) { hasBf = false; ({ data, error } = await run(cols())); }
   if (error && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(cols())); }
   if (error && /thumb/.test(error.message)) { hasThumb = false; ({ data, error } = await run(cols())); }
   if (error) throw new Error(error.message);
@@ -188,8 +206,69 @@ export async function saveModel(m) {
 }
 
 export async function deleteModel(id) {
+  // файл Базиса модели тоже убираем (если был)
+  try { const r = await bfileInfo(id); if (r && r.bfile_name) await sb.storage.from('bfiles').remove([bfPath(r.owner, r.id)]); } catch { /* не критично */ }
   const { error } = await sb.from('models').delete().eq('id', id);
   if (error) throw new Error(error.message);
+}
+
+// ---------------------------------------------------------------- файл Базиса (.b3d) у модели (schema11.sql)
+// Лежит в приватном хранилище «bfiles»: <владелец>/<id модели>.b3d. Владелец прикладывает и удаляет,
+// владелец и админ скачивают напрямую, по ссылке «Для конструктора» — через функцию bfile (проверяет код ссылки).
+const bfPath = (owner, id) => owner + '/' + id + '.b3d';
+export async function bfileInfo(id) {
+  const { data, error } = await sb.from('models').select('id,owner,name,bfile_name,bfile_size').eq('id', id).maybeSingle();
+  if (error) { if (/bfile/.test(error.message)) return null; throw new Error(error.message); }
+  return data;
+}
+export async function uploadBfile(row, file) {
+  if (!/\.b3d$/i.test(file.name)) throw new Error('Нужен файл Базиса с расширением .b3d');
+  if (file.size > 50 * 1048576) throw new Error('Файл больше 50 МБ');
+  const { error } = await sb.storage.from('bfiles').upload(bfPath(row.owner, row.id), file, { contentType: 'application/octet-stream', upsert: true });
+  if (error) throw new Error(/bucket|not found/i.test(error.message) ? 'Хранилище файлов Базиса ещё не включено на сервере.' : error.message);
+  const { error: e2 } = await sb.from('models').update({ bfile_name: file.name, bfile_size: file.size }).eq('id', row.id);
+  if (e2) throw new Error(e2.message);
+}
+export async function removeBfile(row) {
+  await sb.storage.from('bfiles').remove([bfPath(row.owner, row.id)]).catch(() => {});
+  const { error } = await sb.from('models').update({ bfile_name: null, bfile_size: null }).eq('id', row.id);
+  if (error) throw new Error(error.message);
+}
+const dlName = n => String(n || 'model').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'model';
+// Ссылка на скачивание (10 минут): своя модель/админ — по id; по ссылке «Для конструктора» — по коду.
+export async function bfileUrl(row) {
+  const { data, error } = await sb.storage.from('bfiles').createSignedUrl(bfPath(row.owner, row.id), 600, { download: dlName(row.bfile_name || row.name + '.b3d') });
+  if (error) throw new Error(error.message);
+  return data.signedUrl;
+}
+// mode 'info' → { name, size } или null; 'url' → { url }.
+export async function bfileByShare(code, mode = 'info') {
+  const { data, error } = await sb.functions.invoke('bfile', { body: { code, mode } });
+  if (error) throw new Error(mode === 'info' ? 'nofn' : 'Не удалось получить файл. Попробуйте позже.');
+  return data && (mode === 'info' ? data.file : data) || null;
+}
+
+// ---------------------------------------------------------------- время на сайте и вес файлов (schema11.sql)
+let hasTime = true;
+export async function timePing(sec) {
+  if (!hasTime) return;
+  const { error } = await sb.rpc('time_ping', { p_sec: Math.round(sec) });
+  if (error && /time_ping|function/i.test(error.message)) hasTime = false;
+}
+// Секунды по часам для всех (только админ). since — 'YYYY-MM-DD'.
+export async function userTime(since) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('user_time').select('uid,day,hour,sec').gte('day', since).range(from, from + 999);
+    if (error) return null;
+    out.push(...(data || [])); if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+export async function modelSizes() {
+  const { data, error } = await sb.rpc('model_sizes');
+  if (error) return null;
+  return data || [];
 }
 
 // ---------------------------------------------------------------- посещения

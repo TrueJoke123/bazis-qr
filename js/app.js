@@ -315,16 +315,37 @@ function forgotDialog(login) {
         e.preventDefault();
         const btn = form.querySelector('button'), err = form.querySelector('.err');
         btn.disabled = true; err.textContent = '';
-        try { const em = await api.sendReset(form.login.value); closeDialog(); toast('✓ Письмо отправлено на ' + esc(em), 5000); }
+        try {
+          const em = await api.sendReset(form.login.value);
+          // почту показываем частично: логин может ввести кто угодно
+          const [u, d] = String(em).split('@'), mask = (u.length > 2 ? u.slice(0, 2) : u.slice(0, 1)) + '•••@' + d;
+          closeDialog();
+          dialog(`<h2>Письмо отправлено</h2>
+            <p>Ссылка для смены пароля ушла на <b>${esc(mask)}</b>.</p>
+            <p class="muted">Откройте письмо и нажмите на ссылку — откроется страница «Новый пароль». Если письма нет 5 минут — проверьте папку «Спам» или запросите ещё раз. Ссылка работает один раз и около часа.</p>
+            <button class="btn grad big" id="fgOk"><span>Понятно</span></button>`, b => { b.querySelector('#fgOk').onclick = closeDialog; });
+        }
         catch (x) { err.textContent = x.message || String(x); btn.disabled = false; }
       };
       box.querySelector('input').focus();
     });
 }
 
-// Страница смены пароля (открыта по ссылке из письма, ?reset=1).
-function resetPasswordPage() {
+// Страница смены пароля (открыта по ссылке из письма, ?reset=1 или #type=recovery).
+async function resetPasswordPage() {
   $('#home').hidden = false;
+  $('#tabs').hidden = true;
+  const bad = why => {
+    $('#home').innerHTML = `<div class="doc" style="max-width:440px;margin:0 auto">
+      <h1>Новый пароль</h1><p>${why}</p>
+      <button class="btn grad big" id="rsAgain"><span>Прислать новую ссылку</span></button>
+      <p class="muted" style="margin-top:12px"><a href="./">На главную</a></p></div>`;
+    $('#rsAgain').onclick = () => forgotDialog(me ? me.login : '');
+  };
+  if (api.recovery.error) return bad('Ссылка из письма устарела или уже была использована. Запросите новую — придёт свежее письмо.');
+  $('#home').innerHTML = '<div class="doc" style="max-width:440px;margin:0 auto"><p class="muted">Проверяем ссылку…</p></div>';
+  if (!(await api.hasSession().catch(() => false)))
+    return bad('Ссылка не сработала. Откройте её из самого свежего письма или запросите новую.');
   $('#home').innerHTML = `<div class="doc" style="max-width:440px;margin:0 auto">
     <h1>Новый пароль</h1>
     <form class="form" id="rsForm">
@@ -337,7 +358,7 @@ function resetPasswordPage() {
     e.preventDefault();
     const btn = form.querySelector('button'), err = form.querySelector('.err');
     btn.disabled = true; err.textContent = '';
-    try { await api.applyNewPassword(form.pass.value); toast('✓ Пароль изменён'); setTimeout(() => location.href = './', 900); }
+    try { await api.applyNewPassword(form.pass.value); toast('✓ Пароль изменён, вы вошли'); setTimeout(() => location.href = './', 1200); }
     catch (x) { err.textContent = x.message || String(x); btn.disabled = false; }
   };
   form.querySelector('input').focus();
@@ -492,10 +513,11 @@ function shareDialog(src) {
 async function modelCardAction(e, after) {
   const btn = e.target.closest('button[data-act]'); if (!btn) return false;
   const act = btn.dataset.act;
-  if (act !== 'share' && act !== 'del' && act !== 'b3d' && act !== 'pub') return false;
+  if (act !== 'share' && act !== 'del' && act !== 'b3d' && act !== 'pub' && act !== 'bfile') return false;
   const card = btn.closest('.mcard'); if (!card) return false;
   const { id, code, name, ord } = card.dataset;
   if (act === 'b3d') { toB3d(id, name); return true; }
+  if (act === 'bfile') { bfileDialog(id, after); return true; }
   if (act === 'pub') {   // показать/убрать модель в ленте «Работы пользователей» на главной
     const on = card.dataset.pub !== '1';
     if (on && !confirm(`Показать «${name}» всем в ленте «Работы пользователей» на главной? Любой посетитель сможет открыть модель (как по ссылке для клиента). Убрать можно в любой момент.`)) return true;
@@ -510,6 +532,77 @@ async function modelCardAction(e, after) {
   try { await api.deleteModel(id); toast('✓ Модель удалена'); if (after) after(); }
   catch (x) { toast('Ошибка: ' + (x.message || x)); btn.disabled = false; }
   return true;
+}
+
+// Вес файла: 1 234 567 → «1,2 МБ».
+const fmtBytes = n => { n = Number(n) || 0; return n < 1024 ? n + ' Б' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0).replace('.', ',') + ' КБ' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' МБ'; };
+// Маленькая столбчатая диаграмма (SVG). vals — числа; labels — подписи (каждая every-я под осью); tip(v, label, i) — подсказка.
+function miniBars(vals, { labels = [], color = 'var(--neon)', h = 64, every = 7, tip = (v, l) => l + ': ' + v } = {}) {
+  const n = vals.length || 1, W = n * 10, max = Math.max(...vals, 0) || 1;
+  const bars = vals.map((v, i) => { const bh = v > 0 ? Math.max(2, v / max * (h - 2)) : 0;
+    return `<g><rect x="${i * 10}" y="0" width="10" height="${h}" fill="transparent"/><rect x="${i * 10 + 1.5}" y="${(h - bh).toFixed(1)}" width="7" height="${bh.toFixed(1)}" fill="${color}"/><title>${esc(tip(v, labels[i] || '', i))}</title></g>`; }).join('');
+  const ax = labels.map((l, i) => (n - 1 - i) % every === 0 ? `<span style="left:${((i + .5) / n * 100).toFixed(2)}%">${esc(l)}</span>` : '').join('');
+  return `<div class="minibars"><svg viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" style="height:${h}px">${bars}</svg><div class="mbax">${ax}</div></div>`;
+}
+function saveUrl(url, name) { const a = document.createElement('a'); a.href = url; if (name) a.download = name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); }
+
+// Файл Базиса (.b3d) у модели: владелец прикладывает/заменяет/удаляет, владелец и админ скачивают.
+// Скачать могут ещё только те, кому прислали ссылку «Для конструктора» (кнопка в 3D, см. setupBfile).
+// По ссылке для клиента и в ленте «Работы пользователей» кнопки нет.
+async function bfileDialog(id, after) {
+  let row = null;
+  try { row = await api.bfileInfo(id); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); return; }
+  if (!row) { toast('Файлы Базиса ещё не включены на сервере'); return; }
+  const own = me && row.owner === me.id;
+  dialog(`<h2>Файл Базиса</h2><p class="muted">${esc(row.name || '')}</p>
+    ${row.bfile_name ? `<p class="bfrow">📄 <b>${esc(row.bfile_name)}</b> <span class="muted">· ${fmtBytes(row.bfile_size)}</span></p>
+      <div class="sharebtns"><button class="btn grad big" data-a="get">${ICON.down}<span>Скачать .b3d</span></button></div>`
+      : `<p class="muted">${own ? 'Файл Базиса к этой модели ещё не приложен.' : 'Владелец ещё не приложил файл Базиса к этой модели.'}</p>`}
+    ${own ? `<form class="form" id="bfForm"><label>${row.bfile_name ? 'Заменить файл' : 'Приложить файл модели из Базиса'} (.b3d, до 50 МБ)<input type="file" name="f" accept=".b3d" required></label>
+      <div class="err"></div><div class="sharebtns"><button class="btn${row.bfile_name ? '' : ' grad'} big" type="submit"><span>${row.bfile_name ? 'Заменить' : 'Приложить'}</span></button>
+      ${row.bfile_name ? '<button class="btn ghost big" type="button" data-a="del">Удалить файл</button>' : ''}</div></form>
+      <p class="muted">Скачать файл сможете вы и тот, кому вы отправите ссылку <b>«Для конструктора»</b>. По ссылке для клиента и в ленте «Работы пользователей» скачать нельзя.</p>` : ''}`, box => {
+    const get = box.querySelector('[data-a=get]');
+    if (get) get.onclick = async () => { get.disabled = true; try { saveUrl(await api.bfileUrl(row), row.bfile_name); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); } get.disabled = false; };
+    const form = box.querySelector('#bfForm'); if (!form) return;
+    const err = form.querySelector('.err');
+    form.onsubmit = async e => {
+      e.preventDefault(); const f = form.f.files[0]; if (!f) return;
+      const btn = form.querySelector('[type=submit]'); btn.disabled = true; err.textContent = ''; btn.querySelector('span').textContent = 'Загружаю…';
+      try { await api.uploadBfile(row, f); closeDialog(); toast('✓ Файл Базиса приложен'); if (after) after(); }
+      catch (x) { err.textContent = x.message || String(x); btn.disabled = false; btn.querySelector('span').textContent = row.bfile_name ? 'Заменить' : 'Приложить'; }
+    };
+    const del = box.querySelector('[data-a=del]');
+    if (del) del.onclick = async () => {
+      if (!confirm(`Удалить файл «${row.bfile_name}»? Модель на сайте останется.`)) return;
+      del.disabled = true;
+      try { await api.removeBfile(row); closeDialog(); toast('Файл Базиса удалён'); if (after) after(); } catch (x) { err.textContent = x.message || String(x); del.disabled = false; }
+    };
+  });
+}
+// Кнопка «Базис» в 3D: своя модель (или админ) — окно файла; ссылка «Для конструктора» — скачать, если файл приложен.
+async function setupBfile(opts) {
+  const b = $('#bfBtn'); if (!b) return;
+  b.hidden = true; b.onclick = null;
+  if (CLIENT) return;
+  if (opts.supaId && me) {
+    let row = null; try { row = await api.bfileInfo(opts.supaId); } catch { /* */ }
+    if (!row || !(row.owner === me.id || me.role === 'admin')) return;
+    if (!row.bfile_name && row.owner !== me.id) return;
+    b.hidden = false; b.classList.toggle('on', !!row.bfile_name);
+    b.title = row.bfile_name ? 'Файл Базиса: ' + row.bfile_name + ' (' + fmtBytes(row.bfile_size) + ')' : 'Приложить файл Базиса (.b3d) к модели';
+    b.onclick = () => bfileDialog(opts.supaId, () => setupBfile(opts));
+  } else if (opts.share) {
+    let f = null; try { f = await api.bfileByShare(opts.share, 'info'); } catch { return; }
+    if (!f) return;
+    b.hidden = false; b.classList.add('on'); b.title = 'Скачать файл Базиса: ' + f.name + ' (' + fmtBytes(f.size) + ')';
+    b.onclick = async () => {
+      b.disabled = true;
+      try { const r = await api.bfileByShare(opts.share, 'url'); if (r && r.url) saveUrl(r.url, r.name); else toast('Файл не найден'); }
+      catch (x) { toast(esc(x.message || x)); }
+      b.disabled = false;
+    };
+  }
 }
 
 // «Скачать b3d» (модели из PRO100): файл .b3d создаёт сам Базис скриптом KONTUR (с 4.9).
@@ -625,10 +718,11 @@ const srcSum = list => {
 const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" data-id="${esc(m.id)}" data-code="${esc(m.share_code || '')}" data-name="${esc(m.name)}" data-ord="${esc(m.ord || '')}" data-pub="${m.published ? '1' : ''}">
   <a class="mcard-link" href="?id=${encodeURIComponent(m.id)}">
     ${m.thumb ? `<span class="mth"><img src="${esc(m.thumb)}" alt="" loading="lazy"></span>` : `<span class="mi">${ICON.cab}</span>`}<b>${esc(m.name)}${srcTag(m)}</b><span class="mo">${esc(m.ord || '')}</span>
-    <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
+    <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.size ? `<span title="${esc(m.sizeTip || '')}">📦 ${fmtBytes(m.size)}</span> · ` : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
     ${isP100(m) ? `<button class="mbtn mb3d" data-act="b3d" title="Скачать b3d: Базис построит эту модель скриптом KONTUR и сохранит файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
+    ${m.bfile_name !== undefined && (m.bfile_name || !m.owner || (me && m.owner === me.id)) ? `<button class="mbtn bfb${m.bfile_name ? ' on' : ''}" data-act="bfile" title="${m.bfile_name ? 'Файл Базиса: ' + esc(m.bfile_name) + ' · ' + fmtBytes(m.bfile_size) : 'Приложить файл Базиса (.b3d)'}">${ICON.down}<span>${m.bfile_name ? 'Базис ✓' : 'Базис'}</span></button>` : ''}
     ${m.published !== undefined ? `<button class="mbtn pub${m.published ? ' on' : ''}" data-act="pub" title="Показывать модель всем в ленте «Работы пользователей» на главной">${ICON.feed}<span>${m.published ? 'В ленте ✓' : 'В ленту'}</span></button>` : ''}
     ${m.thumb !== undefined ? `<a class="mbtn" href="?id=${encodeURIComponent(m.id)}&cover=1" title="Выбрать вид на обложку для лент «Работы» и «Работы пользователей»">${ICON.cover}<span>Обложка</span></a>` : ''}
     <button class="mbtn share" data-act="share" title="Ссылка и QR для клиента или цеха">${ICON.share}<span>Поделиться</span></button>
@@ -1856,6 +1950,7 @@ async function openModel(id, opts = {}) {
   model.p100 = /^pro100-/.test(String(id));
   { const b = $('#b3dBtn'), p = opts.supaId && !CLIENT && me && model.p100;
     b.hidden = !p; if (p) b.onclick = () => toB3d(opts.supaId, model.name); }
+  setupBfile(opts);
   if (CLIENT) $('#bHoles').hidden = true;
   updateReg();
   document.title = model.name + ' — KONTUR';
@@ -2273,10 +2368,14 @@ async function adminPage() {
     return;
   }
   $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
-  let users = [], models = [], stats = [];
+  let users = [], models = [], stats = [], sizes = null, times = null;
+  const almDay = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' });   // YYYY-MM-DD по Алматы
+  const today0 = almDay(Date.now());
+  const dayShift = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   try {
-    [users, models, stats] = await Promise.all([
-      api.listUsers(), api.listAllModels(), api.visitStats().catch(() => [])
+    [users, models, stats, sizes, times] = await Promise.all([
+      api.listUsers(), api.listAllModels(), api.visitStats().catch(() => []),
+      api.modelSizes().catch(() => null), api.userTime(dayShift(today0, -89)).catch(() => null)
     ]);
   } catch (e) {
     $('#home').innerHTML = `<div class="doc"><h1>Управление</h1><p class="muted">Не удалось загрузить: ${esc(e.message || e)}</p><p><a href="./">← Назад</a></p></div>`;
@@ -2296,6 +2395,24 @@ async function adminPage() {
   const plus = (n, k) => ` <em class="plusn" data-plus="${k}" title="Новых с прошлого захода">${n ? '+' + n : ''}</em>`;
   const byOwner = {};
   for (const m of models) (byOwner[m.owner] = byOwner[m.owner] || []).push(m);
+  // п.24 Вес файлов: данные модели (как выгружены) + обложка + файл Базиса; итог на пользователя.
+  const sizeOf = {}, ownBytes = {};
+  if (sizes) for (const r of sizes) {
+    const t = num(r.data_bytes) + num(r.thumb_bytes) + num(r.bfile_bytes);
+    sizeOf[r.id] = { t, d: num(r.data_bytes), th: num(r.thumb_bytes), b: num(r.bfile_bytes) };
+    ownBytes[r.owner] = (ownBytes[r.owner] || 0) + t;
+  }
+  for (const m of models) if (sizeOf[m.id]) { m.size = sizeOf[m.id].t; m.sizeTip = `Модель ${fmtBytes(sizeOf[m.id].d)} · обложка ${fmtBytes(sizeOf[m.id].th)}${sizeOf[m.id].b ? ' · файл Базиса ' + fmtBytes(sizeOf[m.id].b) : ''}`; }
+  const allBytes = Object.values(ownBytes).reduce((a, b) => a + b, 0);
+  // п.23 Время на сайте: секунды по дням и часам (по Алматы), на пользователя и всего.
+  const tUser = {}, tDay = {}, tDayUsers = {};
+  for (const r of times || []) {
+    const u = tUser[r.uid] = tUser[r.uid] || { total: 0, day: {}, hour: new Array(24).fill(0) };
+    u.total += r.sec; u.day[r.day] = (u.day[r.day] || 0) + r.sec; u.hour[r.hour] += r.sec;
+    tDay[r.day] = (tDay[r.day] || 0) + r.sec; (tDayUsers[r.day] = tDayUsers[r.day] || new Set()).add(r.uid);
+  }
+  const fmtDur = sec => { const m = Math.round((sec || 0) / 60); return m < 60 ? m + ' мин' : Math.floor(m / 60) + ' ч ' + (m % 60 ? (m % 60) + ' мин' : '').trim(); };
+  const sumDays = (u, n) => { let a = 0; for (let i = 0; i < n; i++) a += (u.day[dayShift(today0, -i)] || 0); return a; };
   const totalVisits = stats.reduce((a, s) => a + num(s.total), 0);
   const today = new Date().toISOString().slice(0, 10);
   const todayRow = stats.find(s => String(s.day).slice(0, 10) === today);
@@ -2315,14 +2432,31 @@ async function adminPage() {
     ['Роль', u.role === 'admin' ? 'Администратор' : 'Пользователь'],
     ['Зарегистрирован', u.created_at ? new Date(u.created_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : ''],
     ['Моделей', String((byOwner[u.id] || []).length)],
+    ['Вес файлов', sizes ? fmtBytes(ownBytes[u.id] || 0) : ''],
+    ['На сайте сегодня', times && tUser[u.id] ? fmtDur(tUser[u.id].day[today0] || 0) : ''],
+    ['За 7 дней', times && tUser[u.id] ? fmtDur(sumDays(tUser[u.id], 7)) : ''],
+    ['За 90 дней', times && tUser[u.id] ? fmtDur(tUser[u.id].total) : ''],
   ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? esc(v) : '<span class="muted">—</span>'}</dd></div>`).join('');
+  // Время пользователя: по дням (14 дней) и по часам суток (за 30 дней).
+  const utime = u => {
+    if (!times) return '';
+    const t = tUser[u.id];
+    if (!t) return '<p class="muted utnone">Время на сайте: пока нет данных (считается с 20.12.2026, когда человек заходит под своим логином).</p>';
+    const d14 = []; for (let i = 13; i >= 0; i--) d14.push(dayShift(today0, -i));
+    const h30 = new Array(24).fill(0);
+    for (const r of times) if (r.uid === u.id && r.day >= dayShift(today0, -29)) h30[r.hour] += r.sec;
+    return `<div class="utime">
+      <div><small>По дням (14 дн.)</small>${miniBars(d14.map(d => (t.day[d] || 0) / 60), { labels: d14.map(d => d.slice(8, 10) + '.' + d.slice(5, 7)), tip: (v, l) => l + ': ' + fmtDur(v * 60), every: 7 })}</div>
+      <div><small>По часам суток (30 дн., время Алматы)</small>${miniBars(h30.map(x => x / 60), { labels: h30.map((_, i) => String(i).padStart(2, '0') + ':00'), tip: (v, l) => l + ': ' + fmtDur(v * 60), every: 6, color: '#0aa6c2' })}</div>
+    </div>`;
+  };
   const userSection = u => {
     const mine = byOwner[u.id] || [];
     const self = u.id === me.id, on = online.has(u.id);
     return `<section class="folder ucard${isOpen(u.id) ? '' : ' shut'}${newU.has(u.id) ? ' isnew' : ''}" data-uid="${u.id}">
       <h2 class="uhead" data-toggle="${u.id}" title="Показать или скрыть модели"><span class="chev">▾</span><i class="odot${on ? ' on' : ''}" title="${on ? 'В сети' : 'Не в сети'}"></i><b>${esc(u.login)}</b>${u.first_name ? ` <span class="uname">${esc(u.first_name)}</span>` : ''} ${badge(u)}${on ? '<span class="badge onl">в сети</span>' : ''}
-        ${newU.has(u.id) ? '<em class="plusn">новый</em>' : ''}${mine.some(m => newM.has(m.id)) ? `<em class="plusn">+${mine.filter(m => newM.has(m.id)).length} мод.</em>` : ''}${srcSum(mine)}<small>${mine.length} мод.${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
-      <dl class="uinfo">${uinfo(u)}</dl>
+        ${newU.has(u.id) ? '<em class="plusn">новый</em>' : ''}${mine.some(m => newM.has(m.id)) ? `<em class="plusn">+${mine.filter(m => newM.has(m.id)).length} мод.</em>` : ''}${srcSum(mine)}<small>${mine.length} мод.${sizes ? ' · ' + fmtBytes(ownBytes[u.id] || 0) : ''}${times && tUser[u.id] ? ' · ⏱ ' + fmtDur(sumDays(tUser[u.id], 7)) + ' за 7 дн.' : ''}${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
+      <dl class="uinfo">${uinfo(u)}</dl>${utime(u)}
       <div class="uacts">${self ? '<span class="muted">это вы</span>' : `
         <button class="btn sm" data-act="block" data-id="${u.id}" data-v="${u.blocked ? 0 : 1}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>
         <button class="btn sm" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>`}</div>
@@ -2338,11 +2472,12 @@ async function adminPage() {
       <div class="stat"><b>${users.length}${plus(newU.size, 'u')}</b><span>пользователей</span></div>
       <div class="stat"><b>${models.length}${plus(newM.size, 'm')}</b><span>моделей</span></div>
       <div class="stat"><b>${models.length - models.filter(isP100).length} / ${models.filter(isP100).length}</b><span>Базис / PRO100</span></div>
+      ${sizes ? `<div class="stat"><b>${fmtBytes(allBytes)}</b><span>вес всех файлов</span></div>` : ''}
     </div>
     <p class="admnew"${newU.size + newM.size ? '' : ' hidden'}><span>Новое с прошлого захода подсвечено зелёным — исчезает, когда откроете.</span> <button class="btn sm" id="admSeenAll" type="button">Всё просмотрено</button></p>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
     <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button></div>
-    <div id="admUsers">
+    <div id="admUsers" class="admgrid"><div class="admmain">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск: логин, почта, имя, страна, город">
         <select id="uSort" title="Порядок">
@@ -2350,12 +2485,14 @@ async function adminPage() {
           <option value="name">По имени (А–Я)</option>
           <option value="online">Сначала в сети</option>
           <option value="models">По числу моделей</option>
+          <option value="size">По весу файлов</option>
+          <option value="time">По времени на сайте (7 дн.)</option>
         </select>
         <button class="btn sm" id="uFold" type="button"></button>
         <span class="muted" id="uOnline"></span>
       </div>
       <div id="uList"></div>
-    </div>
+    </div><aside class="admchart" id="admChart"></aside></div>
     <div id="admModels" hidden>
       <input id="mSearchAll" type="search" placeholder="Поиск по названию, заказу или логину" style="margin:14px 0">
       <div class="mlist" id="allGrid"></div>
@@ -2442,7 +2579,8 @@ async function adminPage() {
   };
   if (params.get('upd')) document.querySelector('.admsw [data-view=upd]').click();
   const list = $('#uList');
-  const saveOpt = () => store.set('bqr-admusers', { collapsed: collapsedAll, sort: sortBy });
+  const grpShut = new Set(uopt.shut || []);
+  const saveOpt = () => store.set('bqr-admusers', { collapsed: collapsedAll, sort: sortBy, shut: [...grpShut], chartN: uopt.chartN });
   const drawUsers = () => {
     const q = $('#uSearch').value.trim().toLowerCase();
     const cmpName = (a, b) => String(a.login || '').localeCompare(String(b.login || ''), 'ru', { sensitivity: 'base', numeric: true });
@@ -2451,9 +2589,21 @@ async function adminPage() {
       name: cmpName,
       online: (a, b) => (online.has(b.id) - online.has(a.id)) || cmpName(a, b),
       models: (a, b) => ((byOwner[b.id] || []).length - (byOwner[a.id] || []).length) || cmpName(a, b),
+      size: (a, b) => ((ownBytes[b.id] || 0) - (ownBytes[a.id] || 0)) || cmpName(a, b),
+      time: (a, b) => ((tUser[b.id] ? sumDays(tUser[b.id], 7) : 0) - (tUser[a.id] ? sumDays(tUser[a.id], 7) : 0)) || cmpName(a, b),
     }[sortBy] || cmpName;
     const rows = users.filter(u => !q || [u.login, u.email, u.first_name, u.country, u.city].join(' ').toLowerCase().includes(q)).sort(cmp);
-    list.innerHTML = rows.map(userSection).join('') || `<p class="muted">${users.length ? 'Никого не найдено.' : 'Пользователей пока нет.'}</p>`;
+    // п.26 Три списка: администраторы, новые (зарегистрированы за последние 30 дней), старые.
+    const newSince = new Date(Date.now() - 30 * 864e5).toISOString();
+    const groups = [
+      ['adm', 'Администраторы', rows.filter(u => u.role === 'admin')],
+      ['new', 'Новые пользователи', rows.filter(u => u.role !== 'admin' && String(u.created_at) >= newSince), 'зарегистрированы за последние 30 дней'],
+      ['old', 'Старые пользователи', rows.filter(u => u.role !== 'admin' && !(String(u.created_at) >= newSince)), 'зарегистрированы раньше'],
+    ];
+    list.innerHTML = rows.length ? groups.map(([k, title, g, hint]) => `<div class="ugrp${grpShut.has(k) ? ' shut' : ''}" data-grp="${k}">
+      <h3 class="ugrph" data-gt="${k}"><span class="chev">▾</span>${title} <em>${g.length}</em>${hint ? `<small>${hint}</small>` : ''}</h3>
+      <div class="ugrpl">${g.map(userSection).join('') || '<p class="muted">Нет.</p>'}</div></div>`).join('')
+      : `<p class="muted">${users.length ? 'Никого не найдено.' : 'Пользователей пока нет.'}</p>`;
     $('#uFold').textContent = collapsedAll ? 'Развернуть всех' : 'Свернуть всех';
     const n = users.filter(u => online.has(u.id)).length;
     $('#uOnline').innerHTML = `<i class="odot${n ? ' on' : ''}"></i> в сети: ${n}`;
@@ -2463,6 +2613,24 @@ async function adminPage() {
   $('#uFold').onclick = () => { collapsedAll = !collapsedAll; openSet.clear(); closedSet.clear(); saveOpt(); drawUsers(); };
   $('#uSearch').oninput = drawUsers;
   drawUsers();
+  // п.25 Диаграммы справа от списка: активность, загрузки моделей, регистрации — по дням (Алматы).
+  let chartN = uopt.chartN || 30;
+  const drawChart = () => {
+    const ds = []; for (let i = chartN - 1; i >= 0; i--) ds.push(dayShift(today0, -i));
+    const cnt = (arr, key) => { const c = {}; for (const x of arr) { const d = x[key] ? almDay(x[key]) : ''; c[d] = (c[d] || 0) + 1; } return ds.map(d => c[d] || 0); };
+    const up = cnt(models, 'created_at'), rg = cnt(users, 'created_at');
+    const act = ds.map(d => (tDay[d] || 0) / 3600), au = ds.map(d => tDayUsers[d] ? tDayUsers[d].size : 0);
+    const lab = ds.map(d => d.slice(8, 10) + '.' + d.slice(5, 7));
+    const sum = a => a.reduce((x, y) => x + y, 0);
+    const every = chartN <= 14 ? 2 : chartN <= 30 ? 7 : 15;
+    $('#admChart').innerHTML = `<div class="achead"><b>Статистика</b><div class="seg2">${[7, 30, 90].map(n => `<button type="button" data-cn="${n}" class="${n === chartN ? 'on' : ''}">${n} дн.</button>`).join('')}</div></div>
+      <div class="acbox"><div class="actitle"><span>Активность пользователей</span><b>${times ? fmtDur(sum(act) * 3600) : '—'}</b></div>
+        ${times ? miniBars(act, { labels: lab, every, h: 90, tip: (v, l, i) => `${l}: ${fmtDur(v * 3600)} на сайте, активных ${au[i]}` }) + `<small class="muted">Время на сайте по дням; в подсказке — сколько человек были активны. Считается с 20.12.2026.</small>` : '<p class="muted">Учёт времени ещё не включён на сервере.</p>'}</div>
+      <div class="acbox"><div class="actitle"><span>Загрузки моделей</span><b>${sum(up)}</b></div>${miniBars(up, { labels: lab, every, h: 90, color: '#7c4ddb', tip: (v, l) => `${l}: моделей ${v}` })}<small class="muted">По дате первой выгрузки; удалённые модели не считаются.</small></div>
+      <div class="acbox"><div class="actitle"><span>Регистрации</span><b>${sum(rg)}</b></div>${miniBars(rg, { labels: lab, every, h: 90, color: '#e8399f', tip: (v, l) => `${l}: новых ${v}` })}</div>`;
+    $('#admChart').querySelectorAll('[data-cn]').forEach(b => b.onclick = () => { chartN = +b.dataset.cn; uopt.chartN = chartN; saveOpt(); drawChart(); });
+  };
+  drawChart();
   // Кто в сети — обновляется сам, пока открыта страница.
   if (window.__presOff) window.__presOff();
   window.__presOff = api.watchPresence(ids => {
@@ -2471,6 +2639,8 @@ async function adminPage() {
     online = nx; if (document.body.contains(list)) drawUsers();
   });
   list.onclick = async e => {
+    const gh = e.target.closest('[data-gt]');
+    if (gh) { const k = gh.dataset.gt; if (grpShut.has(k)) grpShut.delete(k); else grpShut.add(k); gh.parentElement.classList.toggle('shut', grpShut.has(k)); saveOpt(); return; }
     const head = e.target.closest('[data-toggle]');
     if (head && !e.target.closest('button, a')) {
       const id = head.dataset.toggle, open = !isOpen(id);
@@ -3081,12 +3251,29 @@ async function whatsNew(force) {
     <ul>${(u.items || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul>`).join('')}
     <p><button class="primary" data-ok>Понятно</button></p></div>`, box => { box.querySelector('[data-ok]').onclick = closeDialog; });
 }
+// Время на сайте (для «Управления»): у вошедших считаем секунды, пока вкладка открыта и человек что-то делал
+// за последние 3 минуты; раз в минуту отправляем (схема schema11.sql, по часам и дням).
+function timeTrack() {
+  let acc = 0, last = Date.now(), act = Date.now();
+  const mark = () => { act = Date.now(); };
+  ['pointerdown', 'keydown', 'wheel', 'touchstart', 'pointermove'].forEach(e => addEventListener(e, mark, { passive: true }));
+  const tick = () => {
+    const now = Date.now(), dt = (now - last) / 1000; last = now;
+    if (me && !document.hidden && now - act < 180000 && dt > 0 && dt < 120) acc += dt;
+  };
+  const flush = () => { tick(); if (me && acc >= 5) { const s = Math.min(120, acc); acc = 0; api.timePing(s); } };
+  setInterval(tick, 5000);
+  setInterval(flush, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); else { last = Date.now(); mark(); } });
+}
 window.profi3dWhatsNew = () => whatsNew(true);
 (async function init() {
   await refreshMe();
   siteNews();
-  if (!(params.get('s') && params.get('f') !== '1') && !params.get('reset')) setTimeout(() => whatsNew(false), 1200);
-  if (infoMissing() && !params.get('s') && !params.get('reset')) setTimeout(infoDialog, 1800);
+  timeTrack();
+  const recov = params.get('reset') || api.recovery.link || api.recovery.error;
+  if (!(params.get('s') && params.get('f') !== '1') && !recov) setTimeout(() => whatsNew(false), 1200);
+  if (infoMissing() && !params.get('s') && !recov) setTimeout(infoDialog, 1800);
   refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) { refreshBell(); refreshAdmBadge(); } }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
   if (me && ownNeon(me.brand_neon) && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
@@ -3106,7 +3293,9 @@ window.profi3dWhatsNew = () => whatsNew(true);
       };
     }
   }
-  if (params.get('reset')) return resetPasswordPage();
+  if (params.get('reset') || api.recovery.link || api.recovery.error) return resetPasswordPage();
+  // ссылка из письма открыла главную без ?reset=1 — событие от Supabase приходит чуть позже
+  addEventListener('kontur-recovery', () => resetPasswordPage(), { once: true });
   if (params.get('s')) return openShared(params.get('s'), params.get('f') === '1');
   if (params.get('admin') === '1') return adminPage();
   if (params.get('scripts')) return scriptsPage();
