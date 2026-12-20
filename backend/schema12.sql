@@ -26,7 +26,7 @@ returns jsonb language sql stable security definer set search_path = public as $
     'author', coalesce(nullif(pr.display_name, ''), nullif(pr.first_name, ''), pr.login::text),
     'brand', pr.brand_name, 'logo', pr.brand_logo, 'updated', p.updated_at,
     'items', coalesce((
-      select jsonb_agg(jsonb_build_object('name', m.name, 'ord', m.ord, 'thumb', m.thumb, 'code', m.share_code, 'parts', m.parts)
+      select jsonb_agg(jsonb_build_object('name', m.name, 'thumb', m.thumb, 'code', m.share_code, 'parts', m.parts)
                        order by array_position(p.items, m.id))
       from public.models m
       where m.id = any(p.items) and m.owner = p.owner and m.share_code is not null), '[]'::jsonb))
