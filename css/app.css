@@ -1721,3 +1721,5 @@ svg.cutsec .dt.l { text-anchor: start; }
 .cutset .bl > div > label:first-child { flex: 1 1 320px; min-width: 0; }
 /* Сборочный: номера выносок перетаскиваются в режиме «Редактировать» */
 .ann-edit .sc-view svg.co g, .ann-edit .sc-view svg.co g text { cursor: move; touch-action: none; }
+/* Сборочный: точки выносок тоже перетаскиваются — делаем их крупнее для мыши в режиме правки */
+.ann-edit .sc-view svg.co :is(circle.dot, circle.fdot) { cursor: move; touch-action: none; r: 0.7; stroke: transparent; stroke-width: 1.4; pointer-events: all; }

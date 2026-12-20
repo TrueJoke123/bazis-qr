@@ -80,7 +80,7 @@ export function initAnnotations(root, store) {
       <label class="annsz">Размер<input type="range" data-a="size" min="9" max="54" value="${size}"></label>
       <button type="button" data-a="del" class="anndel" disabled>🗑 Удалить</button>
       <button type="button" data-a="undo" title="Вернуть исходные надписи и положение выносок на листе, который сейчас на экране">↺ Исходный текст листа</button>
-      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой. Номера выносок на картинках можно перетаскивать мышкой. Двойной клик по любой надписи листа — заголовку, ячейке таблицы, номеру выноски или размеру на картинке — правка; пустой номер выноски убирает её.</p>
+      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой. Номера выносок и их точки на деталях можно перетаскивать мышкой. Двойной клик по любой надписи листа — заголовку, ячейке таблицы, номеру выноски или размеру на картинке — правка; пустой номер выноски убирает её.</p>
     </div>
     <input type="file" accept="image/*" class="annfile" hidden>`;
   root.prepend(bar);
@@ -171,7 +171,7 @@ export function initAnnotations(root, store) {
   // Пары выноски: в callouts() <line> и <g> с номером идут в одном порядке, поэтому line[i] ↔ group[i].
   const calloutEls = sheet => {
     const svg = sheet.querySelector('.sc-view svg.co'); if (!svg) return { lines: [], groups: [] };
-    return { lines: [...svg.querySelectorAll('line')], groups: [...svg.querySelectorAll('g')] };
+    return { lines: [...svg.querySelectorAll('line')], groups: [...svg.querySelectorAll('g')], dots: [...svg.querySelectorAll('circle.dot, circle.fdot')] };
   };
   const textEls = sheet => [...sheet.querySelectorAll('.sc-head h1, .sc-meta, .sc-sub, .sct td, .sct th, .sc-foot')];
   function applyColors(sheet, key) {
@@ -231,17 +231,23 @@ export function initAnnotations(root, store) {
     return true;
   }
   // Перемещение номера выноски: r.m = { 'C<i>': [dx, dy] } в единицах SVG картинки; линия тянется за номером
-  function moveCallout(sheet, i, dx, dy) {
-    const { lines, groups } = calloutEls(sheet), g = groups[i], ln = lines[i]; if (!g) return;
-    g.setAttribute('transform', `translate(${dx} ${dy})`);
-    const c = g.querySelector('circle'); if (!c || !ln) return;
-    const bx = +c.getAttribute('cx') + dx, by = +c.getAttribute('cy') + dy, rr = +c.getAttribute('r') || 0;
-    const x2 = +ln.getAttribute('x2'), y2 = +ln.getAttribute('y2'), L = Math.hypot(x2 - bx, y2 - by) || 1;
+  // Номер (C<i>) и точка на детали (D<i>) двигаются отдельно; линия пересчитывается от края кружка до точки
+  function moveCallout(sheet, i, key) {
+    const { lines, groups, dots } = calloutEls(sheet), g = groups[i], ln = lines[i], dt = dots[i]; if (!g) return;
+    const m = rec(key).m, [cx, cy] = m['C' + i] || [0, 0], [px, py] = m['D' + i] || [0, 0];
+    g.setAttribute('transform', `translate(${cx} ${cy})`);
+    if (!ln) return;
+    if (ln.dataset.x2 == null) { ln.dataset.x2 = ln.getAttribute('x2'); ln.dataset.y2 = ln.getAttribute('y2'); }
+    const x2 = +ln.dataset.x2 + px, y2 = +ln.dataset.y2 + py;
+    ln.setAttribute('x2', x2.toFixed(2)); ln.setAttribute('y2', y2.toFixed(2));
+    if (dt) { dt.setAttribute('cx', x2.toFixed(2)); dt.setAttribute('cy', y2.toFixed(2)); }
+    const c = g.querySelector('circle'); if (!c) return;
+    const bx = +c.getAttribute('cx') + cx, by = +c.getAttribute('cy') + cy, rr = +c.getAttribute('r') || 0, L = Math.hypot(x2 - bx, y2 - by) || 1;
     ln.setAttribute('x1', (bx + (x2 - bx) / L * rr).toFixed(2)); ln.setAttribute('y1', (by + (y2 - by) / L * rr).toFixed(2));
   }
   function applyMoves(sheet, key) {
     const m = rec(key).m; if (!m) return;
-    for (const [k, v] of Object.entries(m)) if (Array.isArray(v)) moveCallout(sheet, +k.slice(1), +v[0] || 0, +v[1] || 0);
+    const done = new Set(); for (const k of Object.keys(m)) { const i = +k.slice(1); if (!done.has(i)) { done.add(i); moveCallout(sheet, i, key); } }
   }
   // Вернуть исходный текст листа (и положение выносок)
   function resetTexts(sheet, key) { rec(key).t = {}; rec(key).m = {}; save(); }
@@ -301,19 +307,21 @@ export function initAnnotations(root, store) {
   root.addEventListener('pointerdown', e => {
     if (!editing) return;
     const tip = e.target.closest('.anntip'), res = e.target.closest('.annres'), obj = e.target.closest('.annobj');
-    const cg = !obj && !tip && !res && e.target.closest('.sc-view svg.co g');
-    if (cg) {                                                   // тащим номер выноски чертежа
+    const cg = !obj && !tip && !res && (e.target.closest('.sc-view svg.co g') || e.target.closest('.sc-view svg.co circle.dot, .sc-view svg.co circle.fdot'));
+    if (cg) {                                                   // тащим номер выноски (C) или её точку на детали (D)
       const sheet = cg.closest('.sc-sheet'), key = keyOf(sheet, sheets.indexOf(sheet)), svg = cg.ownerSVGElement;
-      const i = calloutEls(sheet).groups.indexOf(cg); if (i < 0) return;
+      const E = calloutEls(sheet), isDot = cg.tagName.toLowerCase() === 'circle';
+      const i = isDot ? E.dots.indexOf(cg) : E.groups.indexOf(cg); if (i < 0) return;
+      const mk = (isDot ? 'D' : 'C') + i;
       e.preventDefault();
       const M = svg.getScreenCTM(); if (!M) return;
       const inv = M.inverse(), pt = (x, y) => { const q = new DOMPoint(x, y).matrixTransform(inv); return [q.x, q.y]; };
-      const p0 = pt(e.clientX, e.clientY), o = (rec(key).m['C' + i] || [0, 0]).slice();
+      const p0 = pt(e.clientX, e.clientY), o = (rec(key).m[mk] || [0, 0]).slice();
       let moved = false;
       const move = ev => {
         const p = pt(ev.clientX, ev.clientY), dx = o[0] + p[0] - p0[0], dy = o[1] + p[1] - p0[1];
         if (Math.abs(p[0] - p0[0]) + Math.abs(p[1] - p0[1]) > 0.3) moved = true;
-        if (moved) { moveCallout(sheet, i, dx, dy); rec(key).m['C' + i] = [+dx.toFixed(2), +dy.toFixed(2)]; }
+        if (moved) { rec(key).m[mk] = [+dx.toFixed(2), +dy.toFixed(2)]; moveCallout(sheet, i, key); }
       };
       const up = () => {
         document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
