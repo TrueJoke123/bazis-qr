@@ -58,3 +58,13 @@ begin
 end; $$;
 revoke all on function public.model_sizes() from public, anon;
 grant execute on function public.model_sizes() to authenticated;
+
+-- 4) Для Edge Function «bfile»: найти файл Базиса модели по коду ссылки «Для конструктора».
+--    Вызывает только серверная функция (service_role); у service_role нет прав на таблицы напрямую.
+create or replace function public.bfile_by_share(p_code text)
+returns table (id uuid, owner uuid, name text, bfile_name text, bfile_size bigint)
+language sql stable security definer set search_path = public as $$
+  select m.id, m.owner, m.name, m.bfile_name, m.bfile_size from public.models m where m.share_code = p_code limit 1;
+$$;
+revoke all on function public.bfile_by_share(text) from public, anon, authenticated;
+grant execute on function public.bfile_by_share(text) to service_role;
