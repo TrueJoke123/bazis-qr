@@ -3628,6 +3628,9 @@ async function openPhotoRender() {
       pill.querySelector('.ph-pst').textContent = sig ? st.textContent : (urls.length ? 'готов — открыть' : 'открыть');
       pill.querySelector('.ph-pbar i').style.width = bar.style.width || '0%';
       pill.classList.toggle('done', !sig && !!urls.length);
+      // значок — над нижней панелью 3D (она бывает в два ряда), а не поверх кнопок
+      const dk = document.querySelector('#tab-3d .dock'), r = dk && dk.offsetParent ? dk.getBoundingClientRect() : null;
+      pill.style.bottom = r && r.height ? Math.max(86, Math.round(innerHeight - r.top + 10)) + 'px' : '';
     };
     tick(); pillT = setInterval(tick, 400);
   };

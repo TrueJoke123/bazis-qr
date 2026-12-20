@@ -2,11 +2,12 @@
 // Детали — прямоугольниками по размеру из Базиса (длина × ширина; фигурные — по габариту),
 // группы — по материалу и толщине. Алгоритм MaxRects (лучшее совпадение по короткой стороне),
 // между деталями — ширина пропила, по краю листа — обрезка. Печать — A4 альбомная (можно сохранить в PDF).
-import { esc, fmtL } from './model.js';
+import { esc, fmtL, edgesOf } from './model.js';
+import { initAnnotations } from './annotate.js';
 import { isRoom, logoHtml } from './sheets.js';
 
-const DEF = { L: 2800, W: 2070, kerf: 4, trim: 10, rot: true, off: [], size: {}, mrot: {} };
-const load = () => { let c; try { c = { ...DEF, ...(JSON.parse(localStorage.getItem('bqr-cut')) || {}) }; } catch { c = { ...DEF }; } c.mrot = { ...(c.mrot || {}) }; c.size = { ...(c.size || {}) }; c.off = [...(c.off || [])]; return c; };
+const DEF = { L: 2800, W: 2070, kerf: 4, trim: 10, rot: true, off: [], size: {}, mrot: {}, prot: {}, dir: 'both' };
+const load = () => { let c; try { c = { ...DEF, ...(JSON.parse(localStorage.getItem('bqr-cut')) || {}) }; } catch { c = { ...DEF }; } c.mrot = { ...(c.mrot || {}) }; c.prot = { ...(c.prot || {}) }; c.size = { ...(c.size || {}) }; c.off = [...(c.off || [])]; return c; };
 const save = c => { try { localStorage.setItem('bqr-cut', JSON.stringify(c)); } catch { /* приватный режим */ } };
 const num = (v, a, b, d) => { v = +v; return isFinite(v) && v >= a && v <= b ? v : d; };
 const f1 = v => (Math.round(v * 10) / 10).toLocaleString('ru-RU');
@@ -15,12 +16,12 @@ const COLORS = ['#dbeafe', '#fde68a', '#bbf7d0', '#fecdd3', '#e9d5ff', '#fed7aa'
 
 // Один лист: свободные прямоугольники MaxRects.
 function newBin(w, h) { return { w, h, free: [{ x: 0, y: 0, w, h }], used: [] }; }
-// mode 'bl' — ряды сверху вниз, слева направо (как пилят на форматке); поворот — только если без него не влезает
-// или так же удобно; 'ss' — плотнее по короткой стороне. Раскладка берёт тот вариант, где меньше листов.
-function findPos(bin, w, h, rot, mode = 'bl') {
+// mode 'bl' — ряды сверху вниз, слева направо; 'ss' — плотнее по короткой стороне.
+// os — разрешённые положения детали: [[w, h, повёрнута?], ...]
+function findPos(bin, os, mode = 'bl') {
   let best = null;
   for (const f of bin.free) {
-    for (const [ww, hh, r] of rot ? [[w, h, false], [h, w, true]] : [[w, h, false]]) {
+    for (const [ww, hh, r] of os) {
       if (ww > f.w + 1e-6 || hh > f.h + 1e-6) continue;
       let a, b;
       if (mode === 'bl') { a = f.y + hh + (r ? 0.5 : 0); b = f.x; }
@@ -41,10 +42,23 @@ function place(bin, n) {
   }
   bin.free = out.filter((a, i) => a.w > 1 && a.h > 1 && !out.some((b, j) => j !== i && a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h && (j < i || a.w !== b.w || a.h !== b.h || a.x !== b.x || a.y !== b.y)));
 }
+// Ключ детали для ручного поворота
+export const pidOf = p => `${p.n ?? ''}|${p.L}|${p.W}|${p.t}`;
+// Положения детали: ручной поворот (cfg.prot) важнее общих настроек
+const orients = (it, cfg, k) => {
+  const w = it.L + k, h = it.W + k, f = cfg.prot && cfg.prot[pidOf(it.p)];
+  if (f === true) return [[h, w, true]];
+  if (f === false) return [[w, h, false]];
+  return cfg.rot ? [[w, h, false], [h, w, true]] : [[w, h, false]];
+};
 // Раскладка группы деталей: [{ p, L, W }] → листы. Не влезающие в лист — отдельным списком.
+// cfg.dir: 'both' — вдоль + поперёк (свободная раскладка), 'along' — полосами вдоль длины листа,
+// 'across' — полосами поперёк (как пилят на форматке: сначала длинные резы, потом короткие).
 export function nest(items, cfg, SL, SW) {
+  if (cfg.dir === 'along') return strips(items, cfg, SL, SW, false);
+  if (cfg.dir === 'across') return strips(items, cfg, SL, SW, true);
   const A = nest1(items, cfg, SL, SW, 'bl');
-  if (!cfg.rot) return A;
+  if (!cfg.rot && !Object.keys(cfg.prot || {}).length) return A;
   const B = nest1(items, cfg, SL, SW, 'ss');
   return B.bins.length < A.bins.length ? B : A;
 }
@@ -53,18 +67,68 @@ function nest1(items, cfg, SL, SW, mode) {
   const bins = [], big = [];
   const list = items.slice().sort((a, b) => b.L * b.W - a.L * a.W || b.L - a.L);
   for (const it of list) {
-    const w = it.L + k, h = it.W + k;
-    if (!((w <= uw + k && h <= uh + k) || (cfg.rot && h <= uw + k && w <= uh + k))) { big.push(it); continue; }
+    const fit = c => orients(it, c, k).filter(([w, h]) => w <= uw + k && h <= uh + k);
+    let os = fit(cfg); if (!os.length) os = fit({ ...cfg, prot: {} });   // ручной поворот не влезает — как было
+    if (!os.length) { big.push(it); continue; }
     let pos = null, bin = null;
-    for (const b of bins) { pos = findPos(b, w, h, cfg.rot, mode); if (pos) { bin = b; break; } }
-    if (!pos) { bin = newBin(uw + k, uh + k); bins.push(bin); pos = findPos(bin, w, h, cfg.rot, mode); }
+    for (const b of bins) { pos = findPos(b, os, mode); if (pos) { bin = b; break; } }
+    if (!pos) { bin = newBin(uw + k, uh + k); bins.push(bin); pos = findPos(bin, os, mode); }
     if (!pos) { big.push(it); continue; }
     bin.used.push({ ...it, x: pos.x, y: pos.y, w: pos.w - k, h: pos.h - k, r: pos.r });
     place(bin, pos);
   }
   return { bins, big };
 }
+// Полосовая (гильотинная) раскладка: полосы во всю длину листа (along) или во всю ширину (across).
+function strips(items, cfg, SL, SW, across) {
+  const k = cfg.kerf, uw0 = SL - 2 * cfg.trim + k, uh0 = SW - 2 * cfg.trim + k;
+  const UW = across ? uh0 : uw0, UH = across ? uw0 : uh0;          // в «полосовых» координатах: полоса идёт по X
+  const bins = [], big = [];
+  const prep = items.map(it => {
+    // положения в координатах листа → в координатах полос; в полосе деталь лучше класть длинной стороной вдоль полосы
+    const fit = c => orients(it, c, k).map(([w, h, r]) => across ? [h, w, r] : [w, h, r]).filter(([w, h]) => w <= UW + 1e-6 && h <= UH + 1e-6);
+    let os = fit(cfg); if (!os.length) os = fit({ ...cfg, prot: {} });
+    os.sort((a, b) => a[1] - b[1]);
+    return { it, os };
+  });
+  prep.sort((a, b) => ((b.os[0] || [0, 0])[1] - (a.os[0] || [0, 0])[1]) || ((b.os[0] || [0])[0] - (a.os[0] || [0])[0]));
+  for (const { it, os } of prep) {
+    if (!os.length) { big.push(it); continue; }
+    let done = false;
+    // 1) в уже открытую полосу (наименьший остаток по высоте)
+    let best = null;
+    for (const b of bins) for (const st of b.st) for (const o of os) {
+      if (o[1] <= st.h + 1e-6 && o[0] <= UW - st.x + 1e-6) { const sc = st.h - o[1]; if (!best || sc < best.sc) best = { b, st, o, sc }; }
+    }
+    if (best) { add(best.b, best.st, best.o); done = true; }
+    // 2) новая полоса на листе, где осталось место
+    if (!done) for (const b of bins) {
+      const o = os.find(o => o[1] <= UH - b.y + 1e-6); if (!o) continue;
+      const st = { y: b.y, h: o[1], x: 0 }; b.st.push(st); b.y += o[1]; add(b, st, o); done = true; break;
+    }
+    // 3) новый лист
+    if (!done) { const b = { st: [], y: 0, used: [] }; bins.push(b); const o = os[0]; const st = { y: 0, h: o[1], x: 0 }; b.st.push(st); b.y = o[1]; add(b, st, o); }
+    function add(b, st, o) {
+      const [w, h, r] = o, x = st.x, y = st.y; st.x += w;
+      const X = across ? y : x, Y = across ? x : y, Wd = across ? h : w, Hd = across ? w : h;
+      b.used.push({ ...it, x: X, y: Y, w: Wd - k, h: Hd - k, r });
+    }
+  }
+  return { bins, big };
+}
 
+// Стороны с кромкой в осях детали: b/t — длинные (вдоль длины L), l/r — короткие
+function edgeSides(p) {
+  let e = []; try { e = edgesOf(p); } catch { e = []; }
+  const longX = p.bb ? (p.bb.x1 - p.bb.x0) >= (p.bb.y1 - p.bb.y0) : true;
+  const out = new Set();
+  for (const x of e) {
+    const sd = x.side; if (!sd || !'btlr'.includes(sd)) continue;
+    out.add(longX ? sd : { l: 'b', r: 't', b: 'l', t: 'r' }[sd]);
+  }
+  return [...out];
+}
+const edgeTxt = p => { const e = edgeSides(p); if (!e.length) return ''; return e.map(x => x === 'b' || x === 't' ? 'Д' : 'Ш').sort().join(','); };
 function sheetSvg(bin, SL, SW, cfg, color) {
   const t = cfg.trim, fs = Math.max(34, Math.min(SL, SW) * 0.032);
   let s = `<svg class="cut-svg" viewBox="${-(fs * 1.4 + 10)} ${-(fs * 1.4 + 10)} ${SL + fs * 1.4 + 30} ${SW + fs * 1.4 + 30}" preserveAspectRatio="xMidYMid meet">
@@ -72,7 +136,16 @@ function sheetSvg(bin, SL, SW, cfg, color) {
     <rect class="cut-sheet" x="0" y="0" width="${SL}" height="${SW}" fill="url(#cutHatch)"/>`;
   for (const u of bin.used) {
     const x = t + u.x, y = t + u.y, sz = `${fmtL(u.r ? u.W : u.L)}×${fmtL(u.r ? u.L : u.W)}`, f = Math.min(fs, u.h * 0.32, u.w / Math.max(4, sz.length) * 1.6);
-    s += `<g><rect x="${x}" y="${y}" width="${u.w}" height="${u.h}" fill="${color}"/>`;
+    s += `<g data-pid="${esc(pidOf(u.p))}" data-r="${u.r ? 1 : 0}"><rect x="${x}" y="${y}" width="${u.w}" height="${u.h}" fill="${color}"/>`;
+    // кромка: красная полоса вдоль кромлённой стороны (Д — длинные, Ш — короткие)
+    const ew = Math.max(4, fs * 0.1), side = edgeSides(u.p);
+    const seg = (x1, y1, x2, y2) => `<line class="cut-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${ew}"/>`;
+    const o = ew / 2, X0 = x + o, X1 = x + u.w - o, Y0 = y + o, Y1 = y + u.h - o;
+    for (const sd of side) {
+      const q = u.r ? { b: 'R', t: 'L', l: 'T', r: 'B' }[sd] : { b: 'B', t: 'T', l: 'L', r: 'R' }[sd];
+      if (q === 'B') s += seg(X0, Y1, X1, Y1); else if (q === 'T') s += seg(X0, Y0, X1, Y0);
+      else if (q === 'L') s += seg(X0, Y0, X0, Y1); else if (q === 'R') s += seg(X1, Y0, X1, Y1);
+    }
     if (f >= 10) s += `<text x="${x + u.w / 2}" y="${y + u.h / 2 - f * 0.15}" font-size="${f.toFixed(0)}">№${esc(u.p.n ?? '')}</text><text x="${x + u.w / 2}" y="${y + u.h / 2 + f * 0.95}" font-size="${(f * 0.8).toFixed(0)}">${sz}</text>`;
     s += '</g>';
   }
@@ -95,7 +168,7 @@ export function renderCutting(root, model, meta = {}) {
   const res = keys.filter(k => !cfg.off.includes(k)).map((k, gi) => { const s = sizeOf(k); return { k, s, color: COLORS[gi % COLORS.length], rot: rotOf(k), ...nest(groups.get(k), { ...cfg, rot: rotOf(k) }, s.L, s.W) }; });
   const total = res.reduce((a, r) => a + r.bins.length, 0) + 1;
   const head = (n, title, sub) => `<div class="sc-head sc-asm"><div class="sc-l">${logoHtml(meta.logo || 'base')}</div><h1>${esc(title)}</h1><div class="sc-r"><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Карта раскроя</div></div></div><div class="sc-sub">${sub}</div>`;
-  const subM = `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · пропил ${cfg.kerf} мм · обрезка края ${cfg.trim} мм${keys.every(k => !rotOf(k)) ? ' · без поворота деталей' : ''}`;
+  const subM = `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · пропил ${cfg.kerf} мм · обрезка края ${cfg.trim} мм${keys.every(k => !rotOf(k)) ? ' · без поворота деталей' : ''} · крой: ${({ both: 'вдоль + поперёк', along: 'вдоль', across: 'поперёк' })[cfg.dir] || 'вдоль + поперёк'}`;
   const rows = res.map(r => {
     const a = r.bins.reduce((x, b) => x + b.used.reduce((y, u) => y + u.L * u.W, 0), 0) / 1e6, sa = r.bins.length * r.s.L * r.s.W / 1e6;
     return `<tr><td>${esc(r.k)}${r.rot ? '' : ' <span class="muted">· без поворота</span>'}</td><td>${r.s.L} × ${r.s.W}</td><td>${groups.get(r.k).length}</td><td>${r.bins.length}</td><td>${f2(a)}</td><td>${sa ? f1(a / sa * 100) + ' %' : '—'}</td></tr>${r.big.length ? `<tr class="glue"><td colspan="6">↳ Не помещаются в лист: ${r.big.map(i => '№' + esc(i.p.n ?? '') + ' ' + fmtL(i.L) + '×' + fmtL(i.W)).join(', ')}</td></tr>` : ''}`;
@@ -110,7 +183,7 @@ export function renderCutting(root, model, meta = {}) {
     const used = b.used.reduce((y, u) => y + u.L * u.W, 0) / (r.s.L * r.s.W) * 100;
     pages.push(`<section class="sheet sc-sheet">${head(n, `${r.k} — лист ${i + 1} из ${r.bins.length}`, `${subM} · лист ${r.s.L}×${r.s.W} · деталей ${b.used.length} · использование ${f1(used)} %`)}
       <div class="cut-body">${sheetSvg(b, r.s.L, r.s.W, cfg, r.color)}
-        <div class="cut-list"><table class="sct"><thead><tr><th>№</th><th>Д × Ш</th></tr></thead><tbody>${b.used.slice().sort((x, y) => (x.p.n || 0) - (y.p.n || 0)).map(u => `<tr><td>${esc(u.p.n ?? '')}</td><td>${fmtL(u.L)}×${fmtL(u.W)}${u.r ? ' ↻' : ''}</td></tr>`).join('')}</tbody></table></div></div>
+        <div class="cut-list"><table class="sct"><thead><tr><th>№</th><th>Д × Ш</th><th>Кр.</th></tr></thead><tbody>${b.used.slice().sort((x, y) => (x.p.n || 0) - (y.p.n || 0)).map(u => `<tr><td>${esc(u.p.n ?? '')}</td><td>${fmtL(u.L)}×${fmtL(u.W)}${u.r ? ' ↻' : ''}</td><td>${edgeTxt(u.p)}</td></tr>`).join('')}</tbody></table></div></div>
       <div class="sc-foot">${n} / ${total}</div></section>`);
   });
   root.innerHTML = `<div class="dochead noprint"><h1>Раскрой</h1><span class="muted">${esc(model.name)} · ${total} лист(ов)</span>
@@ -119,16 +192,30 @@ export function renderCutting(root, model, meta = {}) {
       <div class="row"><label>Лист, мм <input type="number" data-k="L" value="${cfg.L}" min="300" max="6000" style="width:80px"> × <input type="number" data-k="W" value="${cfg.W}" min="300" max="3500" style="width:80px"></label>
         <label>Пропил, мм <input type="number" data-k="kerf" value="${cfg.kerf}" min="0" max="20" step="0.5" style="width:60px"></label>
         <label>Обрезка края, мм <input type="number" data-k="trim" value="${cfg.trim}" min="0" max="100" style="width:60px"></label>
-        <label class="chk"><input type="checkbox" data-k="rot"${cfg.rot ? ' checked' : ''}> Можно поворачивать детали (для всех)</label></div>
+        <label class="chk"><input type="checkbox" data-k="rot"${cfg.rot ? ' checked' : ''}> Можно поворачивать детали (для всех)</label>
+        <label>Направление кроя <select data-k="dir">${[['both', 'Вдоль + поперёк'], ['along', 'Вдоль'], ['across', 'Поперёк']].map(([v, t]) => `<option value="${v}"${cfg.dir === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label></div>
+      <p class="muted" style="margin:4px 0">Щёлкните деталь на карте кроя — она повернётся на 90°; ещё щелчок — вернётся. Красная полоса по краю детали — кромка.${Object.keys(cfg.prot || {}).length ? ` Повёрнуто вручную: ${Object.keys(cfg.prot).length} — <a href="#" id="cutProtReset">сбросить</a>.` : ''}</p>
       <div class="bl">${keys.map((k, i) => { const s = cfg.size[k]; return `<div><label class="chk"><input type="checkbox" data-m="${i}"${cfg.off.includes(k) ? '' : ' checked'}> ${esc(k)} (${groups.get(k).length} дет.)</label>
         <span class="muted">лист</span> <input type="number" data-sl="${i}" value="${s ? s.L : ''}" placeholder="${cfg.L}" style="width:72px"> × <input type="number" data-sw="${i}" value="${s ? s.W : ''}" placeholder="${cfg.W}" style="width:72px">
         <label class="chk" title="Снимите, если у материала есть текстура и детали нельзя поворачивать"><input type="checkbox" data-mr="${i}"${rotOf(k) ? ' checked' : ''}> поворот</label></div>`; }).join('')}</div>
       <button id="cutReset">Сбросить настройки</button></details>
-    <div class="sc cut">${pages.join('')}</div>`;
+    <div class="cut-ann"><div class="sc cut">${pages.join('')}</div></div>`;
+  const wrap = root.querySelector('.cut-ann');
+  const akey = 'bqr-cut-ann:' + (model.name || '');
+  initAnnotations(wrap, { get: () => { try { return JSON.parse(localStorage.getItem(akey)) || {}; } catch { return {}; } }, set: v => { try { localStorage.setItem(akey, JSON.stringify(v)); } catch { /* полно */ } } });
+  // поворот одной детали щелчком по карте (не в режиме пометок)
+  wrap.addEventListener('click', e => {
+    if (wrap.classList.contains('ann-edit')) return;
+    const g = e.target.closest('.cut-svg g[data-pid]'); if (!g) return;
+    cfg.prot[g.dataset.pid] = g.dataset.r !== '1';
+    save(cfg); const y = scrollY; renderCutting(root, model, meta); scrollTo(0, y);
+  });
+  const pr = root.querySelector('#cutProtReset'); if (pr) pr.onclick = e => { e.preventDefault(); cfg.prot = {}; save(cfg); renderCutting(root, model, meta); };
   const set = root.querySelector('.asmset');
   set.onchange = e => {
     const t = e.target, d = t.dataset;
     if (d.k === 'rot') { cfg.rot = t.checked; cfg.mrot = {}; }
+    else if (d.k === 'dir') cfg.dir = t.value;
     else if (d.mr) { const k = keys[+d.mr]; cfg.mrot = cfg.mrot || {}; if (t.checked === !!cfg.rot) delete cfg.mrot[k]; else cfg.mrot[k] = t.checked; }
     else if (d.k) cfg[d.k] = num(t.value, 0, 6000, DEF[d.k]);
     else if (d.m) { const k = keys[+d.m]; cfg.off = cfg.off.filter(x => x !== k); if (!t.checked) cfg.off.push(k); }

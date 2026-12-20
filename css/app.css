@@ -1723,3 +1723,12 @@ svg.cutsec .dt.l { text-anchor: start; }
 .ann-edit .sc-view svg.co g, .ann-edit .sc-view svg.co g text { cursor: move; touch-action: none; }
 /* Сборочный: точки выносок тоже перетаскиваются — делаем их крупнее для мыши в режиме правки */
 .ann-edit .sc-view svg.co :is(circle.dot, circle.fdot) { cursor: move; touch-action: none; r: 0.7; stroke: transparent; stroke-width: 1.4; pointer-events: all; }
+/* Сборочный чертёж и карты кроя: весь текст и цифры прямые (без наклона) */
+.sc-sheet, .sc-sheet *, .asm .gost, .asm .gost .blk, .cut-svg text, .fv .fvd text { font-style: normal !important; }
+/* Раскрой: кромка на детали, щелчок по детали — поворот */
+.cut-svg line.cut-edge { stroke: #d81e2c; stroke-linecap: butt; }
+.cut-ann:not(.ann-edit) .cut-svg g[data-pid] { cursor: pointer; }
+.cut-ann:not(.ann-edit) .cut-svg g[data-pid]:hover rect { stroke: #a855f7; stroke-width: 8; }
+/* Свои размеры на сборочном и в раскрое */
+.annl .anndim .annlab { background: transparent; border: 0; padding: 0 2px; box-shadow: none; font-family: var(--gost); font-weight: 600; white-space: nowrap; min-width: 0; }
+.ann-edit .annl .anndim .anntip { width: 10px; height: 10px; }

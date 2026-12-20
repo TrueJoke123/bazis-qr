@@ -76,11 +76,12 @@ export function initAnnotations(root, store) {
       <button type="button" data-a="text">＋ Текст</button>
       <button type="button" data-a="img">＋ Картинка</button>
       <button type="button" data-a="lead">＋ Выноска</button>
+      <button type="button" data-a="dim" title="Размерная линия: тяните концы к нужным точкам, двойной щелчок по числу — ввести размер">＋ Размер</button>
       <div class="annpal">${PALETTE.map(c => `<button type="button" class="annc" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>
       <label class="annsz">Размер<input type="range" data-a="size" min="9" max="54" value="${size}"></label>
       <button type="button" data-a="del" class="anndel" disabled>🗑 Удалить</button>
       <button type="button" data-a="undo" title="Вернуть исходные надписи и положение выносок на листе, который сейчас на экране">↺ Исходный текст листа</button>
-      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой. Номера выносок и их точки на деталях можно перетаскивать мышкой. Двойной клик по любой надписи листа — заголовку, ячейке таблицы, номеру выноски или размеру на картинке — правка; пустой номер выноски убирает её.</p>
+      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой. У размера тяните концы (с Shift — ровно), число — двойной щелчок. Номера выносок и их точки на деталях можно перетаскивать мышкой. Двойной клик по любой надписи листа — заголовку, ячейке таблицы, номеру выноски или размеру на картинке — правка; пустой номер выноски убирает её.</p>
     </div>
     <input type="file" accept="image/*" class="annfile" hidden>`;
   root.prepend(bar);
@@ -109,6 +110,7 @@ export function initAnnotations(root, store) {
     if (a === 'edit') return setEditing(!editing);
     if (a === 'text') return addText();
     if (a === 'lead') return addLead();
+    if (a === 'dim') return addDim();
     if (a === 'img') return file.click();
     if (a === 'del') return sel && removeSel();
     if (a === 'undo') { const sh = firstSheet(); if (sh && confirm('Вернуть исходные надписи на этом листе? Ваши пометки останутся.')) { resetTexts(sh, keyOf(sh, sheets.indexOf(sh))); location.reload(); } return; }
@@ -143,6 +145,41 @@ export function initAnnotations(root, store) {
     const o = sheet.querySelector(`[data-id="${a.id}"]`); if (o) { select({ a, el: o, key, sheet }); editText(o.querySelector('.annlab')); }
   }
 
+  function addDim() {
+    if (!editing) setEditing(true);
+    const sheet = firstSheet(), key = keyOf(sheet, sheets.indexOf(sheet)), p = addAt(sheet);
+    const a = { id: uid(), t: 'dim', x: p.x, y: p.y, x2: clamp(p.x + 20, 0, 100), y2: p.y, s: '000', c: color, fs: size };
+    rec(key).a.push(a); save(); renderSheet(sheet, key);
+    const o = sheet.querySelector(`[data-id="${a.id}"]`); if (o) { select({ a, el: o, key, sheet }); editText(o.querySelector('.annlab')); }
+  }
+  // Размерная линия: линия, засечки 45° на концах, число посередине вдоль линии
+  function dimGeo(sheet, a) {
+    const W = sheet.clientWidth || 1000, H = sheet.clientHeight || 700;
+    const dx = (a.x2 - a.x) * W, dy = (a.y2 - a.y) * H, L = Math.hypot(dx, dy) || 1;
+    let ang = Math.atan2(dy, dx) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang <= -90) ang += 180;
+    const t = 7, ux = dx / L, uy = dy / L, kx = (ux - uy) * t / Math.SQRT2, ky = (uy + ux) * t / Math.SQRT2;   // засечка под 45°
+    const tick = (x, y) => [x - kx / W * 100, y - ky / H * 100, x + kx / W * 100, y + ky / H * 100];
+    // число — чуть выше линии (по нормали)
+    const nx = uy, ny = -ux, sg = ny > 0 || (ny === 0 && nx > 0) ? -1 : 1, off = (a.fs || 14) * 0.75;
+    return { t1: tick(a.x, a.y), t2: tick(a.x2, a.y2), ang, lx: (a.x + a.x2) / 2 + sg * nx * off / W * 100, ly: (a.y + a.y2) / 2 + sg * ny * off / H * 100 };
+  }
+  function dimSvg(sheet, a) {
+    const g = dimGeo(sheet, a), c = esc(a.c), sw = 'stroke-width="1.3" vector-effect="non-scaling-stroke"';
+    const L = (q, k) => `<line data-${k}="${a.id}" x1="${q[0]}" y1="${q[1]}" x2="${q[2]}" y2="${q[3]}" stroke="${c}" ${sw}/>`;
+    return `<line data-dl="${a.id}" x1="${a.x}" y1="${a.y}" x2="${a.x2}" y2="${a.y2}" stroke="${c}" ${sw}/>` + L(g.t1, 'dt1') + L(g.t2, 'dt2');
+  }
+  function dimUpdate(sheet, a, objEl) {
+    const layer = sheet.querySelector('.annl'); if (!layer) return;
+    const g = dimGeo(sheet, a), set = (el, q) => { if (el) { el.setAttribute('x1', q[0]); el.setAttribute('y1', q[1]); el.setAttribute('x2', q[2]); el.setAttribute('y2', q[3]); } };
+    set(layer.querySelector(`[data-dl="${a.id}"]`), [a.x, a.y, a.x2, a.y2]);
+    set(layer.querySelector(`[data-dt1="${a.id}"]`), g.t1); set(layer.querySelector(`[data-dt2="${a.id}"]`), g.t2);
+    if (objEl) {
+      const lab = objEl.querySelector('.annlab'); if (lab) { lab.style.left = g.lx + '%'; lab.style.top = g.ly + '%'; lab.style.transform = `translate(-50%, -50%) rotate(${g.ang}deg)`; }
+      const [e1, e2] = objEl.querySelectorAll('.anntip');
+      if (e1) { e1.style.left = a.x + '%'; e1.style.top = a.y + '%'; } if (e2) { e2.style.left = a.x2 + '%'; e2.style.top = a.y2 + '%'; }
+    }
+  }
+
   // ---------- отрисовка листа ----------
   function renderSheet(sheet, key) {
     let layer = sheet.querySelector('.annl');
@@ -151,12 +188,19 @@ export function initAnnotations(root, store) {
     const leads = list.filter(a => a.t === 'lead');
     const svg = leads.map(a => `<line data-ln="${a.id}" x1="${a.lx}" y1="${a.ly}" x2="${a.x}" y2="${a.y}" stroke="${esc(a.c)}" stroke-width="0.24"/>` +
       `<circle data-cr="${a.id}" cx="${a.x}" cy="${a.y}" r="0.55" fill="${esc(a.c)}"/>`).join('');
-    let html = `<svg class="annlead" viewBox="0 0 100 100" preserveAspectRatio="none">${svg}</svg>`;
+    const dsvg = list.filter(a => a.t === 'dim').map(a => dimSvg(sheet, a)).join('');
+    let html = `<svg class="annlead" viewBox="0 0 100 100" preserveAspectRatio="none">${svg}${dsvg}</svg>`;
     for (const a of list) {
       if (a.t === 'text') {
         html += `<div class="annobj anntext" data-id="${a.id}" style="left:${a.x}%;top:${a.y}%;color:${esc(a.c)};font-size:${a.fs}px">${esc(a.s)}</div>`;
       } else if (a.t === 'img') {
         html += `<div class="annobj annimg" data-id="${a.id}" style="left:${a.x}%;top:${a.y}%;width:${a.w}%"><img src="${esc(a.src)}" alt=""><span class="annres" data-res="1"></span></div>`;
+      } else if (a.t === 'dim') {
+        const g = dimGeo(sheet, a);
+        html += `<div class="annobj annlead-o anndim" data-id="${a.id}">` +
+          `<div class="annlab" style="left:${g.lx}%;top:${g.ly}%;transform:translate(-50%, -50%) rotate(${g.ang}deg);color:${esc(a.c)};font-size:${a.fs}px">${esc(a.s)}</div>` +
+          `<span class="anntip" data-tip="1" style="left:${a.x}%;top:${a.y}%;border-color:${esc(a.c)}"></span>` +
+          `<span class="anntip" data-tip="2" style="left:${a.x2}%;top:${a.y2}%;border-color:${esc(a.c)}"></span></div>`;
       } else if (a.t === 'lead') {
         html += `<div class="annobj annlead-o" data-id="${a.id}">` +
           `<div class="annlab" style="left:${a.lx}%;top:${a.ly}%;color:${esc(a.c)};font-size:${a.fs}px">${esc(a.s)}</div>` +
@@ -272,7 +316,7 @@ export function initAnnotations(root, store) {
   const renderAll = () => sheets.forEach((s, i) => { const k = keyOf(s, i); renderSheet(s, k); try { applyTexts(s, k); applyMoves(s, k); } catch (e) { console.warn('ann texts', e); } });
 
   // ---------- выбор / свойства пометок ----------
-  const markEl = s => s && s.el && (s.a.t === 'lead' ? (s.el.querySelector('.annlab') || s.el) : s.el);
+  const markEl = s => s && s.el && (s.a.t === 'lead' || s.a.t === 'dim' ? (s.el.querySelector('.annlab') || s.el) : s.el);
   function select(s) {
     if (sel) { const m = markEl(sel); if (m) m.classList.remove('annsel'); }
     sel = s;
@@ -303,11 +347,12 @@ export function initAnnotations(root, store) {
     const rng = document.createRange(); rng.selectNodeContents(target); const s = getSelection(); s.removeAllRanges(); s.addRange(rng);
     const done = () => {
       target.removeAttribute('contenteditable'); target.classList.remove('annedit-on');
-      if (a) a.s = target.textContent.trim() || (a.t === 'lead' ? 'Пояснение' : 'Текст');
-      save(); target.removeEventListener('blur', done); target.removeEventListener('keydown', kd);
+      if (a) a.s = target.textContent.trim() || (a.t === 'lead' ? 'Пояснение' : a.t === 'dim' ? '000' : 'Текст');
+      save(); target.removeEventListener('blur', done); target.removeEventListener('keydown', kd); target.removeEventListener('input', inp);
     };
+    const inp = () => { if (a && target.textContent.trim()) { a.s = target.textContent.trim(); save(); } };   // blur бывает не всегда
     const kd = ev => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); target.blur(); } if (ev.key === 'Escape') target.blur(); };
-    target.addEventListener('blur', done); target.addEventListener('keydown', kd);
+    target.addEventListener('blur', done); target.addEventListener('keydown', kd); target.addEventListener('input', inp);
   }
 
   // ---------- перетаскивание пометок ----------
@@ -345,8 +390,8 @@ export function initAnnotations(root, store) {
     if (e.target.getAttribute && e.target.getAttribute('contenteditable')) return;   // идёт правка текста
     e.preventDefault();
     const start = rectPct(sheet, e.clientX, e.clientY);
-    const mode = tip ? 'tip' : res ? 'res' : (a.t === 'lead' ? 'lab' : 'move');
-    const o = { x: a.x, y: a.y, lx: a.lx, ly: a.ly, w: a.w };
+    const mode = tip ? (tip.dataset.tip === '2' ? 'tip2' : 'tip') : res ? 'res' : (a.t === 'lead' ? 'lab' : 'move');
+    const o = { x: a.x, y: a.y, lx: a.lx, ly: a.ly, w: a.w, x2: a.x2, y2: a.y2 };
     const objEl = host;
     select({ a, el: objEl, key, sheet });
     const layer = sheet.querySelector('.annl');
@@ -357,7 +402,17 @@ export function initAnnotations(root, store) {
     const move = ev => {
       const p = rectPct(sheet, ev.clientX, ev.clientY), dx = p.x - start.x, dy = p.y - start.y;
       if (Math.abs(dx) + Math.abs(dy) > 0.3) moved = true;
-      if (mode === 'tip') {
+      if (a.t === 'dim') {
+        // концы тянутся по одному; за число — вся линия. Shift — строго по горизонтали/вертикали
+        if (mode === 'tip' || mode === 'move') { a.x = clamp(o.x + dx, 0, 100); a.y = clamp(o.y + dy, 0, 100); }
+        if (mode === 'tip2' || mode === 'move') { a.x2 = clamp(o.x2 + dx, 0, 100); a.y2 = clamp(o.y2 + dy, 0, 100); }
+        if (ev.shiftKey && mode !== 'move') {
+          const W = sheet.clientWidth, H = sheet.clientHeight;
+          if (Math.abs(a.x2 - a.x) * W >= Math.abs(a.y2 - a.y) * H) { if (mode === 'tip') a.y = a.y2; else a.y2 = a.y; }
+          else { if (mode === 'tip') a.x = a.x2; else a.x2 = a.x; }
+        }
+        dimUpdate(sheet, a, objEl);
+      } else if (mode === 'tip') {
         a.x = clamp(o.x + dx, 0, 100); a.y = clamp(o.y + dy, 0, 100);
         if (tipEl) { tipEl.style.left = a.x + '%'; tipEl.style.top = a.y + '%'; }
         if (ln) { ln.setAttribute('x2', a.x); ln.setAttribute('y2', a.y); } if (cr) { cr.setAttribute('cx', a.x); cr.setAttribute('cy', a.y); }
@@ -403,7 +458,7 @@ export function initAnnotations(root, store) {
     }
     const sheet = e.target.closest('.sc-sheet'), key = keyOf(sheet, sheets.indexOf(sheet));
     const a = rec(key).a.find(x => x.id === obj.dataset.id);
-    if (a && (a.t === 'text' || a.t === 'lead')) { select({ a, el: obj, key, sheet }); editText(a.t === 'lead' ? obj.querySelector('.annlab') : obj); }
+    if (a && (a.t === 'text' || a.t === 'lead' || a.t === 'dim')) { select({ a, el: obj, key, sheet }); editText(a.t === 'lead' || a.t === 'dim' ? obj.querySelector('.annlab') : obj); }
   });
 
   renderAll();

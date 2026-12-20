@@ -1729,7 +1729,7 @@ export class Viewer {
     const fr = this._blockFront(its, fac, B);
     const uOf = (x, z) => fr.axis === 'z' ? (fr.sign > 0 ? x : -x) : (fr.sign > 0 ? -z : z);
     const dOf = (x, z) => fr.axis === 'z' ? z * fr.sign : x * fr.sign;
-    const rect = b => { const us = [uOf(b.min.x, b.min.z), uOf(b.max.x, b.max.z)]; return { u0: Math.min(...us), u1: Math.max(...us), y0: b.min.y, y1: b.max.y, d: Math.max(dOf(b.min.x, b.min.z), dOf(b.max.x, b.max.z)) }; };
+    const rect = b => { const us = [uOf(b.min.x, b.min.z), uOf(b.max.x, b.max.z)]; return { u0: Math.min(...us), u1: Math.max(...us), y0: b.min.y, y1: b.max.y, d: Math.max(dOf(b.min.x, b.min.z), dOf(b.max.x, b.max.z)), dn: Math.min(dOf(b.min.x, b.min.z), dOf(b.max.x, b.max.z)) }; };
     const body = its.filter(it => !fac.has(it.part)).map(it => ({ ...rect(it.box), it }));
     if (!body.length) return null;
     // полки, дно, крыша — по геометрии (как внутренние размеры в 3D)
@@ -1761,8 +1761,18 @@ export class Viewer {
     const W = U1 - U0, H = Y1 - Y0, S = Math.max(W, H), fs = Math.max(14, S * 0.024), m = fs * 4.5;
     const X = u => (u - U0 + m).toFixed(1), Yp = y => (Y1 - y + m).toFixed(1), r0 = v => String(Math.round(v));
     const tick = (x, y) => `<line x1="${(x - fs * 0.35).toFixed(1)}" y1="${(y + fs * 0.35).toFixed(1)}" x2="${(x + fs * 0.35).toFixed(1)}" y2="${(y - fs * 0.35).toFixed(1)}"/>`;
+    // скрываем то, что мешает видеть полки и размеры: ящики, детали целиком перед полками
+    // и всё (кроме полок), что закрывает линию размера
+    const lvS = new Set(lv), shFront = Math.max(...lv.map(r => r.d)), shBack = Math.min(...lv.map(r => r.dn));
+    const hides = r => {
+      if (lvS.has(r)) return false;
+      if (drw.has(r.it.part)) return true;
+      if (r.dn >= shFront - 5) return true;
+      if (r.d <= shBack + 5) return false;                     // задняя стенка и всё, что за полками, не мешает
+      return dims.some(d => d.u > r.u0 + 1 && d.u < r.u1 - 1 && Math.min(d.y1, r.y1) - Math.max(d.y0, r.y0) > 10);
+    };
     let g = '';
-    for (const r of body.slice().sort((a, c) => a.d - c.d))
+    for (const r of body.filter(r => !hides(r)).sort((a, c) => a.d - c.d))
       g += `<rect x="${X(r.u0)}" y="${Yp(r.y1)}" width="${(r.u1 - r.u0).toFixed(1)}" height="${(r.y1 - r.y0).toFixed(1)}"/>`;
     let dm = '';
     for (const d of dims) {
