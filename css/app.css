@@ -1719,3 +1719,5 @@ svg.cutsec .dt.l { text-anchor: start; }
 .cutset .bl { grid-template-columns: 1fr; max-height: 320px; }
 .cutset .bl > div { justify-content: flex-start; flex-wrap: wrap; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
 .cutset .bl > div > label:first-child { flex: 1 1 320px; min-width: 0; }
+/* Сборочный: номера выносок перетаскиваются в режиме «Редактировать» */
+.ann-edit .sc-view svg.co g, .ann-edit .sc-view svg.co g text { cursor: move; touch-action: none; }

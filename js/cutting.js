@@ -15,13 +15,17 @@ const COLORS = ['#dbeafe', '#fde68a', '#bbf7d0', '#fecdd3', '#e9d5ff', '#fed7aa'
 
 // Один лист: свободные прямоугольники MaxRects.
 function newBin(w, h) { return { w, h, free: [{ x: 0, y: 0, w, h }], used: [] }; }
-function findPos(bin, w, h, rot) {
+// mode 'bl' — ряды сверху вниз, слева направо (как пилят на форматке); поворот — только если без него не влезает
+// или так же удобно; 'ss' — плотнее по короткой стороне. Раскладка берёт тот вариант, где меньше листов.
+function findPos(bin, w, h, rot, mode = 'bl') {
   let best = null;
   for (const f of bin.free) {
     for (const [ww, hh, r] of rot ? [[w, h, false], [h, w, true]] : [[w, h, false]]) {
       if (ww > f.w + 1e-6 || hh > f.h + 1e-6) continue;
-      const ss = Math.min(f.w - ww, f.h - hh), ls = Math.max(f.w - ww, f.h - hh);
-      if (!best || ss < best.ss || (ss === best.ss && ls < best.ls)) best = { x: f.x, y: f.y, w: ww, h: hh, r, ss, ls };
+      let a, b;
+      if (mode === 'bl') { a = f.y + hh + (r ? 0.5 : 0); b = f.x; }
+      else { a = Math.min(f.w - ww, f.h - hh) + (r ? 0.5 : 0); b = Math.max(f.w - ww, f.h - hh); }
+      if (!best || a < best.a - 1e-6 || (Math.abs(a - best.a) <= 1e-6 && b < best.b)) best = { x: f.x, y: f.y, w: ww, h: hh, r, a, b };
     }
   }
   return best;
@@ -39,6 +43,12 @@ function place(bin, n) {
 }
 // Раскладка группы деталей: [{ p, L, W }] → листы. Не влезающие в лист — отдельным списком.
 export function nest(items, cfg, SL, SW) {
+  const A = nest1(items, cfg, SL, SW, 'bl');
+  if (!cfg.rot) return A;
+  const B = nest1(items, cfg, SL, SW, 'ss');
+  return B.bins.length < A.bins.length ? B : A;
+}
+function nest1(items, cfg, SL, SW, mode) {
   const k = cfg.kerf, uw = SL - 2 * cfg.trim, uh = SW - 2 * cfg.trim;
   const bins = [], big = [];
   const list = items.slice().sort((a, b) => b.L * b.W - a.L * a.W || b.L - a.L);
@@ -46,8 +56,8 @@ export function nest(items, cfg, SL, SW) {
     const w = it.L + k, h = it.W + k;
     if (!((w <= uw + k && h <= uh + k) || (cfg.rot && h <= uw + k && w <= uh + k))) { big.push(it); continue; }
     let pos = null, bin = null;
-    for (const b of bins) { pos = findPos(b, w, h, cfg.rot); if (pos) { bin = b; break; } }
-    if (!pos) { bin = newBin(uw + k, uh + k); bins.push(bin); pos = findPos(bin, w, h, cfg.rot); }
+    for (const b of bins) { pos = findPos(b, w, h, cfg.rot, mode); if (pos) { bin = b; break; } }
+    if (!pos) { bin = newBin(uw + k, uh + k); bins.push(bin); pos = findPos(bin, w, h, cfg.rot, mode); }
     if (!pos) { big.push(it); continue; }
     bin.used.push({ ...it, x: pos.x, y: pos.y, w: pos.w - k, h: pos.h - k, r: pos.r });
     place(bin, pos);
@@ -57,7 +67,7 @@ export function nest(items, cfg, SL, SW) {
 
 function sheetSvg(bin, SL, SW, cfg, color) {
   const t = cfg.trim, fs = Math.max(34, Math.min(SL, SW) * 0.032);
-  let s = `<svg class="cut-svg" viewBox="-20 -20 ${SL + 40} ${SW + 40}" preserveAspectRatio="xMidYMid meet">
+  let s = `<svg class="cut-svg" viewBox="${-(fs * 1.4 + 10)} ${-(fs * 1.4 + 10)} ${SL + fs * 1.4 + 30} ${SW + fs * 1.4 + 30}" preserveAspectRatio="xMidYMid meet">
     <defs><pattern id="cutHatch" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="40" stroke="#c7c7c7" stroke-width="6"/></pattern></defs>
     <rect class="cut-sheet" x="0" y="0" width="${SL}" height="${SW}" fill="url(#cutHatch)"/>`;
   for (const u of bin.used) {
@@ -66,7 +76,7 @@ function sheetSvg(bin, SL, SW, cfg, color) {
     if (f >= 10) s += `<text x="${x + u.w / 2}" y="${y + u.h / 2 - f * 0.15}" font-size="${f.toFixed(0)}">№${esc(u.p.n ?? '')}</text><text x="${x + u.w / 2}" y="${y + u.h / 2 + f * 0.95}" font-size="${(f * 0.8).toFixed(0)}">${sz}</text>`;
     s += '</g>';
   }
-  return s + `<text class="cut-dim" x="${SL / 2}" y="-4" font-size="${fs}">${SL}</text><text class="cut-dim" x="-4" y="${SW / 2}" font-size="${fs}" transform="rotate(-90 -4 ${SW / 2})">${SW}</text></svg>`;
+  return s + `<text class="cut-dim" x="${SL / 2}" y="${-fs * 0.35}" font-size="${fs}">${SL}</text><text class="cut-dim" x="${-fs * 0.35}" y="${SW / 2}" font-size="${fs}" transform="rotate(-90 ${-fs * 0.35} ${SW / 2})">${SW}</text></svg>`;
 }
 
 export function renderCutting(root, model, meta = {}) {

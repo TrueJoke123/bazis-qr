@@ -47,7 +47,7 @@ export function initAnnotations(root, store) {
     let r = data[key];
     if (Array.isArray(r)) r = data[key] = { a: r, c: {} };
     if (!r || typeof r !== 'object') r = data[key] = { a: [], c: {} };
-    if (!Array.isArray(r.a)) r.a = []; if (!r.c || typeof r.c !== 'object') r.c = {}; if (!r.t || typeof r.t !== 'object') r.t = {};
+    if (!Array.isArray(r.a)) r.a = []; if (!r.c || typeof r.c !== 'object') r.c = {}; if (!r.t || typeof r.t !== 'object') r.t = {}; if (!r.m || typeof r.m !== 'object') r.m = {};
     return r;
   };
   const rectPct = (sheet, clientX, clientY) => {
@@ -79,8 +79,8 @@ export function initAnnotations(root, store) {
       <div class="annpal">${PALETTE.map(c => `<button type="button" class="annc" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>
       <label class="annsz">Размер<input type="range" data-a="size" min="9" max="54" value="${size}"></label>
       <button type="button" data-a="del" class="anndel" disabled>🗑 Удалить</button>
-      <button type="button" data-a="undo" title="Вернуть исходные надписи на листе, который сейчас на экране">↺ Исходный текст листа</button>
-      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой. Двойной клик по любой надписи листа — заголовку, ячейке таблицы, номеру выноски или размеру на картинке — правка; пустой номер выноски убирает её.</p>
+      <button type="button" data-a="undo" title="Вернуть исходные надписи и положение выносок на листе, который сейчас на экране">↺ Исходный текст листа</button>
+      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой. Номера выносок на картинках можно перетаскивать мышкой. Двойной клик по любой надписи листа — заголовку, ячейке таблицы, номеру выноски или размеру на картинке — правка; пустой номер выноски убирает её.</p>
     </div>
     <input type="file" accept="image/*" class="annfile" hidden>`;
   root.prepend(bar);
@@ -230,8 +230,21 @@ export function initAnnotations(root, store) {
     applyTexts(sheet, key); save();
     return true;
   }
-  // Вернуть исходный текст листа
-  function resetTexts(sheet, key) { rec(key).t = {}; save(); }
+  // Перемещение номера выноски: r.m = { 'C<i>': [dx, dy] } в единицах SVG картинки; линия тянется за номером
+  function moveCallout(sheet, i, dx, dy) {
+    const { lines, groups } = calloutEls(sheet), g = groups[i], ln = lines[i]; if (!g) return;
+    g.setAttribute('transform', `translate(${dx} ${dy})`);
+    const c = g.querySelector('circle'); if (!c || !ln) return;
+    const bx = +c.getAttribute('cx') + dx, by = +c.getAttribute('cy') + dy, rr = +c.getAttribute('r') || 0;
+    const x2 = +ln.getAttribute('x2'), y2 = +ln.getAttribute('y2'), L = Math.hypot(x2 - bx, y2 - by) || 1;
+    ln.setAttribute('x1', (bx + (x2 - bx) / L * rr).toFixed(2)); ln.setAttribute('y1', (by + (y2 - by) / L * rr).toFixed(2));
+  }
+  function applyMoves(sheet, key) {
+    const m = rec(key).m; if (!m) return;
+    for (const [k, v] of Object.entries(m)) if (Array.isArray(v)) moveCallout(sheet, +k.slice(1), +v[0] || 0, +v[1] || 0);
+  }
+  // Вернуть исходный текст листа (и положение выносок)
+  function resetTexts(sheet, key) { rec(key).t = {}; rec(key).m = {}; save(); }
   function recolorCallout(sheet, el, key) {
     const { lines, groups } = calloutEls(sheet);
     let i = groups.indexOf(el.closest('g')); if (i < 0) i = lines.indexOf(el);
@@ -243,7 +256,7 @@ export function initAnnotations(root, store) {
     rec(key).c['T' + i] = color; save(); applyColors(sheet, key);
   }
 
-  const renderAll = () => sheets.forEach((s, i) => { const k = keyOf(s, i); renderSheet(s, k); try { applyTexts(s, k); } catch (e) { console.warn('ann texts', e); } });
+  const renderAll = () => sheets.forEach((s, i) => { const k = keyOf(s, i); renderSheet(s, k); try { applyTexts(s, k); applyMoves(s, k); } catch (e) { console.warn('ann texts', e); } });
 
   // ---------- выбор / свойства пометок ----------
   const markEl = s => s && s.el && (s.a.t === 'lead' ? (s.el.querySelector('.annlab') || s.el) : s.el);
@@ -288,6 +301,27 @@ export function initAnnotations(root, store) {
   root.addEventListener('pointerdown', e => {
     if (!editing) return;
     const tip = e.target.closest('.anntip'), res = e.target.closest('.annres'), obj = e.target.closest('.annobj');
+    const cg = !obj && !tip && !res && e.target.closest('.sc-view svg.co g');
+    if (cg) {                                                   // тащим номер выноски чертежа
+      const sheet = cg.closest('.sc-sheet'), key = keyOf(sheet, sheets.indexOf(sheet)), svg = cg.ownerSVGElement;
+      const i = calloutEls(sheet).groups.indexOf(cg); if (i < 0) return;
+      e.preventDefault();
+      const M = svg.getScreenCTM(); if (!M) return;
+      const inv = M.inverse(), pt = (x, y) => { const q = new DOMPoint(x, y).matrixTransform(inv); return [q.x, q.y]; };
+      const p0 = pt(e.clientX, e.clientY), o = (rec(key).m['C' + i] || [0, 0]).slice();
+      let moved = false;
+      const move = ev => {
+        const p = pt(ev.clientX, ev.clientY), dx = o[0] + p[0] - p0[0], dy = o[1] + p[1] - p0[1];
+        if (Math.abs(p[0] - p0[0]) + Math.abs(p[1] - p0[1]) > 0.3) moved = true;
+        if (moved) { moveCallout(sheet, i, dx, dy); rec(key).m['C' + i] = [+dx.toFixed(2), +dy.toFixed(2)]; }
+      };
+      const up = () => {
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+        if (moved) { save(); skipClick = true; setTimeout(() => { skipClick = false; }, 0); }
+      };
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+      return;
+    }
     if (!obj && !tip && !res) return;                       // не пометка — обрабатывает click (перекраска/сброс)
     const sheet = e.target.closest('.sc-sheet'); if (!sheet) return;
     const key = keyOf(sheet, sheets.indexOf(sheet));
@@ -328,8 +362,9 @@ export function initAnnotations(root, store) {
   });
 
   // клик по чертежу: перекраска его линий/номеров/текста, либо сброс выбора
+  let skipClick = false;
   root.addEventListener('click', e => {
-    if (!editing) return;
+    if (!editing || skipClick) return;
     if (e.target.closest('.annbar') || e.target.closest('.annl')) return;
     const sheet = e.target.closest('.sc-sheet'); if (!sheet) { select(null); return; }
     const key = keyOf(sheet, sheets.indexOf(sheet));
