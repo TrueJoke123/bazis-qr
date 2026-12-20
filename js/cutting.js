@@ -5,8 +5,8 @@
 import { esc, fmtL } from './model.js';
 import { isRoom, logoHtml } from './sheets.js';
 
-const DEF = { L: 2800, W: 2070, kerf: 4, trim: 10, rot: true, off: [], size: {} };
-const load = () => { try { return { ...DEF, ...(JSON.parse(localStorage.getItem('bqr-cut')) || {}) }; } catch { return { ...DEF }; } };
+const DEF = { L: 2800, W: 2070, kerf: 4, trim: 10, rot: true, off: [], size: {}, mrot: {} };
+const load = () => { let c; try { c = { ...DEF, ...(JSON.parse(localStorage.getItem('bqr-cut')) || {}) }; } catch { c = { ...DEF }; } c.mrot = { ...(c.mrot || {}) }; c.size = { ...(c.size || {}) }; c.off = [...(c.off || [])]; return c; };
 const save = c => { try { localStorage.setItem('bqr-cut', JSON.stringify(c)); } catch { /* приватный режим */ } };
 const num = (v, a, b, d) => { v = +v; return isFinite(v) && v >= a && v <= b ? v : d; };
 const f1 = v => (Math.round(v * 10) / 10).toLocaleString('ru-RU');
@@ -79,15 +79,16 @@ export function renderCutting(root, model, meta = {}) {
     groups.get(key).push({ p, L: p.L, W: p.W });   // длина — вдоль текстуры, как в Базисе
   }
   const keys = [...groups.keys()].sort((a, b) => groups.get(b).length - groups.get(a).length);
+  const rotOf = k => (cfg.mrot && k in cfg.mrot) ? !!cfg.mrot[k] : !!cfg.rot;
   const sizeOf = k => { const s = cfg.size[k]; return s && s.L > 0 && s.W > 0 ? s : { L: cfg.L, W: cfg.W }; };
   const date = new Date().toLocaleDateString('ru-RU');
-  const res = keys.filter(k => !cfg.off.includes(k)).map((k, gi) => { const s = sizeOf(k); return { k, s, color: COLORS[gi % COLORS.length], ...nest(groups.get(k), cfg, s.L, s.W) }; });
+  const res = keys.filter(k => !cfg.off.includes(k)).map((k, gi) => { const s = sizeOf(k); return { k, s, color: COLORS[gi % COLORS.length], rot: rotOf(k), ...nest(groups.get(k), { ...cfg, rot: rotOf(k) }, s.L, s.W) }; });
   const total = res.reduce((a, r) => a + r.bins.length, 0) + 1;
   const head = (n, title, sub) => `<div class="sc-head sc-asm"><div class="sc-l">${logoHtml(meta.logo || 'base')}</div><h1>${esc(title)}</h1><div class="sc-r"><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Карта раскроя</div></div></div><div class="sc-sub">${sub}</div>`;
-  const subM = `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · пропил ${cfg.kerf} мм · обрезка края ${cfg.trim} мм${cfg.rot ? '' : ' · без поворота деталей'}`;
+  const subM = `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · пропил ${cfg.kerf} мм · обрезка края ${cfg.trim} мм${keys.every(k => !rotOf(k)) ? ' · без поворота деталей' : ''}`;
   const rows = res.map(r => {
     const a = r.bins.reduce((x, b) => x + b.used.reduce((y, u) => y + u.L * u.W, 0), 0) / 1e6, sa = r.bins.length * r.s.L * r.s.W / 1e6;
-    return `<tr><td>${esc(r.k)}</td><td>${r.s.L} × ${r.s.W}</td><td>${groups.get(r.k).length}</td><td>${r.bins.length}</td><td>${f2(a)}</td><td>${sa ? f1(a / sa * 100) + ' %' : '—'}</td></tr>${r.big.length ? `<tr class="glue"><td colspan="6">↳ Не помещаются в лист: ${r.big.map(i => '№' + esc(i.p.n ?? '') + ' ' + fmtL(i.L) + '×' + fmtL(i.W)).join(', ')}</td></tr>` : ''}`;
+    return `<tr><td>${esc(r.k)}${r.rot ? '' : ' <span class="muted">· без поворота</span>'}</td><td>${r.s.L} × ${r.s.W}</td><td>${groups.get(r.k).length}</td><td>${r.bins.length}</td><td>${f2(a)}</td><td>${sa ? f1(a / sa * 100) + ' %' : '—'}</td></tr>${r.big.length ? `<tr class="glue"><td colspan="6">↳ Не помещаются в лист: ${r.big.map(i => '№' + esc(i.p.n ?? '') + ' ' + fmtL(i.L) + '×' + fmtL(i.W)).join(', ')}</td></tr>` : ''}`;
   }).join('');
   let n = 1;
   const pages = [`<section class="sheet sc-sheet">${head(n, 'Раскрой: ' + model.name, subM)}
@@ -104,19 +105,21 @@ export function renderCutting(root, model, meta = {}) {
   });
   root.innerHTML = `<div class="dochead noprint"><h1>Раскрой</h1><span class="muted">${esc(model.name)} · ${total} лист(ов)</span>
       <button class="primary" id="cutPrint">🖨 Печать / сохранить в PDF</button><button id="cutCsv" title="Список деталей для программ раскроя (Excel, Базис-Раскрой, Cutting)">⬇ CSV</button></div>
-    <details class="asmset noprint" open><summary>⚙ Настройки раскроя</summary>
+    <details class="asmset cutset noprint" open><summary>⚙ Настройки раскроя</summary>
       <div class="row"><label>Лист, мм <input type="number" data-k="L" value="${cfg.L}" min="300" max="6000" style="width:80px"> × <input type="number" data-k="W" value="${cfg.W}" min="300" max="3500" style="width:80px"></label>
         <label>Пропил, мм <input type="number" data-k="kerf" value="${cfg.kerf}" min="0" max="20" step="0.5" style="width:60px"></label>
         <label>Обрезка края, мм <input type="number" data-k="trim" value="${cfg.trim}" min="0" max="100" style="width:60px"></label>
-        <label class="chk"><input type="checkbox" data-k="rot"${cfg.rot ? ' checked' : ''}> Можно поворачивать детали</label></div>
+        <label class="chk"><input type="checkbox" data-k="rot"${cfg.rot ? ' checked' : ''}> Можно поворачивать детали (для всех)</label></div>
       <div class="bl">${keys.map((k, i) => { const s = cfg.size[k]; return `<div><label class="chk"><input type="checkbox" data-m="${i}"${cfg.off.includes(k) ? '' : ' checked'}> ${esc(k)} (${groups.get(k).length} дет.)</label>
-        <span class="muted">лист</span> <input type="number" data-sl="${i}" value="${s ? s.L : ''}" placeholder="${cfg.L}" style="width:72px"> × <input type="number" data-sw="${i}" value="${s ? s.W : ''}" placeholder="${cfg.W}" style="width:72px"></div>`; }).join('')}</div>
+        <span class="muted">лист</span> <input type="number" data-sl="${i}" value="${s ? s.L : ''}" placeholder="${cfg.L}" style="width:72px"> × <input type="number" data-sw="${i}" value="${s ? s.W : ''}" placeholder="${cfg.W}" style="width:72px">
+        <label class="chk" title="Снимите, если у материала есть текстура и детали нельзя поворачивать"><input type="checkbox" data-mr="${i}"${rotOf(k) ? ' checked' : ''}> поворот</label></div>`; }).join('')}</div>
       <button id="cutReset">Сбросить настройки</button></details>
     <div class="sc cut">${pages.join('')}</div>`;
   const set = root.querySelector('.asmset');
   set.onchange = e => {
     const t = e.target, d = t.dataset;
-    if (d.k === 'rot') cfg.rot = t.checked;
+    if (d.k === 'rot') { cfg.rot = t.checked; cfg.mrot = {}; }
+    else if (d.mr) { const k = keys[+d.mr]; cfg.mrot = cfg.mrot || {}; if (t.checked === !!cfg.rot) delete cfg.mrot[k]; else cfg.mrot[k] = t.checked; }
     else if (d.k) cfg[d.k] = num(t.value, 0, 6000, DEF[d.k]);
     else if (d.m) { const k = keys[+d.m]; cfg.off = cfg.off.filter(x => x !== k); if (!t.checked) cfg.off.push(k); }
     else if (d.sl || d.sw) {
