@@ -1958,18 +1958,24 @@ export class Viewer {
     const info = [];
     for (const [name, r] of blocks) {
       const B0 = r.core.isEmpty() ? r.box : r.core, fr0 = this._blockFront(r.items, fac, B0), c = B0.getCenter(new THREE.Vector3());
-      const covered = r.items.some(it => (fr0.axis === 'z' ? it.box.min.x <= c.x && c.x <= it.box.max.x : it.box.min.z <= c.z && c.z <= it.box.max.z) && it.box.min.y <= c.y && c.y <= it.box.max.y);
+      const e = 80;                                  // щели между дверями/ящиками не считаем пустотой
+      const covered = r.items.some(it => (fr0.axis === 'z' ? it.box.min.x - e <= c.x && c.x <= it.box.max.x + e : it.box.min.z - e <= c.z && c.z <= it.box.max.z + e) && it.box.min.y - e <= c.y && c.y <= it.box.max.y + e);
       info.push({ name, r, B: B0, fr: fr0, covered });
     }
+    // Главное лицо модели — куда смотрит большинство обычных блоков (по суммарной ширине).
+    const votes = new Map();
+    for (const o of info) if (o.covered) { const k = o.fr.axis + o.fr.sign, z = o.B.getSize(new THREE.Vector3()); votes.set(k, (votes.get(k) || 0) + (o.fr.axis === 'z' ? z.x : z.z)); }
+    let mainFr = null, mv = -1;
+    for (const o of info) if (o.covered) { const v = votes.get(o.fr.axis + o.fr.sign); if (v > mv) { mv = v; mainFr = o.fr; } }
     for (const o of info) {
       if (o.covered) continue;
-      const area = it => { const z = it.box.getSize(new THREE.Vector3()); return Math.max(z.x, z.z) * z.y; };
-      const a = o.r.items.reduce((m, it) => area(it) > area(m) ? it : m, o.r.items[0]), ac = a.box.getCenter(new THREE.Vector3());
-      let best = null, bd = Infinity;
-      for (const p of info) if (p !== o && p.covered) { const d = p.B.distanceToPoint(ac); if (d < bd) { bd = d; best = p; } }
-      o.B = a.box.clone(); if (best) o.fr = best.fr;
+      const fr = o.r.items.some(it => fac.has(it.part)) ? o.fr : (mainFr || o.fr);   // с фасадами — своё лицо
+      const area = it => { const z = it.box.getSize(new THREE.Vector3()); return (fr.axis === 'z' ? z.x : z.z) * z.y; };
+      const cand = o.r.items.filter(it => fac.has(it.part)), pool = cand.length ? cand : o.r.items;   // лучше — на фасад
+      const a = pool.reduce((m, it) => area(it) > area(m) ? it : m, pool[0]);
+      o.B = a.box.clone(); o.fr = fr;
     }
-    for (const { name, B, fr } of info) {
+    for (const { name, B, fr, r } of info) {
       const sz = B.getSize(new THREE.Vector3());
       // Подписываем каждый блок из структуры модели, даже маленький (полка, планка): минимум 30 мм по стороне.
       const pl = this._facePlane(B, fr);
@@ -1991,7 +1997,11 @@ export class Viewer {
       if (h * ar > W * 0.95) h = W * 0.95 / ar;
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.FrontSide });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(h * ar, h), mat);
-      const uc = (pl.u0 + pl.u1) / 2, at = pl.at(uc, B.min.y + H / 2);
+      const uc = (pl.u0 + pl.u1) / 2, yc = B.min.y + sz.y / 2, at = pl.at(uc, yc);
+      // Плоский блок (столешница буквой Г): надпись — на кромке детали в этой точке, а не в воздухе.
+      const ax = fr.axis, inPt = it => (ax === 'z' ? it.box.min.x <= uc + 1 && uc - 1 <= it.box.max.x : it.box.min.z <= uc + 1 && uc - 1 <= it.box.max.z) && it.box.min.y <= yc + 1 && yc - 1 <= it.box.max.y;
+      const hit = r.items.filter(it => inPt(it) && B.intersectsBox(it.box));
+      if (hit.length && sz.y < 120) at[ax] = fr.sign > 0 ? Math.max(...hit.map(it => it.box.max[ax])) : Math.min(...hit.map(it => it.box.min[ax]));
       mesh.position.copy(at).add(pl.n.clone().multiplyScalar(1.5));
       mesh.rotation.y = fr.axis === 'z' ? (fr.sign > 0 ? 0 : Math.PI) : (fr.sign > 0 ? Math.PI / 2 : -Math.PI / 2);
       mesh.renderOrder = 900; mesh.userData.block = name;
