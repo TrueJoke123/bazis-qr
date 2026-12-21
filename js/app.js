@@ -933,6 +933,7 @@ function startPage() {
     <ol class="steps"><li>Скачайте скрипт и положите его в папку скриптов Базиса.</li><li>Откройте модель в Базисе и запустите скрипт «PROFI3D_Выгрузка».</li><li>Войдите в аккаунт — модель появится в «Мои работы». Новые версии скрипт ставит сам.</li></ol>
     <p><a class="btn grad big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
   $('#stP100').onclick = pro100Dialog;
+  $('#stSkp').onclick = sketchupDialog;
   $('#stBrand').onclick = () => brandDialog();
   $('#stHelp').onclick = () => helpDialog();
   setTimeout(() => { if (!$('#home').hidden) startTour(HOME_STEPS, { key: 'kontur-tour-home' }); }, 1200);
@@ -2792,7 +2793,7 @@ async function adminPage() {
     </div>
     <p class="admnew"${newU.size + newM.size ? '' : ' hidden'}><span>Новое с прошлого захода подсвечено зелёным — исчезает, когда откроете.</span> <button class="btn sm" id="admSeenAll" type="button">Всё просмотрено</button></p>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button><button data-view="err">Анализ ошибок<em class="plusn bad" id="anCnt"></em></button></div>
     <div id="admUsers" class="admgrid"><div class="admmain">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск: логин, почта, имя, страна, город">
@@ -2817,6 +2818,7 @@ async function adminPage() {
     <div id="admBlack" hidden></div>
     <div id="admUpd" hidden></div>
     <div id="admMsg" hidden></div>
+    <div id="admErr" hidden></div>
   </div>`;
 
   const loginOf = id => (users.find(u => u.id === id) || {}).login || '—';
@@ -2858,7 +2860,15 @@ async function adminPage() {
     if (b.dataset.view === 'upd') drawUpd();
     $('#admMsg').hidden = b.dataset.view !== 'msg';
     if (b.dataset.view === 'msg') drawMsg($('#admMsg'));
+    $('#admErr').hidden = b.dataset.view !== 'err';
+    if (b.dataset.view === 'err') anMod().then(A => A.drawAnalysis($('#admErr'), { api, users, models, me, esc, toast, popWin })).catch(x => toast('Ошибка: ' + (x.message || x)));
   });
+  // п.8 Анализ ошибок: число моделей с ошибками на вкладке; раз в сутки — тихая проверка новых моделей.
+  const anMod = () => import('./analysis.js');
+  const anBadge = () => anMod().then(A => A.analysisCount(api, models)).then(n => { const e = $('#anCnt'); if (e) e.textContent = n ? ' ' + n : ''; }).catch(() => {});
+  anBadge();
+  setTimeout(() => anMod().then(A => A.dailyAnalysis(api, models)).then(r => { if (r && r.checked) anBadge(); }).catch(() => {}), 4000);
+  if (params.get('err')) document.querySelector('.admsw [data-view=err]').click();
   if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
   if (params.get('msg')) document.querySelector('.admsw [data-view=msg]').click();
   // Чёрный список: кто заблокирован — логин, почта, когда зарегистрирован, сколько моделей; разблокировать одной кнопкой.

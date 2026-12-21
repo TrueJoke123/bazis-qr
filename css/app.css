@@ -1775,3 +1775,18 @@ svg.cutplan .dt { fill: #1864ab; font-size: 2.6px; }
 .b3d-loupe line { stroke: #ffd43b; stroke-width: 2.4; }
 .b3d-loupe small { max-width: 220px; text-align: center; padding: 3px 8px; border-radius: 8px; background: rgba(10,10,14,.8); color: #fff; font-size: 12px; }
 @media (max-width: 640px) { .b3d-loupe .b3d-lc { width: 120px; height: 120px; } }
+
+/* п.8 Управление → Анализ ошибок */
+.plusn.bad { color: #e5484d; }
+.anbox .anlist td { font-size: 13px; }
+.anbox .anerr { margin: 0; padding-left: 16px; display: grid; gap: 4px; }
+.anbox .anerr li.ex { opacity: .45; text-decoration: line-through; }
+.anbox .anerr .btn { padding: 1px 8px; font-size: 11px; margin-left: 4px; }
+.anbox .anbtn { display: grid; gap: 6px; min-width: 170px; }
+.anbox .ancfg { border-top: 1px solid var(--line); padding: 8px 0; }
+.anbox .ancfg label.chk input[data-f=name] { margin: 0; flex: 1; }
+.anbox details label { display: block; margin-top: 8px; }
+.kpop-card.anpop { width: min(620px, 100%); }
+.kpop-card.anpop textarea, .kpop-card.anpop input { width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; }
+.kpop-card.anpop .frow .btn { display: inline-block; margin: 0; }
+.kpop-card.anpop .frow .sp { flex: 1; }
