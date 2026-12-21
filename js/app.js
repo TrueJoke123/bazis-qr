@@ -1789,7 +1789,7 @@ function buildTree() {
 }
 function nodeHtml(node, depth) {
   const rows = [];
-  [...node.kids.values()].forEach((k, i) => rows.push(`<div class="onode" data-id="${depth}-${i}"><div class="orow" data-k="${i}"><button class="car${k.kids.size || k.parts.length ? '' : ' none'}">▶</button><span class="nm" title="${esc(k.name)}">${esc(k.name)}</span><small>${k.all.length}</small><button class="eye"></button></div><div class="okids" hidden></div></div>`));
+  [...node.kids.values()].forEach((k, i) => rows.push(`<div class="onode" data-id="${depth}-${i}"><div class="orow" data-k="${i}"><button class="car${k.kids.size || k.parts.length ? '' : ' none'}">▶</button><span class="nm" title="${esc(k.name)}">${esc(k.name)}</span><small>${k.all.length}</small>${drawersIn(k.all).length ? `<button class="odr-b" title="Выдвижение ящика: насколько и как быстро">⇥</button>` : ''}<button class="eye"></button></div><div class="odr" hidden></div><div class="okids" hidden></div></div>`));
   node.parts.forEach((p, i) => rows.push(`<div class="onode"><div class="orow part" data-p="${i}"><button class="car none">▶</button><span class="nm" title="${esc(p.name)}">${p.n ? '№' + p.n + ' · ' : ''}${esc(p.name || p.label)}</span><button class="eye"></button></div></div>`));
   return rows.join('');
 }
@@ -1799,13 +1799,47 @@ function bindTree(el, node) {
     row._t = target;
     const list = () => target.all || [target];
     row.querySelector('.eye').onclick = () => { const anyShown = list().some(p => !viewer.hidden.has(p)); viewer.setHidden(list(), anyShown); refreshTree(); };
+    const dr = row.querySelector('.odr-b'), drBox = target.all ? row.parentElement.querySelector(':scope > .odr') : null;
+    if (dr) dr.onclick = () => drawerPanel(drBox, target, drBox.hidden);
     row.querySelector('.nm').onclick = () => {
-      if (target.all) { const kids = row.nextElementSibling; toggleKids(row, kids, target); }
+      if (target.all) {
+        const kids = row.parentElement.querySelector(':scope > .okids'); toggleKids(row, kids, target);
+        if (dr) drawerPanel(drBox, target, !kids.hidden);           // блок с ящиками — сразу настройка выдвижения
+      }
       else { pick(target, { focus: true }); }
     };
     const car = row.querySelector('.car');
-    if (target.all) car.onclick = () => toggleKids(row, row.nextElementSibling, target);
+    if (target.all) car.onclick = () => toggleKids(row, row.parentElement.querySelector(':scope > .okids'), target);
   });
+}
+// п.3 Ящики блока в «Объектах»: по одной детали на каждый выдвижной ящик (купе тоже едет по прямой).
+function drawersIn(list) {
+  if (!viewer || !viewer.drawerInfo) return [];
+  const seen = new Map();
+  for (const p of list) {
+    const m = viewer.moverOf(p);
+    if (m && !seen.has(m) && (m.type === 'drawer' || m.type === 'slide') && !p.buy) seen.set(m, p);
+  }
+  return [...seen.values()];
+}
+// Панель под строкой блока: выдвижение и скорость — сразу для всех ящиков блока; хранится как у детали (models.review.anim).
+function drawerPanel(box, node, show) {
+  if (!box) return;
+  box.hidden = !show; if (!show) return;
+  const ps = drawersIn(node.all); if (!ps.length) { box.hidden = true; return; }
+  const inf = ps.map(p => viewer.drawerInfo(p)).filter(Boolean), same = k => inf.every(x => x[k] === inf[0][k]) ? inf[0][k] : null;
+  const pct = same('pct'), spd = same('spd');
+  const b = (act, v, t, on) => `<button data-act="${act}" data-v="${v}"${on ? ' class="on" aria-pressed="true"' : ''}>${t}</button>`;
+  box.innerHTML = `<p>${ps.length > 1 ? `Ящиков в блоке: ${ps.length} — настройка для всех` : `Ящик · ход ${inf[0].mm} мм`}</p>
+    <div class="mo"><span>Выдвиж.</span><div class="seg2">${[40, 60, 80, 100, 120].map(v => b('dpct', v, v + '%', pct === v)).join('')}</div>
+    <span>Скорость</span><div class="seg2">${[[0.5, 'медл.'], [1, 'обычн.'], [2, 'быстр.']].map(([v, t]) => b('dspd', v, t, spd === v)).join('')}</div>
+    <span></span><div class="seg2">${b('dplay', 1, '▶ Показать')}${inf.some(x => x.pct !== 100 || x.spd !== 1) ? b('dreset', 1, 'Сбросить') : ''}</div></div>`;
+  box.onclick = e => {
+    const a = e.target.closest('[data-act]'); if (!a) return;
+    const v = +a.dataset.v, opt = { dpct: { pct: v, play: true }, dspd: { spd: v, play: true }, dplay: { play: true }, dreset: { reset: true } }[a.dataset.act];
+    for (const p of ps) viewer.setDrawer(p, opt);
+    if (a.dataset.act !== 'dplay') { animChanged(); drawerPanel(box, node, true); }
+  };
 }
 function toggleKids(row, kids, node) {
   const open = kids.hidden;
