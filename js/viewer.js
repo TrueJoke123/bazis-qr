@@ -1025,20 +1025,57 @@ export class Viewer {
     else if (opt.open != null) this.animMover(m, opt.open ? 1 : 0, 0);
     this.render();
   }
+  // Ручной ящик: блок, у которого в Базисе нет анимации. parts — детали блока (key — его путь, для хранения);
+  // на каждый фасад внутри — свой ящик: детали делятся по ближайшему фасаду. Едет наружу от корпуса на 3/4 глубины.
+  makeDrawers(parts, key) {
+    const set = new Set(parts), its = this.items.filter(i => set.has(i.part) && i.cat !== 'room' && i.box);
+    for (const it of its) if (it.mover && it.mover.type === 'door' && (it.mover.manual || it.mover.orig)) this.clearManual(it.part);
+    const free = its.filter(i => !i.mover);
+    const area = o => (o.part.L || 0) * (o.part.W || 0), fs = this.facadeSet(), pan = free.filter(o => !o.part.buy && o.part.m);
+    let fronts = pan.filter(o => Math.min(o.part.L || 0, o.part.W || 0) >= 60 && (fs.has(o.part) || /фасад|^ф[\s.-]/i.test(o.part.name || '')));
+    if (!fronts.length) { const v = pan.filter(o => Math.abs(o.part.m[10]) < 0.3), b = (v.length ? v : pan).reduce((a, o) => !a || area(o) > area(a) ? o : a, null); if (b) fronts = [b]; }
+    if (!fronts.length) return [];
+    const F = fronts.map(fr => ({ fr, f: this._frontFrame(fr), list: [] })), c = new THREE.Vector3();
+    const gap = (x, a, b) => Math.max(0, a - x, x - b);
+    for (const it of free) {
+      it.box.getCenter(c);
+      let best = F[0], bd = Infinity;
+      for (const g of F) { const d = gap(c.dot(g.f.u), g.f.u0, g.f.u1) + gap(c.dot(g.f.v), g.f.v0, g.f.v1); if (d < bd) { bd = d; best = g; } }
+      best.list.push(it);
+    }
+    const out = [];
+    for (const g of F) {
+      if (!g.list.length) continue;
+      const n = g.f.n.clone(); let d0 = Infinity, d1 = -Infinity;
+      for (const it of g.list) { const b = it.box, ctr = b.getCenter(new THREE.Vector3()).dot(n), h = (Math.abs(n.x) * (b.max.x - b.min.x) + Math.abs(n.y) * (b.max.y - b.min.y) + Math.abs(n.z) * (b.max.z - b.min.z)) / 2; d0 = Math.min(d0, ctr - h); d1 = Math.max(d1, ctr + h); }
+      const m = { type: 'drawer', items: g.list, dir: n, dist: Math.min(Math.max((d1 - d0) * 0.75, 150), 600), k: 0, manual: true, mk: key || '' };
+      this.manual.push(m); for (const o of m.items) o.mover = m; this.bindFast(m); out.push(m);
+    }
+    this.render();
+    return out;
+  }
   // Заданное вручную открывание — для хранения в модели: номер детали, имя (проверка), петли, угол.
   animState() {
     const doors = [...this.manual, ...this.movers.filter(m => m.orig)].map(m => {
       const it = this._frontRoot(m.items[0]), f = this.manualInfo(it.part);
       return f && { i: this.items.indexOf(it), k: it.part.name || '', side: f.side, deg: f.deg };
     }).filter(Boolean);
-    const drs = this.movers.filter(m => (m.type === 'drawer' || m.type === 'slide') && (m.dist0 || m.spd)).map(m => {
+    const drs = [...this.movers, ...this.manual].filter(m => (m.type === 'drawer' || m.type === 'slide') && (m.dist0 || m.spd || m.manual)).map(m => {
       const it = m.items.find(o => !o.part.buy) || m.items[0];
-      return { i: this.items.indexOf(it), k: it.part.name || '', dr: Math.round((m.dist0 ? m.dist / m.dist0 : 1) * 100), sp: m.spd || 1 };
+      const r = { i: this.items.indexOf(it), k: it.part.name || '', dr: Math.round((m.dist0 ? m.dist / m.dist0 : 1) * 100), sp: m.spd || 1 };
+      if (m.manual) r.mk = m.mk;
+      return r;
     });
     return doors.concat(drs);
   }
   applyAnim(list) {
+    const made = new Set();
     for (const s of Array.isArray(list) ? list : []) {
+      if (s.mk != null && !made.has(s.mk)) {           // ручной ящик: сначала создать заново по пути блока
+        made.add(s.mk);
+        const key = s.mk, own = this.items.filter(o => { const q = o.part.path || ''; return q === key || q.startsWith(key + ' / '); }).map(o => o.part);
+        if (own.length) this.makeDrawers(own, key);
+      }
       const it = this._savedItem(s);
       if (it && s.dr) { this.setDrawer(it.part, { pct: +s.dr, spd: +s.sp || 1 }); continue; }
       if (it && ['left', 'right', 'top', 'bottom'].includes(s.side) && s.deg > 0 && s.deg <= 180) this.setManual(it.part, { side: s.side, deg: +s.deg, open: false });

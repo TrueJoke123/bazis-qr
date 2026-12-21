@@ -1773,11 +1773,11 @@ $('#toast').addEventListener('click', e => { if (e.target.dataset.undo !== undef
 const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 function buildTree() {
-  const root = { name: '', kids: new Map(), parts: [], all: [] };
+  const root = { name: '', path: '', kids: new Map(), parts: [], all: [] };
   for (const p of model.parts) {
     let node = root; root.all.push(p);                       // п.2 все детали, как в структуре Базиса
     for (const seg of (p.path || '').split(' / ').map(x => x.trim()).filter(Boolean)) {
-      if (!node.kids.has(seg)) node.kids.set(seg, { name: seg, kids: new Map(), parts: [], all: [] });
+      if (!node.kids.has(seg)) node.kids.set(seg, { name: seg, path: node.path ? node.path + ' / ' + seg : seg, kids: new Map(), parts: [], all: [] });
       node = node.kids.get(seg); node.all.push(p);
     }
     node.parts.push(p);
@@ -1789,7 +1789,7 @@ function buildTree() {
 }
 function nodeHtml(node, depth) {
   const rows = [];
-  [...node.kids.values()].forEach((k, i) => rows.push(`<div class="onode" data-id="${depth}-${i}"><div class="orow" data-k="${i}"><button class="car${k.kids.size || k.parts.length ? '' : ' none'}">▶</button><span class="nm" title="${esc(k.name)}">${esc(k.name)}</span><small>${k.all.length}</small>${drawersIn(k.all).length ? `<button class="odr-b" title="Выдвижение ящика: насколько и как быстро">⇥</button>` : ''}<button class="eye"></button></div><div class="odr" hidden></div><div class="okids" hidden></div></div>`));
+  [...node.kids.values()].forEach((k, i) => rows.push(`<div class="onode" data-id="${depth}-${i}"><div class="orow" data-k="${i}"><button class="car${k.kids.size || k.parts.length ? '' : ' none'}">▶</button><span class="nm" title="${esc(k.name)}">${esc(k.name)}</span><small>${k.all.length}</small>${drawersIn(k.all).length || drawerLike(k) ? `<button class="odr-b" title="Выдвижение ящика: насколько и как быстро">⇥</button>` : ''}<button class="eye"></button></div><div class="odr" hidden></div><div class="okids" hidden></div></div>`));
   node.parts.forEach((p, i) => rows.push(`<div class="onode"><div class="orow part" data-p="${i}"><button class="car none">▶</button><span class="nm" title="${esc(p.name)}">${p.n ? '№' + p.n + ' · ' : ''}${esc(p.name || p.label)}</span><button class="eye"></button></div></div>`));
   return rows.join('');
 }
@@ -1822,20 +1822,38 @@ function drawersIn(list) {
   }
   return [...seen.values()];
 }
+// Блок похож на ящик, но в Базисе у него нет анимации — его можно сделать выдвижным вручную.
+const DR_NAME = /(^|[\s.])ящик(?!а)|^ящ\.|нсм|tandem|метабокс|legrabox|drawer/i;
+function drawerLike(node) {
+  return !!node.path && DR_NAME.test(node.name) && node.all.some(p => !p.buy && p.m) && !node.all.some(p => { const m = viewer.moverOf && viewer.moverOf(p); return m && !m.manual; });
+}
 // Панель под строкой блока: выдвижение и скорость — сразу для всех ящиков блока; хранится как у детали (models.review.anim).
 function drawerPanel(box, node, show) {
   if (!box) return;
   box.hidden = !show; if (!show) return;
-  const ps = drawersIn(node.all); if (!ps.length) { box.hidden = true; return; }
+  const ps = drawersIn(node.all);
+  if (!ps.length) {
+    if (!drawerLike(node)) { box.hidden = true; return; }
+    box.innerHTML = `<p>В Базисе у этого ящика не задана анимация, поэтому он не выдвигается.</p><div class="mo"><span></span><div class="seg2"><button data-act="dmake">⇥ Сделать выдвижным</button></div></div>`;
+    box.onclick = e => {
+      if (!e.target.closest('[data-act=dmake]')) return;
+      const ms = viewer.makeDrawers(node.all, node.path);
+      if (!ms.length) { toast('Не нашёл в блоке фасад ящика'); return; }
+      animChanged(); drawerPanel(box, node, true);
+      for (const p of drawersIn(node.all)) viewer.setDrawer(p, { play: true });
+    };
+    return;
+  }
   const inf = ps.map(p => viewer.drawerInfo(p)).filter(Boolean), same = k => inf.every(x => x[k] === inf[0][k]) ? inf[0][k] : null;
   const pct = same('pct'), spd = same('spd');
   const b = (act, v, t, on) => `<button data-act="${act}" data-v="${v}"${on ? ' class="on" aria-pressed="true"' : ''}>${t}</button>`;
   box.innerHTML = `<p>${ps.length > 1 ? `Ящиков в блоке: ${ps.length} — настройка для всех` : `Ящик · ход ${inf[0].mm} мм`}</p>
     <div class="mo"><span>Выдвиж.</span><div class="seg2">${[40, 60, 80, 100, 120].map(v => b('dpct', v, v + '%', pct === v)).join('')}</div>
     <span>Скорость</span><div class="seg2">${[[0.5, 'медл.'], [1, 'обычн.'], [2, 'быстр.']].map(([v, t]) => b('dspd', v, t, spd === v)).join('')}</div>
-    <span></span><div class="seg2">${b('dplay', 1, '▶ Показать')}${inf.some(x => x.pct !== 100 || x.spd !== 1) ? b('dreset', 1, 'Сбросить') : ''}</div></div>`;
+    <span></span><div class="seg2">${b('dplay', 1, '▶ Показать')}${inf.some(x => x.pct !== 100 || x.spd !== 1) ? b('dreset', 1, 'Сбросить') : ''}${ps.some(p => viewer.moverOf(p).manual) ? b('dclear', 1, 'Не выдвигать') : ''}</div></div>`;
   box.onclick = e => {
     const a = e.target.closest('[data-act]'); if (!a) return;
+    if (a.dataset.act === 'dclear') { for (const p of ps) if (viewer.moverOf(p)?.manual) viewer.clearManual(p); animChanged(); drawerPanel(box, node, true); return; }
     const v = +a.dataset.v, opt = { dpct: { pct: v, play: true }, dspd: { spd: v, play: true }, dplay: { play: true }, dreset: { reset: true } }[a.dataset.act];
     for (const p of ps) viewer.setDrawer(p, opt);
     if (a.dataset.act !== 'dplay') { animChanged(); drawerPanel(box, node, true); }
