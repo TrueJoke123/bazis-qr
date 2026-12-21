@@ -107,9 +107,10 @@ export async function analyze(data, cfg) {
   }
   // 4. Текстуры: у материала была картинка, но её не нашли при выгрузке (скрипт убирает и цвет), или картинка битая.
   if (on('tex')) {
-    const used = new Set(parts.map(p => p.mat).filter(Boolean)), lost = [], broken = [];
+    // Только материалы своих деталей: покупное сайт рисует цветом металла, стекло и зеркало — своим видом.
+    const used = new Set(parts.filter(p => !p.buy && p.k !== 'x').map(p => p.mat).filter(Boolean)), lost = [], broken = [];
     for (const [nm, info] of Object.entries(data.mats || {})) {
-      if (!used.has(nm) || !info || /^noname$/i.test(nm)) continue;
+      if (!used.has(nm) || !info || /^noname$|стекл|зеркал|glass|mirror/i.test(nm) || info.tr > 0 || info.mir >= 0.3) continue;
       if (info.tex) { if (await texBroken(String(info.tex))) broken.push(nm); }
       else if (!info.c && info.cu !== 1) lost.push(nm);
     }
