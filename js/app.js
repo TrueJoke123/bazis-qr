@@ -2867,7 +2867,7 @@ async function adminPage() {
   const anMod = () => import('./analysis.js');
   const anBadge = () => anMod().then(A => A.analysisCount(api, models)).then(n => { const e = $('#anCnt'); if (e) e.textContent = n ? ' ' + n : ''; }).catch(() => {});
   anBadge();
-  setTimeout(() => anMod().then(A => A.dailyAnalysis(api, models)).then(r => { if (r && r.checked) anBadge(); }).catch(() => {}), 4000);
+  setTimeout(() => anMod().then(A => A.dailyAnalysis(api, models, () => { if (!$('#admErr').hidden) $('.admsw [data-view=err]').click(); })).then(r => { if (r && r.checked) anBadge(); }).catch(() => {}), 4000);
   if (params.get('err')) document.querySelector('.admsw [data-view=err]').click();
   if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
   if (params.get('msg')) document.querySelector('.admsw [data-view=msg]').click();

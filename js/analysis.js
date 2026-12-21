@@ -132,7 +132,7 @@ const normRep = r => ({ ...emptyRep(), ...(r || {}), m: { ...((r && r.m) || {}) 
 
 // Проверить модели, которых ещё нет в отчёте или которые перевыгрузили после проверки.
 // all — заново все. onStep(i, n, name). Отчёт сохраняется каждые несколько моделей: прерванная проверка не пропадает.
-let running = null;
+let running = null, progress = null;   // progress(i, n, name) — кто сейчас показывает ход проверки
 export function analysisRunning() { return !!running; }
 export async function runAnalysis(api, models, { all = false, onStep } = {}) {
   if (running) return running;
@@ -151,7 +151,7 @@ export async function runAnalysis(api, models, { all = false, onStep } = {}) {
     };
     let i = 0, done = 0;
     for (const m of todo) {
-      i++; if (onStep) onStep(i, todo.length, m.name);
+      i++; if (onStep) onStep(i, todo.length, m.name); if (progress) progress(i, todo.length, m.name);
       try {
         const { data, error } = await api.sb.from('models').select('data').eq('id', m.id).maybeSingle();
         if (error) throw new Error(error.message);
@@ -166,10 +166,12 @@ export async function runAnalysis(api, models, { all = false, onStep } = {}) {
   try { return await running; } finally { running = null; }
 }
 // Раз в сутки при заходе админа в «Управление» — тихо проверить новые и перевыгруженные модели.
-export async function dailyAnalysis(api, models) {
+export async function dailyAnalysis(api, models, onStart) {
   const rep = await api.getSetting(REP).catch(() => null);
   if (rep && rep.at && Date.now() - new Date(rep.at).getTime() < DAY * 0.9) return null;
-  return runAnalysis(api, models).catch(() => null);
+  const r = runAnalysis(api, models).catch(() => null);
+  if (onStart) onStart();
+  return r;
 }
 // Сколько неисключённых ошибок в отчёте (для значка на вкладке) — без загрузки моделей.
 export async function analysisCount(api, models) {
@@ -252,7 +254,11 @@ export async function drawAnalysis(box, ctx) {
       draw();
     };
     q('#anRun').onclick = run(false); q('#anAll').onclick = run(true);
-    if (running) { q('#anRun').disabled = q('#anAll').disabled = true; q('#anProg').textContent = 'Идёт проверка…'; running.then(() => drawAnalysis(box, ctx)); }
+    if (running) {
+      q('#anRun').disabled = q('#anAll').disabled = true; q('#anProg').textContent = 'Идёт проверка…';
+      progress = (i, n, nm) => { const p = box.querySelector('#anProg'); if (p) p.textContent = `Проверяю ${i} из ${n}: ${nm || ''}`; };
+      running.then(() => { progress = null; if (box.isConnected) drawAnalysis(box, ctx); });
+    }
     box.querySelectorAll('[data-ex]').forEach(b => b.onclick = async () => {
       if (b.dataset.v === '1') rep.x[b.dataset.ex] = 1; else delete rep.x[b.dataset.ex];
       try { const cur = normRep(await api.getSetting(REP)); cur.x = rep.x; await api.setSetting(REP, cur); rep = cur; draw(); } catch (x) { toast('Ошибка: ' + (x.message || x)); }
