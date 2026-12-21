@@ -1338,6 +1338,8 @@ function sketchupDialog() {
       <li>Перетащите сюда файл <b>.dae</b> вместе с папкой текстур (она лежит рядом и называется как файл).</li>
       <li>Модель откроется в 3D и сохранится в «Мои работы».</li>
     </ol>
+    <p>${ICON.down} <a href="script/sketchup/KONTUR.rbz" download="KONTUR.rbz"><b>Установить расширение для SketchUp</b></a> — появится кнопка <b>«KONTUR ▶ на сайт»</b>: одно нажатие, и модель в «Моих работах». В SketchUp: <b>Расширения → Менеджер расширений → Установить расширение</b> и выбрать скачанный KONTUR.rbz.</p>
+    <p class="muted">Без расширения — вручную:</p>
     <p class="muted">Каждая деталь в SketchUp должна быть отдельной группой или компонентом с понятным названием («Боковина», «Полка»). Группы верхнего уровня («Тумба», «Шкаф 1») станут шкафами. Подходят и OBJ (.obj + .mtl), и glTF (.glb).</p>
     <div class="p100drop" id="skpDrop">Перетащите сюда .dae и папку текстур</div>
     <label class="p100f"><span>…или выберите файлы (.dae, .obj + .mtl, .glb и картинки текстур)</span><input type="file" id="skpFiles" multiple accept=".dae,.obj,.mtl,.glb,.gltf,.bin,.jpg,.jpeg,.png,.bmp,.webp,.tga"></label>
@@ -1380,6 +1382,44 @@ function sketchupDialog() {
       try { await saveSketchup(all(), prog); }
       catch (e) { msg.textContent = 'Ошибка: ' + (e && e.message || e); go.disabled = false; }
     };
+  });
+}
+
+// Кнопка «KONTUR ▶ на сайт» в SketchUp (script/sketchup/KONTUR.rbz) открывает эту страницу (?skp=1) в своём окне.
+// Страница зовёт sketchup.ready(), расширение выгружает .dae с текстурами и шлёт файлы кусками base64
+// в window.konturSkp.put(); по done() — тот же разбор, что «Из SketchUp», сохранение и показ модели.
+function sketchupBridge() {
+  const su = window.sketchup;
+  if (!su) { home(); return; }
+  if (!me) {
+    $('#home').hidden = false;
+    dialog(`<h2>KONTUR для SketchUp</h2><p class="muted">Войдите в аккаунт KONTUR один раз — дальше модели будут сохраняться в «Мои работы» одной кнопкой.</p>${authForm()}`,
+      box => bindAuth(box, () => { closeDialog(); location.reload(); }));
+    return;
+  }
+  $('#home').hidden = false; home();
+  dialog(`<div class="help p100"><h2>Отправка из SketchUp</h2>
+    <p class="muted" id="skpMsg">Выгружаю модель из SketchUp…</p>
+    <div class="p100bar"><i></i></div></div>`, box => {
+    const msg = box.querySelector('#skpMsg'), bar = box.querySelector('.p100bar i');
+    const prog = (t, k) => { msg.textContent = t; bar.style.width = Math.round(k * 100) + '%'; };
+    const parts = new Map(), files = [];
+    window.konturSkp = {
+      put(name, b64, last) {
+        const a = parts.get(name) || []; a.push(b64); parts.set(name, a);
+        if (!last) return;
+        const bin = atob(a.join('')), u = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        files.push(new File([u], name)); parts.delete(name);
+        prog('Получено файлов: ' + files.length, 0.05);
+      },
+      async done(total) {
+        try { await saveSketchup(files, prog); }
+        catch (e) { prog('Ошибка: ' + (e && e.message || e), 0); }
+      },
+      fail(t) { prog('Ошибка в SketchUp: ' + t, 0); }
+    };
+    su.ready();
   });
 }
 
@@ -3644,7 +3684,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы.
   { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
-    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'reset', 'm', 'pf'].some(k => sp.has(k));
+    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf'].some(k => sp.has(k));
     if (nav && !onStart) {
       nav.hidden = false;
       if (W) $('#navHome').href = './?w=' + W;
@@ -3663,6 +3703,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   if (params.get('admin') === '1') return adminPage();
   if (params.get('scripts')) return scriptsPage();
   if (params.get('programs')) return programsPage();
+  if (params.get('skp')) return sketchupBridge();
   if (params.get('p100')) return pro100Bridge(params.get('p100'), params.get('k') || '');
   if (params.get('id')) return openSupaModel(params.get('id'));
   if (mid) return openModel(mid);
