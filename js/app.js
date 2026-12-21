@@ -1727,6 +1727,7 @@ function partCard(p) {
     if (a === 'dpct') { viewer.setDrawer(p, { pct: +e.target.dataset.v, play: true }); animChanged(); partCard(p); }
     if (a === 'dspd') { viewer.setDrawer(p, { spd: +e.target.dataset.v, play: true }); animChanged(); partCard(p); }
     if (a === 'dplay') viewer.setDrawer(p, { play: true });
+    if (a === 'dflip') { if (!!viewer.drawerInfo(p).rev !== (e.target.dataset.v === '1')) viewer.setDrawer(p, { flip: true }); viewer.setDrawer(p, { play: true }); animChanged(); partCard(p); }
     if (a === 'dreset') { viewer.setDrawer(p, { reset: true }); animChanged(); partCard(p); }
   };
   const op = card.querySelector('[data-op]');
@@ -1752,6 +1753,7 @@ function manualBox(p) {
     const b = (act, v, t, on) => `<button data-act="${act}" data-v="${v}"${on ? ' class="on" aria-pressed="true"' : ''}>${t}</button>`;
     return `<div class="mo"><span>Выдвиж.</span><div class="seg2">${[40, 60, 80, 100, 120].map(v => b('dpct', v, v + '%', di.pct === v)).join('')}</div>
       <span>Скорость</span><div class="seg2">${[[0.5, 'медл.'], [1, 'обычн.'], [2, 'быстр.']].map(([v, t]) => b('dspd', v, t, di.spd === v)).join('')}</div>
+      <span>Куда</span><div class="seg2">${b('dflip', 0, 'Вперёд', !di.rev)}${b('dflip', 1, 'Назад', di.rev)}</div>
       <span></span><div class="seg2">${b('dplay', 1, '▶ Показать')}${di.pct !== 100 || di.spd !== 1 ? b('dreset', 1, 'Сбросить') : ''}</div></div>`;
   }
   const mi = viewer.manualInfo(p);
@@ -1850,9 +1852,15 @@ function drawerPanel(box, node, show) {
   box.innerHTML = `<p>${ps.length > 1 ? `Ящиков в блоке: ${ps.length} — настройка для всех` : `Ящик · ход ${inf[0].mm} мм`}</p>
     <div class="mo"><span>Выдвиж.</span><div class="seg2">${[40, 60, 80, 100, 120].map(v => b('dpct', v, v + '%', pct === v)).join('')}</div>
     <span>Скорость</span><div class="seg2">${[[0.5, 'медл.'], [1, 'обычн.'], [2, 'быстр.']].map(([v, t]) => b('dspd', v, t, spd === v)).join('')}</div>
+    <span>Куда</span><div class="seg2">${b('dfwd', 0, 'Вперёд', inf.every(x => !x.rev))}${b('dback', 0, 'Назад', inf.every(x => x.rev))}</div>
     <span></span><div class="seg2">${b('dplay', 1, '▶ Показать')}${inf.some(x => x.pct !== 100 || x.spd !== 1) ? b('dreset', 1, 'Сбросить') : ''}${ps.some(p => viewer.moverOf(p).manual) ? b('dclear', 1, 'Не выдвигать') : ''}</div></div>`;
   box.onclick = e => {
     const a = e.target.closest('[data-act]'); if (!a) return;
+    if (a.dataset.act === 'dfwd' || a.dataset.act === 'dback') {
+      const want = a.dataset.act === 'dback';
+      for (const p of ps) { if (!!viewer.drawerInfo(p).rev !== want) viewer.setDrawer(p, { flip: true }); viewer.setDrawer(p, { play: true }); }
+      animChanged(); drawerPanel(box, node, true); return;
+    }
     if (a.dataset.act === 'dclear') { for (const p of ps) if (viewer.moverOf(p)?.manual) viewer.clearManual(p); animChanged(); drawerPanel(box, node, true); return; }
     const v = +a.dataset.v, opt = { dpct: { pct: v, play: true }, dspd: { spd: v, play: true }, dplay: { play: true }, dreset: { reset: true } }[a.dataset.act];
     for (const p of ps) viewer.setDrawer(p, opt);

@@ -1014,12 +1014,13 @@ export class Viewer {
   drawerInfo(part) {
     const it = this.items.find(i => i.part === part), m = it && it.mover;
     if (!m || (m.type !== 'drawer' && m.type !== 'slide')) return null;
-    return { pct: Math.round((m.dist0 ? m.dist / m.dist0 : 1) * 100), spd: m.spd || 1, open: this.moverOpen(m), mm: Math.round(m.dist) };
+    return { pct: Math.round((m.dist0 ? m.dist / m.dist0 : 1) * 100), spd: m.spd || 1, open: this.moverOpen(m), mm: Math.round(m.dist), rev: !!m.rev };
   }
   setDrawer(part, opt) {
     const it = this.items.find(i => i.part === part), m = it && it.mover; if (!m || (m.type !== 'drawer' && m.type !== 'slide')) return;
     if (opt.pct) { if (!m.dist0) m.dist0 = m.dist; m.dist = m.dist0 * Math.min(1.5, Math.max(0.1, opt.pct / 100)); for (const o of m.items) this.placeItem(o); this.placeFasteners(m); }
     if (opt.spd) m.spd = Math.min(3, Math.max(0.25, +opt.spd));
+    if (opt.flip) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const o of m.items) this.placeItem(o); this.placeFasteners(m); m.dir = m.dir.clone().negate(); m.rev = !m.rev; if (!m.rev) delete m.rev; }
     if (opt.reset) { if (m.dist0) m.dist = m.dist0; delete m.dist0; delete m.spd; for (const o of m.items) this.placeItem(o); this.placeFasteners(m); }
     if (opt.play) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const o of m.items) this.placeItem(o); this.placeFasteners(m); this.animMover(m, 1, 0); }
     else if (opt.open != null) this.animMover(m, opt.open ? 1 : 0, 0);
@@ -1033,7 +1034,9 @@ export class Viewer {
     const free = its.filter(i => !i.mover);
     const area = o => (o.part.L || 0) * (o.part.W || 0), fs = this.facadeSet(), pan = free.filter(o => !o.part.buy && o.part.m);
     let fronts = pan.filter(o => Math.min(o.part.L || 0, o.part.W || 0) >= 60 && (fs.has(o.part) || /фасад|^ф[\s.-]/i.test(o.part.name || '')));
-    if (!fronts.length) { const v = pan.filter(o => Math.abs(o.part.m[10]) < 0.3), b = (v.length ? v : pan).reduce((a, o) => !a || area(o) > area(a) ? o : a, null); if (b) fronts = [b]; }
+    const BACK = /задн|(^|[\s-])зс([\s.]|$)/i;
+    let noFront = false;
+    if (!fronts.length) { noFront = true; const v = pan.filter(o => Math.abs(o.part.m[10]) < 0.3 && !BACK.test(o.part.name || '')), bk = pan.filter(o => BACK.test(o.part.name || '')), b = (bk.length ? bk : v.length ? v : pan).reduce((a, o) => !a || area(o) > area(a) ? o : a, null); if (b) fronts = [b]; }
     if (!fronts.length) return [];
     const F = fronts.map(fr => ({ fr, f: this._frontFrame(fr), list: [] })), c = new THREE.Vector3();
     const gap = (x, a, b) => Math.max(0, a - x, x - b);
@@ -1047,6 +1050,14 @@ export class Viewer {
     for (const g of F) {
       if (!g.list.length) continue;
       const n = g.f.n.clone(); let d0 = Infinity, d1 = -Infinity;
+      // Наружу — туда, где фасад относительно короба: центр остальных деталей ящика лежит позади фасада.
+      { const rest = g.list.filter(o => o !== g.fr), cc = new THREE.Vector3(), t = new THREE.Vector3();
+        if (rest.length) { rest.forEach(o => cc.add(o.box.getCenter(t))); cc.divideScalar(rest.length);
+          if (g.fr.box.getCenter(t).dot(n) < cc.dot(n) - 1) n.negate(); } }
+      // Внутренний ящик без фасада: наружу — от задней стенки.
+      if (noFront) { const bk = g.list.find(o => !o.part.buy && BACK.test(o.part.name || '')), rest = g.list.filter(o => o !== bk);
+        if (bk && rest.length) { const cc = new THREE.Vector3(), t = new THREE.Vector3(); rest.forEach(o => cc.add(o.box.getCenter(t))); cc.divideScalar(rest.length);
+          if (bk.box.getCenter(t).dot(n) > cc.dot(n) + 1) n.negate(); } }
       for (const it of g.list) { const b = it.box, ctr = b.getCenter(new THREE.Vector3()).dot(n), h = (Math.abs(n.x) * (b.max.x - b.min.x) + Math.abs(n.y) * (b.max.y - b.min.y) + Math.abs(n.z) * (b.max.z - b.min.z)) / 2; d0 = Math.min(d0, ctr - h); d1 = Math.max(d1, ctr + h); }
       const m = { type: 'drawer', items: g.list, dir: n, dist: Math.min(Math.max((d1 - d0) * 0.75, 150), 600), k: 0, manual: true, mk: key || '' };
       this.manual.push(m); for (const o of m.items) o.mover = m; this.bindFast(m); out.push(m);
@@ -1060,10 +1071,11 @@ export class Viewer {
       const it = this._frontRoot(m.items[0]), f = this.manualInfo(it.part);
       return f && { i: this.items.indexOf(it), k: it.part.name || '', side: f.side, deg: f.deg };
     }).filter(Boolean);
-    const drs = [...this.movers, ...this.manual].filter(m => (m.type === 'drawer' || m.type === 'slide') && (m.dist0 || m.spd || m.manual)).map(m => {
+    const drs = [...this.movers, ...this.manual].filter(m => (m.type === 'drawer' || m.type === 'slide') && (m.dist0 || m.spd || m.manual || m.rev)).map(m => {
       const it = m.items.find(o => !o.part.buy) || m.items[0];
       const r = { i: this.items.indexOf(it), k: it.part.name || '', dr: Math.round((m.dist0 ? m.dist / m.dist0 : 1) * 100), sp: m.spd || 1 };
       if (m.manual) r.mk = m.mk;
+      if (m.rev) r.rv = 1;
       return r;
     });
     return doors.concat(drs);
@@ -1077,7 +1089,7 @@ export class Viewer {
         if (own.length) this.makeDrawers(own, key);
       }
       const it = this._savedItem(s);
-      if (it && s.dr) { this.setDrawer(it.part, { pct: +s.dr, spd: +s.sp || 1 }); continue; }
+      if (it && s.dr) { if (s.rv && !(it.mover && it.mover.rev)) this.setDrawer(it.part, { flip: true }); this.setDrawer(it.part, { pct: +s.dr, spd: +s.sp || 1 }); continue; }
       if (it && ['left', 'right', 'top', 'bottom'].includes(s.side) && s.deg > 0 && s.deg <= 180) this.setManual(it.part, { side: s.side, deg: +s.deg, open: false });
     }
   }
