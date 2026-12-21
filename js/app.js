@@ -1325,12 +1325,24 @@ function pro100Dialog() {
 }
 
 // Импорт из SketchUp (js/sketchup.js): экспорт COLLADA .dae (или OBJ, glTF) с папкой текстур → модель сайта.
-async function saveSketchup(files, prog) {
+// Какую модель на сайте обновить: key — ключ от кнопки KONTUR в SketchUp (1.2+): тот же файл .skp — та же модель,
+// другой файл или несохранённая модель — новая. Без ключа (файл с компьютера, старая кнопка) — по имени, но
+// несохранённая модель («Модель SketchUp») всегда новая, с датой в названии, а не поверх прошлой.
+async function saveSketchup(files, prog, key) {
   const { importSketchup } = await import('./sketchup.js');
   const r = await importSketchup(files, prog);
   prog('Сохраняю на сайт…', 1);
-  let h = 0; for (const ch of r.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const row = await api.saveModel({ slug: 'skp-' + h.toString(36), name: r.name, parts: r.count, data: r.data });
+  const unnamed = /^Модель SketchUp$/i.test(r.name.trim());
+  if (unnamed) {
+    const d = new Date(), z = n => String(n).padStart(2, '0');
+    r.name = r.data.name = `Модель SketchUp ${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()} ${z(d.getHours())}.${z(d.getMinutes())}`;
+  }
+  let slug;
+  key = String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40);
+  if (key) slug = 'skp-' + key;
+  else if (unnamed) slug = 'skp-n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  else { let h = 0; for (const ch of r.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; slug = 'skp-' + h.toString(36); }
+  const row = await api.saveModel({ slug, name: r.name, parts: r.count, data: r.data });
   closeDialog();
   location.href = './?id=' + row.id;
 }
@@ -1527,8 +1539,8 @@ function sketchupBridge() {
         files.push(new File([u], name)); parts.delete(name);
         prog('Получено файлов: ' + files.length, 0.05);
       },
-      async done(total) {
-        try { await saveSketchup(files, prog); }
+      async done(total, key) {
+        try { await saveSketchup(files, prog, key); }
         catch (e) { prog('Ошибка: ' + (e && e.message || e), 0); }
       },
       fail(t) { prog('Ошибка в SketchUp: ' + t, 0); }
