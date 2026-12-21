@@ -1694,7 +1694,7 @@ svg.cutsec .dt.l { text-anchor: start; }
 .tkrow input[type=color] { width: 42px; height: 30px; padding: 0; border: 0; background: none; }
 
 /* Раскрой (п.4) */
-.cut-body { flex: 1; display: grid; grid-template-columns: 1fr 34mm; gap: 4mm; align-items: start; margin-top: 2mm; }
+.cut-body { flex: 1; display: grid; grid-template-columns: 1fr 46mm; gap: 4mm; align-items: start; margin-top: 2mm; }
 .cut-svg { width: 100%; max-height: 160mm; }
 .cut-svg .cut-sheet { stroke: #222; stroke-width: 3; }
 .cut-svg g rect { stroke: #333; stroke-width: 2.5; }
@@ -1732,3 +1732,22 @@ svg.cutsec .dt.l { text-anchor: start; }
 /* Свои размеры на сборочном и в раскрое */
 .annl .anndim .annlab { background: transparent; border: 0; padding: 0 2px; box-shadow: none; font-family: var(--gost); font-weight: 600; white-space: nowrap; min-width: 0; }
 .ann-edit .annl .anndim .anntip { width: 10px; height: 10px; }
+/* Раскрой: чёрные цифры в полях настроек, фигурные детали, остатки, итоги листа */
+.cutset input:not([type=checkbox]), .cutset select, .cut-sdir select { color: #111; background: #fff; border: 1px solid #9aa; border-radius: 6px; }
+.cut-svg rect.cut-fig { fill: none; stroke: #1e3f9e; }
+.cut-svg text.cut-figt { fill: #1e3f9e; font-weight: 700; }
+.cut-svg text.cut-offt { fill: #5b6470; }
+.cut-sdir { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; font-size: 13px; color: #333; }
+.cut-list .cut-tot { margin-top: 6px; }
+.cut-list .cut-tot th { text-align: left; font-weight: 600; white-space: nowrap; }
+.cut-fgm { color: #1e3f9e; font-style: normal; font-size: .85em; }
+.cut-list .sct td { white-space: nowrap; }
+/* Масштаб листов (Ctrl + колесо над листом) */
+.szoom { position: sticky; top: 64px; z-index: 30; display: flex; gap: 4px; align-items: center; width: max-content; margin: 0 0 6px auto; padding: 4px 6px; background: var(--glass); border: 1px solid var(--glass-line); border-radius: 10px; box-shadow: var(--shadow); backdrop-filter: blur(10px); }
+.szoom button { background: var(--panel); border: 1px solid var(--line); color: var(--ink); border-radius: 7px; min-width: 30px; padding: 3px 8px; cursor: pointer; font-weight: 700; }
+.szoom span { min-width: 46px; text-align: center; font-size: 13px; color: var(--muted); }
+@media print { .sc { zoom: 1 !important; } }
+/* Бегущая строка: цвет под фон и цвет отдельных букв */
+.ticker.auto { color: var(--ink); text-shadow: none; }
+.ticker .tk-c { text-shadow: 0 0 10px color-mix(in srgb, var(--tc) 45%, transparent); }
+.tkprev.ticker { display: block; max-width: none; margin: 6px 0 10px; padding: 4px 0; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }

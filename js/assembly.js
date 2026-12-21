@@ -6,6 +6,7 @@ import { edgesOf, fmt, fmtL, rL, esc, hardware, drawerGroups } from './model.js'
 import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets, logoHtml } from './sheets.js';
 import { isCurved } from './drawing.js';
 import { initAnnotations } from './annotate.js';
+import { initSheetZoom } from './sheetzoom.js';
 import { cutSections } from './sections.js';
 
 const rmm = v => String(Math.round(v || 0));
@@ -499,4 +500,5 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const akey = 'bqr-asm-ann:' + (model.name || '');
     initAnnotations(root, { get: () => load(akey), set: v => save(akey, v) });
   } catch (e) { console.warn('annotate', e); }
+  try { initSheetZoom(root, root.querySelector('.sc')); } catch (e) { console.warn('zoom', e); }
 }

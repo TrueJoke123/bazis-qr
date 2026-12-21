@@ -4,10 +4,13 @@
 // между деталями — ширина пропила, по краю листа — обрезка. Печать — A4 альбомная (можно сохранить в PDF).
 import { esc, fmtL, edgesOf } from './model.js';
 import { initAnnotations } from './annotate.js';
+import { initSheetZoom } from './sheetzoom.js';
+import { isCurved } from './drawing.js';
+import { cutSections } from './sections.js';
 import { isRoom, logoHtml } from './sheets.js';
 
-const DEF = { L: 2800, W: 2070, kerf: 4, trim: 10, rot: true, off: [], size: {}, mrot: {}, prot: {}, dir: 'both' };
-const load = () => { let c; try { c = { ...DEF, ...(JSON.parse(localStorage.getItem('bqr-cut')) || {}) }; } catch { c = { ...DEF }; } c.mrot = { ...(c.mrot || {}) }; c.prot = { ...(c.prot || {}) }; c.size = { ...(c.size || {}) }; c.off = [...(c.off || [])]; return c; };
+const DEF = { L: 2800, W: 2070, kerf: 4, trim: 10, rot: true, off: [], size: {}, mrot: {}, prot: {}, dir: 'both', sdir: {} };
+const load = () => { let c; try { c = { ...DEF, ...(JSON.parse(localStorage.getItem('bqr-cut')) || {}) }; } catch { c = { ...DEF }; } c.mrot = { ...(c.mrot || {}) }; c.prot = { ...(c.prot || {}) }; c.sdir = { ...(c.sdir || {}) }; c.size = { ...(c.size || {}) }; c.off = [...(c.off || [])]; return c; };
 const save = c => { try { localStorage.setItem('bqr-cut', JSON.stringify(c)); } catch { /* приватный режим */ } };
 const num = (v, a, b, d) => { v = +v; return isFinite(v) && v >= a && v <= b ? v : d; };
 const f1 = v => (Math.round(v * 10) / 10).toLocaleString('ru-RU');
@@ -117,6 +120,55 @@ function strips(items, cfg, SL, SW, across) {
   return { bins, big };
 }
 
+// Направление кроя по листам (п.22): лист i материала k раскладывается своим способом.
+// Листы заполняются по очереди: берём первый лист раскладки оставшихся деталей.
+function nestSeq(items, cfg, SL, SW, k) {
+  const own = Object.keys(cfg.sdir || {}).some(x => x.startsWith(k + '|'));
+  if (!own) { const r = nest(items, cfg, SL, SW); r.bins.forEach(b => { b.dir = cfg.dir; }); return r; }
+  const all = nest(items, cfg, SL, SW), big = all.big, bigSet = new Set(big.map(i => i.p));
+  let rest = items.filter(i => !bigSet.has(i.p)); const bins = [];
+  for (let i = 0; rest.length && i < 500; i++) {
+    const dir = cfg.sdir[k + '|' + i] || cfg.dir;
+    const r = nest(rest, { ...cfg, dir }, SL, SW); if (!r.bins.length) break;
+    const b = r.bins[0]; b.dir = dir; b.own = !!cfg.sdir[k + '|' + i]; bins.push(b);
+    const got = new Set(b.used.map(u => u.p)); rest = rest.filter(x => !got.has(x.p));
+  }
+  return { bins, big };
+}
+// Фигурная деталь / с фрезеровкой (п.21)
+function figOf(p) {
+  if (p._cutFig !== undefined) return p._cutFig;
+  let f = '';
+  try { if (isCurved(p)) f = 'фиг.'; } catch { /* нет контура */ }
+  if (!f) try { if (cutSections(p, 1).length) f = 'фрез.'; } catch { /* нет сетки */ }
+  return (p._cutFig = f);
+}
+// Длина кромки детали, мм: длинные стороны — L, короткие — W
+const edgeLen = u => edgeSides(u.p).reduce((a, sd) => a + (sd === 'b' || sd === 't' ? u.L : u.W), 0);
+// Длина реза листа, м (п.25): периметры деталей, общие стороны соседних деталей — один рез
+function cutLen(b, k) {
+  let sum = 0;
+  const R = b.used.map(u => ({ x0: u.x, y0: u.y, x1: u.x + u.w, y1: u.y + u.h }));
+  for (const r of R) sum += 2 * (r.x1 - r.x0 + r.y1 - r.y0);
+  const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+  for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
+    const a = R[i], c = R[j], g = k + 0.6;
+    if (Math.abs(c.x0 - a.x1) <= g || Math.abs(a.x0 - c.x1) <= g) sum -= ov(a.y0, a.y1, c.y0, c.y1);
+    if (Math.abs(c.y0 - a.y1) <= g || Math.abs(a.y0 - c.y1) <= g) sum -= ov(a.x0, a.x1, c.x0, c.x1);
+  }
+  return sum / 1000;
+}
+// Деловые остатки листа (п.20): крупные свободные прямоугольники, не перекрывающиеся
+function offcuts(b, SL, SW, cfg, min = 150) {
+  const k = cfg.kerf, uw = SL - 2 * cfg.trim + k, uh = SW - 2 * cfg.trim + k;
+  const bin = newBin(uw, uh);
+  for (const u of b.used) place(bin, { x: u.x, y: u.y, w: u.w + k, h: u.h + k });
+  const c = bin.free.map(f => ({ ...f, w: f.w - k, h: f.h - k })).filter(f => f.w >= min && f.h >= min).sort((a, d) => d.w * d.h - a.w * a.h);
+  const out = [];
+  for (const f of c) if (!out.some(o => f.x < o.x + o.w && o.x < f.x + f.w && f.y < o.y + o.h && o.y < f.y + f.h)) out.push(f);
+  return out.slice(0, 6);
+}
+
 // Стороны с кромкой в осях детали: b/t — длинные (вдоль длины L), l/r — короткие
 function edgeSides(p) {
   let e = []; try { e = edgesOf(p); } catch { e = []; }
@@ -147,7 +199,14 @@ function sheetSvg(bin, SL, SW, cfg, color) {
       else if (q === 'L') s += seg(X0, Y0, X0, Y1); else if (q === 'R') s += seg(X1, Y0, X1, Y1);
     }
     if (f >= 10) s += `<text x="${x + u.w / 2}" y="${y + u.h / 2 - f * 0.15}" font-size="${f.toFixed(0)}">№${esc(u.p.n ?? '')}</text><text x="${x + u.w / 2}" y="${y + u.h / 2 + f * 0.95}" font-size="${(f * 0.8).toFixed(0)}">${sz}</text>`;
+    const fg = figOf(u.p);
+    if (fg) s += `<rect class="cut-fig" x="${x + ew}" y="${y + ew}" width="${Math.max(0, u.w - 2 * ew)}" height="${Math.max(0, u.h - 2 * ew)}" stroke-width="${ew * 0.8}" stroke-dasharray="${ew * 4} ${ew * 2.5}"/>` +
+      (f >= 10 ? `<text class="cut-figt" x="${x + u.w - f * 0.3}" y="${y + f * 1.1}" font-size="${(f * 0.75).toFixed(0)}" text-anchor="end">${fg}</text>` : '');
     s += '</g>';
+  }
+  for (const o of bin.off || []) {
+    const fz = Math.min(fs * 0.8, o.h * 0.3, o.w / 9);
+    if (fz >= 10) s += `<text class="cut-offt" x="${t + o.x + o.w / 2}" y="${t + o.y + o.h / 2 + fz * 0.35}" font-size="${fz.toFixed(0)}">остаток ${fmtL(o.w)}×${fmtL(o.h)}</text>`;
   }
   return s + `<text class="cut-dim" x="${SL / 2}" y="${-fs * 0.35}" font-size="${fs}">${SL}</text><text class="cut-dim" x="${-fs * 0.35}" y="${SW / 2}" font-size="${fs}" transform="rotate(-90 ${-fs * 0.35} ${SW / 2})">${SW}</text></svg>`;
 }
@@ -165,25 +224,32 @@ export function renderCutting(root, model, meta = {}) {
   const rotOf = k => (cfg.mrot && k in cfg.mrot) ? !!cfg.mrot[k] : !!cfg.rot;
   const sizeOf = k => { const s = cfg.size[k]; return s && s.L > 0 && s.W > 0 ? s : { L: cfg.L, W: cfg.W }; };
   const date = new Date().toLocaleDateString('ru-RU');
-  const res = keys.filter(k => !cfg.off.includes(k)).map((k, gi) => { const s = sizeOf(k); return { k, s, color: COLORS[gi % COLORS.length], rot: rotOf(k), ...nest(groups.get(k), { ...cfg, rot: rotOf(k) }, s.L, s.W) }; });
+  const res = keys.filter(k => !cfg.off.includes(k)).map((k, gi) => { const s = sizeOf(k); return { k, s, color: COLORS[gi % COLORS.length], rot: rotOf(k), ...nestSeq(groups.get(k), { ...cfg, rot: rotOf(k) }, s.L, s.W, k) }; });
+  for (const r of res) for (const b of r.bins) { b.off = offcuts(b, r.s.L, r.s.W, cfg); b.edge = b.used.reduce((a, u) => a + edgeLen(u), 0) / 1000; b.cut = cutLen(b, cfg.kerf); }
   const total = res.reduce((a, r) => a + r.bins.length, 0) + 1;
   const head = (n, title, sub) => `<div class="sc-head sc-asm"><div class="sc-l">${logoHtml(meta.logo || 'base')}</div><h1>${esc(title)}</h1><div class="sc-r"><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Карта раскроя</div></div></div><div class="sc-sub">${sub}</div>`;
   const subM = `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · пропил ${cfg.kerf} мм · обрезка края ${cfg.trim} мм${keys.every(k => !rotOf(k)) ? ' · без поворота деталей' : ''} · крой: ${({ both: 'вдоль + поперёк', along: 'вдоль', across: 'поперёк' })[cfg.dir] || 'вдоль + поперёк'}`;
   const rows = res.map(r => {
     const a = r.bins.reduce((x, b) => x + b.used.reduce((y, u) => y + u.L * u.W, 0), 0) / 1e6, sa = r.bins.length * r.s.L * r.s.W / 1e6;
-    return `<tr><td>${esc(r.k)}${r.rot ? '' : ' <span class="muted">· без поворота</span>'}</td><td>${r.s.L} × ${r.s.W}</td><td>${groups.get(r.k).length}</td><td>${r.bins.length}</td><td>${f2(a)}</td><td>${sa ? f1(a / sa * 100) + ' %' : '—'}</td></tr>${r.big.length ? `<tr class="glue"><td colspan="6">↳ Не помещаются в лист: ${r.big.map(i => '№' + esc(i.p.n ?? '') + ' ' + fmtL(i.L) + '×' + fmtL(i.W)).join(', ')}</td></tr>` : ''}`;
+    const eL = r.bins.reduce((x, b) => x + b.edge, 0), cL = r.bins.reduce((x, b) => x + b.cut, 0);
+    return `<tr><td>${esc(r.k)}${r.rot ? '' : ' <span class="muted">· без поворота</span>'}</td><td>${r.s.L} × ${r.s.W}</td><td>${groups.get(r.k).length}</td><td>${r.bins.length}</td><td>${f2(a)}</td><td>${sa ? f1(a / sa * 100) + ' %' : '—'}</td><td>${f1(eL)}</td><td>${f1(cL)}</td></tr>${r.big.length ? `<tr class="glue"><td colspan="8">↳ Не помещаются в лист: ${r.big.map(i => '№' + esc(i.p.n ?? '') + ' ' + fmtL(i.L) + '×' + fmtL(i.W)).join(', ')}</td></tr>` : ''}`;
   }).join('');
   let n = 1;
   const pages = [`<section class="sheet sc-sheet">${head(n, 'Раскрой: ' + model.name, subM)}
-    <div class="sc-tabs"><h3>Сводка по материалам</h3><table class="sct"><thead><tr><th>Материал</th><th>Лист, мм</th><th>Деталей</th><th>Листов</th><th>Детали, м²</th><th>Использование</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Нет деталей для раскроя</td></tr>'}</tbody></table>
-    <p class="cut-n">Размеры деталей — из Базиса (длина × ширина, фигурные детали — по габариту). Проверьте раскрой перед распилом: направление текстуры учитывается только запретом поворота.</p></div>
+    <div class="sc-tabs"><h3>Сводка по материалам</h3><table class="sct"><thead><tr><th>Материал</th><th>Лист, мм</th><th>Деталей</th><th>Листов</th><th>Детали, м²</th><th>Использование</th><th>Кромка, м</th><th>Длина реза, м</th></tr></thead><tbody>${rows || '<tr><td colspan="8">Нет деталей для раскроя</td></tr>'}</tbody></table>
+    <p class="cut-n">Размеры деталей — из Базиса (длина × ширина, фигурные детали — по габариту, отмечены пунктиром: «фиг.» — криволинейная или с вырезом, «фрез.» — с фрезеровкой или пазом). Кромка — красная полоса по стороне детали. Длина реза — сумма резов листа, общий рез соседних деталей считается один раз. Проверьте раскрой перед распилом: направление текстуры учитывается только запретом поворота.</p></div>
     <div class="sc-foot">${n} / ${total}</div></section>`];
+  const DIRS = [['both', 'Вдоль + поперёк'], ['along', 'Вдоль'], ['across', 'Поперёк']], dName = d => (DIRS.find(x => x[0] === d) || DIRS[0])[1].toLowerCase();
   for (const r of res) r.bins.forEach((b, i) => {
     n++;
+    const sk = r.k + '|' + i, own = cfg.sdir[sk];
+    const dirSel = `<label class="cut-sdir noprint">Направление кроя этого листа <select data-sdir="${esc(sk)}"><option value="">как в настройках (${dName(cfg.dir)})</option>${DIRS.map(([v, t]) => `<option value="${v}"${own === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+    const offTxt = b.off.length ? b.off.map(o => `${fmtL(o.w)}×${fmtL(o.h)}`).join('<br>') : '—';
     const used = b.used.reduce((y, u) => y + u.L * u.W, 0) / (r.s.L * r.s.W) * 100;
-    pages.push(`<section class="sheet sc-sheet">${head(n, `${r.k} — лист ${i + 1} из ${r.bins.length}`, `${subM} · лист ${r.s.L}×${r.s.W} · деталей ${b.used.length} · использование ${f1(used)} %`)}
+    pages.push(`<section class="sheet sc-sheet">${head(n, `${r.k} — лист ${i + 1} из ${r.bins.length}`, `${subM.replace(/ · крой: [^·]*$/, '')} · крой: ${dName(b.dir || cfg.dir)} · лист ${r.s.L}×${r.s.W} · деталей ${b.used.length} · использование ${f1(used)} %`)}${dirSel}
       <div class="cut-body">${sheetSvg(b, r.s.L, r.s.W, cfg, r.color)}
-        <div class="cut-list"><table class="sct"><thead><tr><th>№</th><th>Д × Ш</th><th>Кр.</th></tr></thead><tbody>${b.used.slice().sort((x, y) => (x.p.n || 0) - (y.p.n || 0)).map(u => `<tr><td>${esc(u.p.n ?? '')}</td><td>${fmtL(u.L)}×${fmtL(u.W)}${u.r ? ' ↻' : ''}</td><td>${edgeTxt(u.p)}</td></tr>`).join('')}</tbody></table></div></div>
+        <div class="cut-list"><table class="sct"><thead><tr><th>№</th><th>Д × Ш</th><th>Кр.</th><th>Кр., м</th></tr></thead><tbody>${b.used.slice().sort((x, y) => (x.p.n || 0) - (y.p.n || 0)).map(u => { const fg = figOf(u.p), el = edgeLen(u); return `<tr><td>${esc(u.p.n ?? '')}${fg ? ` <i class="cut-fgm">${fg}</i>` : ''}</td><td>${fmtL(u.L)}×${fmtL(u.W)}${u.r ? ' ↻' : ''}</td><td>${edgeTxt(u.p)}</td><td>${el ? f2(el / 1000) : ''}</td></tr>`; }).join('')}</tbody></table>
+          <table class="sct cut-tot"><tbody><tr><th>Кромка, м</th><td>${f2(b.edge)}</td></tr><tr><th>Длина реза, м</th><td>${f2(b.cut)}</td></tr><tr><th>Остатки, мм</th><td>${offTxt}</td></tr></tbody></table></div></div>
       <div class="sc-foot">${n} / ${total}</div></section>`);
   });
   root.innerHTML = `<div class="dochead noprint"><h1>Раскрой</h1><span class="muted">${esc(model.name)} · ${total} лист(ов)</span>
@@ -210,6 +276,16 @@ export function renderCutting(root, model, meta = {}) {
     cfg.prot[g.dataset.pid] = g.dataset.r !== '1';
     save(cfg); const y = scrollY; renderCutting(root, model, meta); scrollTo(0, y);
   });
+  wrap.addEventListener('change', e => {
+    const sel = e.target.closest('select[data-sdir]'); if (!sel) return;
+    const sk = sel.dataset.sdir, mat = sk.slice(0, sk.lastIndexOf('|'));
+    if (sel.value) cfg.sdir[sk] = sel.value; else delete cfg.sdir[sk];
+    // у следующих листов этого материала номера могут сдвинуться — их выбор сбрасываем
+    const idx = +sk.slice(sk.lastIndexOf('|') + 1);
+    for (const x of Object.keys(cfg.sdir)) if (x.startsWith(mat + '|') && +x.slice(x.lastIndexOf('|') + 1) > idx) delete cfg.sdir[x];
+    save(cfg); const y = scrollY; renderCutting(root, model, meta); scrollTo(0, y);
+  });
+  try { initSheetZoom(root, wrap.querySelector('.sc')); } catch (e) { console.warn('zoom', e); }
   const pr = root.querySelector('#cutProtReset'); if (pr) pr.onclick = e => { e.preventDefault(); cfg.prot = {}; save(cfg); renderCutting(root, model, meta); };
   const set = root.querySelector('.asmset');
   set.onchange = e => {

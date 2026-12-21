@@ -273,7 +273,7 @@ function accDialog() {
       <p class="muted">${adm ? 'Администратор. ' : ''}Вы вошли — работы открываются на любом устройстве.</p>
       <div class="form">
         <a class="btn grad big" href="./?my=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Мои работы</span></a>
-        ${adm ? `<a class="btn big" href="./?admin=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Управление</span><em class="plusn" id="admPlus"></em></a>` : ''}
+        ${adm ? `<a class="btn grad big" href="./?admin=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Управление</span><em class="plusn" id="admPlus"></em></a>` : ''}
         <button class="btn big" id="brandBtn">${ICON.user}<span>Профиль и бренд</span></button>
         <button class="btn big" id="pwBtn">${ICON.key}<span>Сменить пароль</span></button>
         <button class="btn big" id="emailBtn">${ICON.qr}<span>${me.hasRealEmail ? 'Почта: ' + esc(me.email || '') : 'Добавить почту для сброса'}</span></button>
@@ -2502,7 +2502,13 @@ async function drawMsg(box) {
       <p class="muted">Строка бежит в шапке всех страниц сайта, по центру, шрифтом ГОСТ А. Появляется у пользователей в течение 2 минут.</p>
       <p class="mtstate ${TK.tickerActive(tk) ? 'on' : ''}">${TK.tickerActive(tk) ? '● Сейчас показывается у всех' : tk.on ? '○ Включена, но сейчас вне времени показа' : '○ Выключена'}</p>
       <textarea id="tkText" rows="2" maxlength="600" placeholder="Текст бегущей строки">${esc(tk.text)}</textarea>
-      <div class="tkrow"><label>Цвет <input type="color" id="tkColor" value="${tk.color}"></label>
+      <div class="tkprev ticker${tk.color === 'auto' ? ' auto' : ''}" id="tkLook" style="${tk.color === 'auto' ? '' : '--tk:' + tk.color}"><span class="ticker-t"></span></div>
+      <div class="tkrow"><label class="chk"><input type="checkbox" id="tkAuto"${tk.color === 'auto' ? ' checked' : ''}> Цвет под фон (белый на тёмном, чёрный на светлом)</label>
+        <label>Цвет всей строки <input type="color" id="tkColor" value="${tk.color === 'auto' ? '#a855f7' : tk.color}"${tk.color === 'auto' ? ' disabled' : ''}></label></div>
+      <div class="tkrow"><label>Цвет выделенного <input type="color" id="tkSelC" value="#ff3b3b"></label>
+        <button class="btn sm" id="tkPaint" type="button">Покрасить выделенные буквы</button><button class="btn sm" id="tkUnpaint" type="button">Убрать цвета букв</button>
+        <span class="muted">Выделите буквы в тексте выше мышкой. После правки текста цвета букв лучше покрасить заново.</span></div>
+      <div class="tkrow">
         <label>Скорость <input type="range" id="tkSpeed" min="10" max="300" step="5" value="${tk.speed}"> <span id="tkSpv">${tk.speed}</span> пикс/с</label></div>
       <div class="tkrow"><label>Показывать с <input type="datetime-local" id="tkFrom" value="${dl(tk.from)}"></label>
         <label>по <input type="datetime-local" id="tkTo" value="${dl(tk.to)}"></label><span class="muted">Пусто — без ограничения.</span></div>
@@ -2533,9 +2539,22 @@ async function drawMsg(box) {
       : '<p class="muted">Сообщений пока не было.</p>'}
     </section></div>`;
   const q = s => box.querySelector(s);
-  const tkVal = on => ({ on, text: q('#tkText').value.trim(), color: q('#tkColor').value, speed: +q('#tkSpeed').value,
+  let tkSpans = (tk.spans || []).slice();
+  const tkLook = () => { const v = TK.tickerNorm(tkVal(true)), el = q('#tkLook'); el.classList.toggle('auto', v.color === 'auto'); if (v.color === 'auto') el.style.removeProperty('--tk'); else el.style.setProperty('--tk', v.color); el.firstElementChild.replaceChildren(...TK.tickerNodes(v)); };
+  const tkVal = on => ({ on, text: q('#tkText').value.trim(), color: q('#tkAuto').checked ? 'auto' : q('#tkColor').value, speed: +q('#tkSpeed').value, spans: tkSpans,
     from: q('#tkFrom').value ? new Date(q('#tkFrom').value).toISOString() : '', to: q('#tkTo').value ? new Date(q('#tkTo').value).toISOString() : '' });
   q('#tkSpeed').oninput = e => { q('#tkSpv').textContent = e.target.value; };
+  q('#tkAuto').onchange = () => { q('#tkColor').disabled = q('#tkAuto').checked; tkLook(); };
+  q('#tkColor').oninput = tkLook; q('#tkText').oninput = tkLook;
+  q('#tkPaint').onclick = () => {
+    const ta = q('#tkText'), lead = ta.value.length - ta.value.trimStart().length;   // в строку уходит текст без пробелов в начале
+    const a = ta.selectionStart - lead, b = ta.selectionEnd - lead;
+    if (!(b > a)) { toast('Сначала выделите буквы в тексте строки'); return; }
+    tkSpans = tkSpans.filter(x => x.e <= a || x.s >= b); tkSpans.push({ s: Math.max(0, a), e: b, c: q('#tkSelC').value }); tkLook();
+    toast('Покрашено. Нажмите «Сохранить» или «Включить у всех».', 2500);
+  };
+  q('#tkUnpaint').onclick = () => { tkSpans = []; tkLook(); };
+  tkLook();
   q('#tkPrev').onclick = () => { if (!q('#tkText').value.trim()) { toast('Напишите текст строки'); return; } TK.showTicker(tkVal(true), true); toast('Предпросмотр в шапке — только у вас', 2500); };
   const setTk = async (on, msg) => {
     const v = tkVal(on); if (on && !v.text) { toast('Напишите текст строки'); return; }
@@ -2800,11 +2819,11 @@ async function adminPage() {
     }[sortBy] || cmpName;
     const rows = users.filter(u => !q || [u.login, u.email, u.first_name, u.country, u.city].join(' ').toLowerCase().includes(q)).sort(cmp);
     // п.26 Три списка: администраторы, новые (зарегистрированы за последние 30 дней), старые.
-    const newSince = new Date(Date.now() - 30 * 864e5).toISOString();
+    const newSince = new Date(Date.now() - 61 * 864e5).toISOString();
     const groups = [
       ['adm', 'Администраторы', rows.filter(u => u.role === 'admin')],
-      ['new', 'Новые пользователи', rows.filter(u => u.role !== 'admin' && String(u.created_at) >= newSince), 'зарегистрированы за последние 30 дней'],
-      ['old', 'Старые пользователи', rows.filter(u => u.role !== 'admin' && !(String(u.created_at) >= newSince)), 'зарегистрированы раньше'],
+      ['new', 'Новые пользователи', rows.filter(u => u.role !== 'admin' && String(u.created_at) >= newSince), 'зарегистрированы за последние 2 месяца'],
+      ['old', 'Старые пользователи', rows.filter(u => u.role !== 'admin' && !(String(u.created_at) >= newSince)), 'зарегистрированы больше 2 месяцев назад'],
     ];
     list.innerHTML = rows.length ? groups.map(([k, title, g, hint]) => `<div class="ugrp${grpShut.has(k) ? ' shut' : ''}" data-grp="${k}">
       <h3 class="ugrph" data-gt="${k}"><span class="chev">▾</span>${title} <em>${g.length}</em>${hint ? `<small>${hint}</small>` : ''}</h3>
