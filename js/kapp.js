@@ -40,6 +40,8 @@ let H = null;
 
 export function start(hooks) {
   H = hooks;
+  // Экскурсии сайта показывают на кнопки, которых в мобильном виде нет — в приложении их не запускаем.
+  try { localStorage.setItem('kontur-tour-home', '1'); localStorage.setItem('kontur-tour-model', '1'); } catch { /* ok */ }
   build();
   setInterval(sync, 300);
   sync();
@@ -153,7 +155,7 @@ function sync() {
   root.classList.toggle('k-home', home);
   root.classList.toggle('k-works', works);
   if (!d3) root.classList.remove('k-more');
-  $('#kSmeta').hidden = !d3;
+  $('#kSmeta').hidden = !d3 || H.client;   // ссылка для клиента — только 3D
   $('#kShare').hidden = !(d3 || docs) || !visible($('#shareBtn'));
   $('#kSearch').hidden = !(works || (docs && H.tab === 'parts'));
   $('#kPlus').hidden = !home || !H.me;
@@ -346,7 +348,7 @@ function androidBridge() {
   // Файлы, открытые приложением KONTUR («Открыть с помощью» / «Поделиться»)
   const take = async () => {
     const n = +NATIVE.pendingCount(); if (!n) return;
-    if (!H.me) { H.toast('Войдите в аккаунт — потом файл загрузится сам', 4000); setTimeout(take, 3000); return; }
+    if (!H.me) { if (!take.asked) H.toast('Войдите в аккаунт («Профиль → Войти») — потом файл загрузится сам', 5000); take.asked = true; setTimeout(take, 3000); return; }
     const files = [];
     for (let i = 0; i < n; i++) {
       const name = NATIVE.pendingName(i), size = +NATIVE.pendingSize(i), parts = [];

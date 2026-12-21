@@ -3857,7 +3857,7 @@ if (KAPP) {
   try { sessionStorage.setItem('bqr-app', '1'); } catch { /* без памяти */ }
   document.documentElement.classList.add('kapp');
   import('./kapp.js').then(m => m.start({
-    get model() { return model; }, get viewer() { return viewer; }, get me() { return me; }, get tab() { return current; },
+    get model() { return model; }, get viewer() { return viewer; }, get me() { return me; }, get tab() { return current; }, get client() { return CLIENT; },
     showTab, saveAnyFile, fileDialog, toast, store, dialog, closeDialog, isAdmin, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
   })).catch(e => console.warn('kapp', e));
 }
