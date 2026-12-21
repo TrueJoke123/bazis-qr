@@ -727,7 +727,7 @@ const mcard = (w, m, i) => `<a class="mcard" style="animation-delay:${Math.min(i
 // Карточка модели из Supabase (ссылка ?id=<uuid>).
 // Откуда модель (видят только админы): из PRO100 — импорт сайта (slug «pro100-…»), остальное — скрипт Базиса.
 const isP100 = m => /^pro100-/.test(m.slug || '');
-const srcTag = m => me && me.role === 'admin' ? (isP100(m) ? '<span class="srctag p100" title="Загружено из PRO100">PRO100</span>' : '<span class="srctag bz" title="Загружено скриптом из Базиса">Базис</span>') : '';
+const srcTag = m => me && me.role === 'admin' ? (isP100(m) ? '<span class="srctag p100" title="Загружено из PRO100">PRO100</span>' : /^skp-/.test(m.slug || '') ? '<span class="srctag p100" title="Загружено из SketchUp">SketchUp</span>' :'<span class="srctag bz" title="Загружено скриптом из Базиса">Базис</span>') : '';
 const srcSum = list => {
   if (!me || me.role !== 'admin' || !list.length) return '';
   const p = list.filter(isP100).length, b = list.length - p;
@@ -919,6 +919,7 @@ function startPage() {
       ${tile('stWorks', ICON.list, 'Мои работы', 'Все ваши модели: открыть, поделиться, удалить', './?my=1')}
       ${tile('stBazis', ICON.down, 'Загрузить из Базиса', 'Скачать скрипт KONTUR и выгрузить модель одним запуском', '')}
       ${tile('stP100', ICON.cube, 'Загрузить из PRO100', 'Кнопкой прямо в PRO100 (плагин) или перетащите экспорт OBJ', '')}
+      ${tile('stSkp', ICON.cube, 'Загрузить из SketchUp', 'Экспортируйте модель в COLLADA (.dae) и перетащите файл на сайт', '')}
       ${tile('stOpen', ICON.qr, 'Открыть по ссылке', 'Вставьте ссылку на модель или код из QR', '')}
       ${tile('stBrand', ICON.user, 'Профиль и бренд', 'Логотип и название — в ссылках для клиентов', '')}
       ${tile('stHelp', ICON.cube, 'Справка', 'Как пользоваться 3D-просмотрщиком', '')}
@@ -1075,7 +1076,7 @@ async function myWorks() {
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
   const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».';
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
-      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button><button class="btn ghost sm" id="skpBtn" title="Загрузить модель из SketchUp (экспорт COLLADA .dae)">${ICON.cube}<span>Из SketchUp</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${tabs}
     ${list.length ? (worksTab === 'mine' ? '<div class="pfwrap"><div class="pfmain"><div class="mlist" id="mGrid"></div></div><aside class="pfcol" id="pfCol"></aside></div>' : '<div class="mlist" id="mGrid"></div>') : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
   const pfx = worksTab === 'mine' && list.length ? portfolioCol(mine) : null;
@@ -1086,6 +1087,7 @@ async function myWorks() {
   if ($('#mSearch')) $('#mSearch').oninput = e => { draw(e.target.value.trim().toLowerCase()); if (pfx) pfx.decorate(); };
   document.querySelectorAll('.wtabs button').forEach(b => { b.onclick = () => { worksTab = b.dataset.w; myWorks(); }; });
   $('#p100Btn').onclick = pro100Dialog;
+  $('#skpBtn').onclick = sketchupDialog;
 }
 
 // п.28 «Портфолио» справа в «Мои работы»: перетащите модели (или «В портфолио» на карточке),
@@ -1310,6 +1312,72 @@ function pro100Dialog() {
       } catch (e) {
         msg.textContent = 'Ошибка: ' + (e && e.message || e); go.disabled = false;
       }
+    };
+  });
+}
+
+// Импорт из SketchUp (js/sketchup.js): экспорт COLLADA .dae (или OBJ, glTF) с папкой текстур → модель сайта.
+async function saveSketchup(files, prog) {
+  const { importSketchup } = await import('./sketchup.js');
+  const r = await importSketchup(files, prog);
+  prog('Сохраняю на сайт…', 1);
+  let h = 0; for (const ch of r.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const row = await api.saveModel({ slug: 'skp-' + h.toString(36), name: r.name, parts: r.count, data: r.data });
+  closeDialog();
+  location.href = './?id=' + row.id;
+}
+function sketchupDialog() {
+  if (!me) return dialog(`<h2>Загрузка из SketchUp</h2><p class="muted">Войдите в аккаунт — модель сохранится в «Мои работы».</p>${authForm()}`,
+    box => bindAuth(box, () => { closeDialog(); sketchupDialog(); }));
+  const MAIN = /\.(dae|obj|glb|gltf)$/i, PIC = /\.(jpe?g|png|bmp|gif|webp|tga)$/i;
+  dialog(`<div class="help p100">
+    <h2>Загрузить из SketchUp</h2>
+    <ol class="steps">
+      <li>В SketchUp: <b>Файл → Экспорт → 3D-модель…</b>, тип файла <b>COLLADA (*.dae)</b>, сохранить.</li>
+      <li>Перетащите сюда файл <b>.dae</b> вместе с папкой текстур (она лежит рядом и называется как файл).</li>
+      <li>Модель откроется в 3D и сохранится в «Мои работы».</li>
+    </ol>
+    <p class="muted">Каждая деталь в SketchUp должна быть отдельной группой или компонентом с понятным названием («Боковина», «Полка»). Группы верхнего уровня («Тумба», «Шкаф 1») станут шкафами. Подходят и OBJ (.obj + .mtl), и glTF (.glb).</p>
+    <div class="p100drop" id="skpDrop">Перетащите сюда .dae и папку текстур</div>
+    <label class="p100f"><span>…или выберите файлы (.dae, .obj + .mtl, .glb и картинки текстур)</span><input type="file" id="skpFiles" multiple accept=".dae,.obj,.mtl,.glb,.gltf,.bin,.jpg,.jpeg,.png,.bmp,.webp,.tga"></label>
+    <p class="muted" id="skpMsg"></p>
+    <div class="p100bar" hidden><i></i></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="skpGo" disabled>${ICON.down}<span>Загрузить</span></button></div>
+  </div>`, box => {
+    const files = box.querySelector('#skpFiles'), go = box.querySelector('#skpGo');
+    const msg = box.querySelector('#skpMsg'), bar = box.querySelector('.p100bar'), drop = box.querySelector('#skpDrop');
+    let dropped = [];
+    const all = () => [...files.files, ...dropped];
+    const ready = () => {
+      const a = all(), m = a.filter(f => MAIN.test(f.name));
+      go.disabled = !m.length;
+      msg.textContent = m.length ? `Найдено: ${m.map(f => f.name).join(', ')} · текстур: ${a.filter(f => PIC.test(f.name)).length}`
+        : a.some(f => /\.skp$/i.test(f.name)) ? 'Файл .skp сайт не читает — экспортируйте модель в COLLADA (.dae), см. шаг 1.' : a.length ? 'Нет файла .dae, .obj или .glb' : '';
+    };
+    files.onchange = ready;
+    const walk = ent => new Promise(res => {
+      if (ent.isFile) return ent.file(f => res([f]), () => res([]));
+      const rd = ent.createReader(), acc = [];
+      const next = () => rd.readEntries(async es => {
+        if (!es.length) return res((await Promise.all(acc.map(walk))).flat());
+        acc.push(...es); next();
+      }, () => res([]));
+      next();
+    });
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
+    drop.ondragleave = () => drop.classList.remove('on');
+    drop.ondrop = async e => {
+      e.preventDefault(); drop.classList.remove('on');
+      const ents = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+      dropped = [...dropped, ...(ents.length ? (await Promise.all(ents.map(walk))).flat() : [...e.dataTransfer.files])];
+      drop.textContent = 'Добавлено файлов: ' + dropped.length + ' (можно добавить ещё)';
+      ready();
+    };
+    go.onclick = async () => {
+      go.disabled = true; bar.hidden = false;
+      const prog = (t, k) => { msg.textContent = t; bar.firstChild.style.width = Math.round(k * 100) + '%'; };
+      try { await saveSketchup(all(), prog); }
+      catch (e) { msg.textContent = 'Ошибка: ' + (e && e.message || e); go.disabled = false; }
     };
   });
 }

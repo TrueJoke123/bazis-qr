@@ -589,7 +589,7 @@ export class Viewer {
     // карго) узнаём по тому, что стоит ЗА фасадом: покупные боковины/корзина/направляющие и детали «…ящика»
     // в пределах фасада уходят вглубь шкафа на 250+ мм. Лишь петли у края — это дверь (ниже).
     // Фасад без всего позади и шире своей высоты в 1,5 раза — тоже ящик (в стопке ящиков).
-    if (this.model.source === 'pro100') {
+    if (this.model.source === 'pro100' || this.model.source === 'sketchup') {
       for (const f of items) {
         const nm = f.part.name || '';
         if (used.has(f) || f.part.buy || !/фасад/i.test(nm) || /фальш/i.test(nm)) continue;

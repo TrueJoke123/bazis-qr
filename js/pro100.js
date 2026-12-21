@@ -7,7 +7,7 @@ const R = v => Math.round(v * 10) / 10;                     // мм, 0.1
 const isEdge = n => /^пвх$|^кромк|^dystans|^дистанц/i.test(n);   // кромка — полосками, дистанцеры PRO100 — служебные точки
 const buyRe = /опор|ножк|ручк|мойк|смесит|петл|направл|холод|плит|духов|вытяж|посудом|сушк|дистанц|dystans|kolo|koіo/i;
 
-function parseMtl(text) {
+export function parseMtl(text) {
   const mats = {}; let cur = null;
   for (const raw of text.split(/\r?\n/)) {
     const l = raw.trim(); if (!l) continue;
