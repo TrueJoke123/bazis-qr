@@ -919,6 +919,7 @@ function startPage() {
       ${tile('stWorks', ICON.list, 'Мои работы', 'Все ваши модели: открыть, поделиться, удалить', './?my=1')}
       ${tile('stBazis', ICON.down, 'Загрузить из Базиса', 'Скачать скрипт KONTUR и выгрузить модель одним запуском', '')}
       ${tile('stP100', ICON.cube, 'Загрузить из PRO100', 'Кнопкой прямо в PRO100 (плагин) или перетащите экспорт OBJ', '')}
+      ${tile('stFile', ICON.down, 'Загрузить файл', 'Модель с компьютера: файл KONTUR (.json), .dae, .obj, .glb — перетащите на сайт', '')}
       ${tile('stSkp', ICON.cube, 'Загрузить из SketchUp', 'Экспортируйте модель в COLLADA (.dae) и перетащите файл на сайт', '')}
       ${tile('stOpen', ICON.qr, 'Открыть по ссылке', 'Вставьте ссылку на модель или код из QR', '')}
       ${tile('stBrand', ICON.user, 'Профиль и бренд', 'Логотип и название — в ссылках для клиентов', '')}
@@ -934,6 +935,7 @@ function startPage() {
     <p><a class="btn grad big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
   $('#stP100').onclick = pro100Dialog;
   $('#stSkp').onclick = sketchupDialog;
+  $('#stFile').onclick = fileDialog;
   $('#stBrand').onclick = () => brandDialog();
   $('#stHelp').onclick = () => helpDialog();
   setTimeout(() => { if (!$('#home').hidden) startTour(HOME_STEPS, { key: 'kontur-tour-home' }); }, 1200);
@@ -1077,7 +1079,7 @@ async function myWorks() {
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
   const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».';
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
-      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button><button class="btn ghost sm" id="skpBtn" title="Загрузить модель из SketchUp (экспорт COLLADA .dae)">${ICON.cube}<span>Из SketchUp</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn sm" id="fileBtn" title="Загрузить файл модели с компьютера: .json KONTUR, .dae, .obj, .glb">${ICON.down}<span>Загрузить файл</span></button><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button><button class="btn ghost sm" id="skpBtn" title="Загрузить модель из SketchUp (экспорт COLLADA .dae)">${ICON.cube}<span>Из SketchUp</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${tabs}
     ${list.length ? (worksTab === 'mine' ? '<div class="pfwrap"><div class="pfmain"><div class="mlist" id="mGrid"></div></div><aside class="pfcol" id="pfCol"></aside></div>' : '<div class="mlist" id="mGrid"></div>') : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
   const pfx = worksTab === 'mine' && list.length ? portfolioCol(mine) : null;
@@ -1089,6 +1091,7 @@ async function myWorks() {
   document.querySelectorAll('.wtabs button').forEach(b => { b.onclick = () => { worksTab = b.dataset.w; myWorks(); }; });
   $('#p100Btn').onclick = pro100Dialog;
   $('#skpBtn').onclick = sketchupDialog;
+  $('#fileBtn').onclick = fileDialog;
 }
 
 // п.28 «Портфолио» справа в «Мои работы»: перетащите модели (или «В портфолио» на карточке),
@@ -1381,6 +1384,91 @@ function sketchupDialog() {
       const prog = (t, k) => { msg.textContent = t; bar.firstChild.style.width = Math.round(k * 100) + '%'; };
       try { await saveSketchup(all(), prog); }
       catch (e) { msg.textContent = 'Ошибка: ' + (e && e.message || e); go.disabled = false; }
+    };
+  });
+}
+
+// «Загрузить файл» — модель с компьютера без программ-помощников. По файлу выбирается разбор:
+// .json KONTUR (копия, которую скрипт Базиса кладёт в %APPDATA%\BazisQR\models) — как есть;
+// .dae/.glb/.gltf и OBJ из SketchUp («# File units») — js/sketchup.js; остальной OBJ (PRO100 и др.) — js/pro100.js.
+async function saveKonturJson(file, prog) {
+  prog('Читаю файл…', .2);
+  let d; try { d = JSON.parse(await file.text()); } catch { throw new Error('Файл .json повреждён или это не модель KONTUR.'); }
+  if (!d || d.format !== 'bazisqr' || !Array.isArray(d.parts) || !d.parts.length) throw new Error('В этом .json нет модели KONTUR (его делает скрипт выгрузки из Базиса).');
+  const name = String(d.name || file.name.replace(/\.json$/i, '')).slice(0, 200);
+  let slug = String(d.id || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+  if (!slug) { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; slug = 'file-' + h.toString(36); }
+  prog('Сохраняю на сайт…', .7);
+  const row = await api.saveModel({ slug, name, ord: d.order || null, parts: d.parts.filter(p => !p.buy).length || d.parts.length, data: d });
+  closeDialog();
+  location.href = './?id=' + row.id;
+}
+async function saveAnyFile(list, prog) {
+  const has = re => list.find(f => re.test(f.name));
+  const js = has(/\.json$/i);
+  if (js) return saveKonturJson(js, prog);
+  if (has(/\.(dae|glb|gltf)$/i)) return saveSketchup(list, prog);
+  const obj = has(/\.obj$/i);
+  if (obj) return /#\s*File units\s*=/i.test(await obj.slice(0, 4000).text()) ? saveSketchup(list, prog) : savePro100(list, prog);
+  const b = list[0] ? list[0].name : '';
+  if (/\.b3d$/i.test(b)) throw new Error('Файл .b3d сайт прочитать не может — это формат Базиса. Откройте модель в Базисе и запустите скрипт KONTUR (кнопка «Скрипт для Базиса»).');
+  if (/\.skp$/i.test(b)) throw new Error('Файл .skp сайт не читает. В SketchUp: Файл → Экспорт → 3D-модель → COLLADA (.dae), и загрузите .dae.');
+  if (/\.(sto|pro|p100)$/i.test(b)) throw new Error('Проект PRO100 сайт не читает. В PRO100: Файл → Экспорт → OBJ…, и загрузите .obj и .mtl.');
+  throw new Error('Этот формат не поддерживается. Подходят: .json (KONTUR), .dae, .obj (+ .mtl), .glb.');
+}
+function fileDialog() {
+  if (!me) return dialog(`<h2>Загрузить файл модели</h2><p class="muted">Войдите в аккаунт — модель сохранится в «Мои работы».</p>${authForm()}`,
+    box => bindAuth(box, () => { closeDialog(); fileDialog(); }));
+  const MAIN = /\.(json|dae|obj|glb|gltf)$/i, PIC = /\.(jpe?g|png|bmp|gif|webp|tga)$/i;
+  dialog(`<div class="help p100">
+    <h2>Загрузить файл модели</h2>
+    <p class="muted">Если программа-помощник не подходит — загрузите файл модели сами. Подходят:</p>
+    <ul>
+      <li><b>.json</b> — файл KONTUR из Базиса. Скрипт выгрузки сохраняет копию каждой модели в папке <b>%APPDATA%\\BazisQR\\models</b> — пригодится, если отправка не прошла.</li>
+      <li><b>.dae</b> (COLLADA), <b>.glb</b> / <b>.gltf</b> — из SketchUp и других 3D-программ.</li>
+      <li><b>.obj</b> + <b>.mtl</b> — из PRO100 (Файл → Экспорт → OBJ) или SketchUp.</li>
+    </ul>
+    <p class="muted">Текстуры (картинки .jpg, .png) добавьте вместе с файлом или перетащите всю папку экспорта. Файлы <b>.b3d</b>, <b>.skp</b> и проекты PRO100 сайт не читает — их нужно экспортировать.</p>
+    <div class="p100drop" id="anyDrop">Перетащите сюда файл модели (или папку экспорта)</div>
+    <label class="p100f"><span>…или выберите файлы</span><input type="file" id="anyFiles" multiple accept=".json,.dae,.obj,.mtl,.glb,.gltf,.bin,.jpg,.jpeg,.png,.bmp,.webp,.tga,.b3d,.skp"></label>
+    <p class="muted" id="anyMsg"></p>
+    <div class="p100bar" hidden><i></i></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="anyGo" disabled>${ICON.down}<span>Загрузить</span></button></div>
+  </div>`, box => {
+    const files = box.querySelector('#anyFiles'), go = box.querySelector('#anyGo');
+    const msg = box.querySelector('#anyMsg'), bar = box.querySelector('.p100bar'), drop = box.querySelector('#anyDrop');
+    let dropped = [];
+    const all = () => [...files.files, ...dropped];
+    const ready = () => {
+      const a = all(), m = a.filter(f => MAIN.test(f.name));
+      go.disabled = !a.length;
+      msg.textContent = m.length ? `Найдено: ${m.map(f => f.name).join(', ')}${a.some(f => PIC.test(f.name)) ? ' · текстур: ' + a.filter(f => PIC.test(f.name)).length : ''}`
+        : a.length ? 'Нет файла модели (.json, .dae, .obj, .glb) — нажмите «Загрузить», чтобы узнать, что делать с этим файлом.' : '';
+    };
+    files.onchange = ready;
+    const walk = ent => new Promise(res => {
+      if (ent.isFile) return ent.file(f => res([f]), () => res([]));
+      const rd = ent.createReader(), acc = [];
+      const next = () => rd.readEntries(async es => {
+        if (!es.length) return res((await Promise.all(acc.map(walk))).flat());
+        acc.push(...es); next();
+      }, () => res([]));
+      next();
+    });
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
+    drop.ondragleave = () => drop.classList.remove('on');
+    drop.ondrop = async e => {
+      e.preventDefault(); drop.classList.remove('on');
+      const ents = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+      dropped = [...dropped, ...(ents.length ? (await Promise.all(ents.map(walk))).flat() : [...e.dataTransfer.files])];
+      drop.textContent = 'Добавлено файлов: ' + dropped.length + ' (можно добавить ещё)';
+      ready();
+    };
+    go.onclick = async () => {
+      go.disabled = true; bar.hidden = false;
+      const prog = (t, k) => { msg.textContent = t; bar.firstChild.style.width = Math.round(k * 100) + '%'; };
+      try { await saveAnyFile(all(), prog); }
+      catch (e) { msg.textContent = 'Ошибка: ' + (e && e.message || e); go.disabled = false; bar.hidden = true; }
     };
   });
 }

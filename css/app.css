@@ -486,6 +486,8 @@ h2 small { font-weight: 500; }
 .ucard.shut > :not(.uhead) { display: none; }
 .odot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #9aa3b5; opacity: .5; flex: none; }
 .odot.on { background: #22c55e; opacity: 1; box-shadow: 0 0 0 3px rgba(34, 197, 94, .2); }
+.odot.on { animation: odotBlink 1.6s ease-in-out infinite; }
+@keyframes odotBlink { 0%, 100% { opacity: 1; box-shadow: 0 0 0 3px rgba(34, 197, 94, .25); } 50% { opacity: .35; box-shadow: 0 0 0 6px rgba(34, 197, 94, 0); } }
 .btn.sm { padding: 6px 12px; font-size: .88em; }
 .vdays { margin: 4px 0 8px; }
 .vdays summary { cursor: pointer; color: var(--accent, #6d8bff); font-weight: 600; }
