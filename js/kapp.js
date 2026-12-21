@@ -2,6 +2,7 @@
 // Включается из app.js только в приложении (строка браузера «KONTURApp») или по ?app=1.
 // Сайт не перестраивается: этот модуль добавляет свои панели и нажимает существующие кнопки сайта,
 // цвета и шрифт — переменные из css/app.css (тема, неон). Стили — css/kapp.css (всё под .kapp).
+import * as api from './backend.js';
 const $ = s => document.querySelector(s);
 const root = document.documentElement;
 const SVG = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
@@ -67,7 +68,11 @@ function build() {
   };
   $('#kSmeta').onclick = () => H.showTab(H.isAdmin() ? 'smeta' : 'parts');
   $('#kShare').onclick = () => click('#shareBtn');
-  $('#kPlus').onclick = () => H.fileDialog();
+  $('#kPlus').onclick = () => sheet(`<h3>Загрузить</h3>
+    <button data-p="file">${I.up}<span>Файл модели (.json KONTUR, .dae, .obj, .glb)</span></button>
+    <button data-p="b3d">${I.doc}<span>Файл Базиса (.b3d) — приложить к модели</span></button>`, box => {
+    box.onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; closeSheet(); if (b.dataset.p === 'file') H.fileDialog(); else pickB3d(); };
+  });
   $('#kSearch').onclick = () => {
     const s = inDocs() ? $('#pSearch') : $('#mSearch');
     if (inDocs() && H.tab !== 'parts') H.showTab('parts');
@@ -305,7 +310,8 @@ function profile() {
   const me = H.me;
   sheet(`<h3>${me ? esc(me.login || 'Профиль') : 'Профиль'}</h3>
     <button data-p="style">${I.palette}<span>Оформление: тема, неон, цвета</span></button>
-    ${me ? `<button data-p="file">${I.up}<span>Загрузить файл модели (.json KONTUR, .dae, .obj, .glb)</span></button>` : ''}
+    ${me ? `<button data-p="file">${I.up}<span>Загрузить файл модели (.json KONTUR, .dae, .obj, .glb)</span></button>
+    <button data-p="b3dup">${I.doc}<span>Загрузить файл Базиса (.b3d)</span></button>` : ''}
     <button data-p="acc">${I.user}<span>${me ? 'Аккаунт: имя, логотип, выход' : 'Войти или зарегистрироваться'}</span></button>
     <button data-p="b3d">${I.doc}<span>Как загрузить модель из Базиса</span></button>
     ${NATIVE ? `<p class="muted kver">Приложение KONTUR ${esc(NATIVE.version ? NATIVE.version() : '')}</p>` : ''}`, box => {
@@ -316,6 +322,7 @@ function profile() {
       if (k === 'file') H.fileDialog();
       if (k === 'acc') click('#accBtn');
       if (k === 'b3d') b3dHelp();
+      if (k === 'b3dup') pickB3d();
     };
   });
 }
@@ -327,6 +334,42 @@ function b3dHelp() {
       <li><b>Файл .json KONTUR</b>: скрипт сохраняет копию каждой выгрузки в папке <b>%APPDATA%\\BazisQR\\models</b> на компьютере. Перешлите этот файл на телефон (Telegram, WhatsApp, почта) и откройте его приложением KONTUR — или «Профиль → Загрузить файл модели».</li>
     </ol>
     <p class="muted">Сам .b3d можно хранить вместе с моделью: кнопка «Базис» на карточке в «Моих работах» прикладывает файл, чтобы его можно было скачать и открыть в Базисе.</p></div>`);
+}
+
+// Файл .b3d с телефона: сам он не открывается (закрытый формат Базиса), поэтому прикладываем его
+// к одной из своих моделей — так же, как кнопка «Базис» на карточке (api.uploadBfile, до 50 МБ).
+function pickB3d() {
+  if (!H.me) { H.toast('Сначала войдите: «Профиль → Войти»'); return; }
+  const inp = document.createElement('input'); inp.type = 'file';   // без accept: Android не знает тип .b3d и скрыл бы файл
+  inp.onchange = () => { const f = inp.files[0]; if (f) attachB3d(f); };
+  inp.click();
+}
+export async function attachB3d(f) {
+  if (!/\.b3d$/i.test(f.name)) { H.toast('Это не файл Базиса: нужен файл с расширением .b3d', 5000); return; }
+  if (f.size > 50 * 1048576) { H.toast('Файл больше 50 МБ — такой не загрузить', 5000); return; }
+  if (!H.me) { H.toast('Сначала войдите: «Профиль → Войти»'); return; }
+  let rows;
+  try { rows = await api.listModels(H.me.id); } catch (e) { H.toast('Ошибка: ' + esc(e && e.message || e), 6000); return; }
+  if (!rows.length) { H.toast('В «Моих работах» пока нет моделей. Сначала выгрузите модель скриптом KONTUR из Базиса.', 7000); return; }
+  if (rows[0].bfile_name === undefined) { H.toast('Файлы Базиса ещё не включены на сервере', 5000); return; }
+  const base = f.name.replace(/\.b3d$/i, '').toLowerCase().trim();
+  rows.sort((a, b) => ((b.name || '').toLowerCase().trim() === base) - ((a.name || '').toLowerCase().trim() === base));
+  const item = r => `<button data-id="${esc(r.id)}">${I.doc}<span><b>${esc(r.name || 'Без названия')}</b>${r.ord ? ' · №' + esc(r.ord) : ''}
+    <small class="muted" style="display:block">${r.bfile_name ? 'уже есть: ' + esc(r.bfile_name) + ' — заменится' : 'файла Базиса нет'}</small></span></button>`;
+  sheet(`<h3>К какой модели приложить?</h3><p class="muted">📄 ${esc(f.name)} · ${(f.size / 1048576).toFixed(1)} МБ</p>
+    <input class="kfind" type="search" placeholder="Поиск по названию" style="width:100%;margin:4px 0 8px;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);font:15px var(--gost)">
+    <div class="klist">${rows.map(item).join('')}</div>`, box => {
+    const list = box.querySelector('.klist');
+    box.querySelector('.kfind').oninput = e => { const q = e.target.value.toLowerCase(); list.innerHTML = rows.filter(r => (r.name || '').toLowerCase().includes(q) || String(r.ord || '').includes(q)).map(item).join(''); };
+    list.onclick = async e => {
+      const b = e.target.closest('[data-id]'); if (!b) return;
+      const r = rows.find(x => String(x.id) === b.dataset.id); if (!r) return;
+      if (r.bfile_name && !confirm(`У модели «${r.name}» уже есть файл «${r.bfile_name}». Заменить?`)) return;
+      closeSheet(); H.toast('Загружаю ' + esc(f.name) + '…', 120000);
+      try { await api.uploadBfile(r, f); H.toast('✓ Файл Базиса приложен к «' + esc(r.name) + '»', 5000); const c = document.querySelector(`.mcard[data-id="${CSS.escape(String(r.id))}"] .bfb`); if (c) { c.classList.add('on'); const s = c.querySelector('span'); if (s) s.textContent = 'Базис ✓'; } }
+      catch (x) { H.toast('Ошибка: ' + esc(x && x.message || x), 8000); }
+    };
+  });
 }
 
 // ------------------------------------------------------------------ Android: файлы «Открыть с помощью», скачивание, печать
@@ -361,7 +404,7 @@ function androidBridge() {
     }
     NATIVE.pendingClear();
     const bad = files.find(f => /\.b3d$/i.test(f.name));
-    if (bad && files.length === 1) return b3dHelp();
+    if (bad && files.length === 1) return attachB3d(bad);
     H.toast('Загружаю ' + files.map(f => f.name).join(', ') + '…', 60000);
     try { await H.saveAnyFile(files, (t, k) => H.toast(esc(t) + (k ? ' · ' + Math.round(k * 100) + '%' : ''), 60000)); }
     catch (e) { H.toast('Ошибка: ' + esc(e && e.message || e), 8000); }
