@@ -172,11 +172,12 @@ function buildScene(v, GradientEquirectTexture, cam, L, tone, spot) {
     cam.updateMatrixWorld(); ray.setFromCamera(ndc, cam);
     const hits = ray.intersectObjects(scene.children.filter(o => o.isMesh && o !== floor), false);
     const tgt = hits.length ? hits[0].point.clone() : ray.ray.at(cam.position.distanceTo(c), new THREE.Vector3());
-    const back = new THREE.Vector3().subVectors(cam.position, tgt), dist = Math.max(span * 0.6, back.length() * 0.7);
+    // близко к изделию: конус даёт заметное пятно, а не заливает всё (угол 30° ≈ круг 0,5 высоты изделия)
+    const back = new THREE.Vector3().subVectors(cam.position, tgt), dist = Math.min(back.length() * 0.8, span * 0.55);
     back.normalize();
-    const pos = tgt.clone().addScaledVector(back, dist).add(new THREE.Vector3(0, dist * 0.55, 0));
+    const pos = tgt.clone().addScaledVector(back, dist).add(new THREE.Vector3(0, dist * 0.4, 0));
     const ang = THREE.MathUtils.degToRad(Math.min(80, Math.max(8, +spot.a || 30)));
-    const sl = new THREE.SpotLight(0xffffff, 2.2 * Math.min(3, Math.max(0.2, +spot.i || 1)), 0, ang, 0.35, 0);
+    const sl = new THREE.SpotLight(0xffffff, 14 * Math.min(3, Math.max(0.2, +spot.i || 1)), 0, ang, 0.35, 0);
     sl.color.copy(kelvin(spot.k || 3500));
     sl.radius = span * 0.04;
     sl.position.copy(pos); sl.target.position.copy(tgt);
