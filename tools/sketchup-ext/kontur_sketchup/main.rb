@@ -8,6 +8,7 @@ require 'sketchup.rb'
 require 'json'
 require 'fileutils'
 require 'tmpdir'
+require 'digest/md5'
 
 module Kontur
   module SketchupExport
@@ -38,6 +39,22 @@ module Kontur
       t = File.basename(m.path.to_s, '.skp') if t.empty? && !m.path.to_s.empty?
       t = 'Модель SketchUp' if t.empty?
       t.gsub(/[\\\/:*?"<>|]/, '_')
+    end
+
+    # Ключ модели для сайта: по нему сайт решает, обновить свою прошлую модель или завести новую.
+    # Сохранённый файл — ключ от пути к нему (повторная выгрузка того же файла обновляет его модель,
+    # «Сохранить как» под другим именем — новая модель). Несохранённая модель — свой случайный ключ
+    # на время работы SketchUp (раньше все несохранённые шли под именем «Модель SketchUp» и
+    # перезаписывали одна другую).
+    @keys = {}
+    def self.model_key
+      m = Sketchup.active_model
+      path = m.path.to_s
+      unless path.empty?
+        h = (Digest::MD5.hexdigest(path.downcase.tr('\\', '/')) rescue path.downcase.sum.to_s(16))
+        return 'f' + h[0, 12]
+      end
+      @keys[m.object_id] ||= 'n' + Time.now.to_i.to_s(36) + format('%06x', rand(0x1000000))
     end
 
     # Выгрузить модель в папку dir как model.dae (+ папка model\ с текстурами). Возвращает путь или nil.
@@ -78,7 +95,7 @@ module Kontur
           dlg.execute_script("konturSkp.put(#{nm.to_json}, '#{part}', #{i == n - 1})")
         end
       end
-      dlg.execute_script("konturSkp.done(#{files.length})")
+      dlg.execute_script("konturSkp.done(#{files.length}, #{model_key.to_json})")
     rescue => e
       dlg.execute_script("window.konturSkp && konturSkp.fail(#{e.message.to_s.to_json})") rescue nil
     end
