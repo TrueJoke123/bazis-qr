@@ -13,6 +13,24 @@ module Kontur
   module SketchupExport
     SITE = 'https://kontur-3d.asia/'.freeze
     CHUNK = 512 * 1024
+    # Вход на сайт: окно SketchUp забывает его при закрытии программы, поэтому refresh-токен
+    # хранится здесь (свой, не общий с Базисом: один токен нельзя расходовать двум программам).
+    SESSION_FILE = File.join(ENV['APPDATA'] || Dir.home, 'BazisQR', 'sketchup_session.txt')
+
+    def self.read_session
+      File.exist?(SESSION_FILE) ? File.read(SESSION_FILE, :encoding => 'UTF-8') : ''
+    rescue
+      ''
+    end
+
+    def self.write_session(json)
+      j = JSON.parse(json.to_s)
+      return unless j.is_a?(Hash) && j['refresh'].is_a?(String) && !j['refresh'].empty?
+      FileUtils.mkdir_p(File.dirname(SESSION_FILE))
+      File.write(SESSION_FILE, { 'refresh' => j['refresh'] }.to_json)
+    rescue
+      nil
+    end
 
     def self.model_name
       m = Sketchup.active_model
@@ -82,6 +100,8 @@ module Kontur
       )
       dlg = @dlg
       dlg.add_action_callback('ready') { |_ctx| UI.start_timer(0.1, false) { send_model(dlg) } }
+      dlg.add_action_callback('session') { |_ctx| dlg.execute_script("konturSkp.session(#{read_session.to_json})") }
+      dlg.add_action_callback('save_session') { |_ctx, json| write_session(json) }
       dlg.set_url(SITE + '?skp=1')
       dlg.show
     end

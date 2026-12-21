@@ -1388,15 +1388,37 @@ function sketchupDialog() {
 // Кнопка «KONTUR ▶ на сайт» в SketchUp (script/sketchup/KONTUR.rbz) открывает эту страницу (?skp=1) в своём окне.
 // Страница зовёт sketchup.ready(), расширение выгружает .dae с текстурами и шлёт файлы кусками base64
 // в window.konturSkp.put(); по done() — тот же разбор, что «Из SketchUp», сохранение и показ модели.
+// Окно SketchUp забывает вход при закрытии программы (хранилище браузера внутри него не сохраняется),
+// поэтому расширение (1.1+) держит refresh-токен в файле: отдаёт его странице (session) и
+// записывает новый после каждого входа и обновления токена (save_session).
+let skpTried = false;
+function skpKeepSession(su) {
+  if (typeof su.save_session !== 'function') return;
+  const put = s => { if (s && s.refresh_token) su.save_session(JSON.stringify({ refresh: s.refresh_token })); };
+  api.session().then(put).catch(() => {});
+  api.onAuth(put);
+}
 function sketchupBridge() {
   const su = window.sketchup;
   if (!su) { home(); return; }
+  if (!me && !skpTried && typeof su.session === 'function') {
+    skpTried = true;
+    window.konturSkp = { async session(raw) {
+      let t = '';
+      try { t = JSON.parse(raw || '{}').refresh || ''; } catch { t = ''; }
+      if (t) { try { await api.sb.auth.refreshSession({ refresh_token: t }); } catch { /* токен устарел — войдут заново */ } await refreshMe(); }
+      sketchupBridge();
+    } };
+    su.session();
+    return;
+  }
   if (!me) {
     $('#home').hidden = false;
     dialog(`<h2>KONTUR для SketchUp</h2><p class="muted">Войдите в аккаунт KONTUR один раз — дальше модели будут сохраняться в «Мои работы» одной кнопкой.</p>${authForm()}`,
       box => bindAuth(box, () => { closeDialog(); location.reload(); }));
     return;
   }
+  skpKeepSession(su);
   $('#home').hidden = false; home();
   dialog(`<div class="help p100"><h2>Отправка из SketchUp</h2>
     <p class="muted" id="skpMsg">Выгружаю модель из SketchUp…</p>
@@ -3676,7 +3698,7 @@ window.profi3dWhatsNew = () => whatsNew(true);
   siteNews();
   timeTrack();
   const recov = params.get('reset') || api.recovery.link || api.recovery.error;
-  if (!(params.get('s') && params.get('f') !== '1') && !recov && !params.get('pf')) setTimeout(() => whatsNew(false), 1200);
+  if (!(params.get('s') && params.get('f') !== '1') && !recov && !params.get('pf') && !params.get('skp')) setTimeout(() => whatsNew(false), 1200);
   if (infoMissing() && !params.get('s') && !recov && !params.get('pf')) setTimeout(infoDialog, 1800);
   refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) { refreshBell(); refreshAdmBadge(); } }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).

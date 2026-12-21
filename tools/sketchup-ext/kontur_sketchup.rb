@@ -8,7 +8,7 @@ module Kontur
     unless file_loaded?(__FILE__)
       ex = SketchupExtension.new('KONTUR — на сайт', 'kontur_sketchup/main')
       ex.description = 'Одна кнопка: модель SketchUp в 3D на сайте KONTUR (детали, цвета, текстуры, ссылки и QR для клиентов).'
-      ex.version = '1.0.0'
+      ex.version = '1.1.0'
       ex.creator = 'KONTUR'
       ex.copyright = 'KONTUR'
       Sketchup.register_extension(ex, true)
