@@ -165,10 +165,11 @@ export async function runAnalysis(api, models, { all = false, onStep } = {}) {
   })();
   try { return await running; } finally { running = null; }
 }
-// Раз в сутки при заходе админа в «Управление» — тихо проверить новые и перевыгруженные модели.
+// При заходе админа в «Управление» — тихо проверить новые и перевыгруженные модели (и недопроверенные,
+// если прошлую проверку прервали). Уже проверенные заново не скачиваются.
 export async function dailyAnalysis(api, models, onStart) {
-  const rep = await api.getSetting(REP).catch(() => null);
-  if (rep && rep.at && Date.now() - new Date(rep.at).getTime() < DAY * 0.9) return null;
+  const rep = normRep(await api.getSetting(REP).catch(() => null));
+  if (!models.some(m => !rep.m[m.id] || rep.m[m.id].u !== m.updated_at)) return null;
   const r = runAnalysis(api, models).catch(() => null);
   if (onStart) onStart();
   return r;
@@ -218,7 +219,7 @@ export async function drawAnalysis(box, ctx) {
     const all = rowsOf();
     box.innerHTML = `<div class="admmsg anbox">
       <section class="folder"><h2>Анализ ошибок</h2>
-        <p class="muted">Сайт сам открывает данные каждой модели и ищет: ${Object.values(cfg.checks).filter(c => c.on !== false).map(c => '«' + esc(c.name) + '»').join(', ')}. Новые и перевыгруженные модели проверяются раз в сутки, когда админ заходит в «Управление», и по кнопке.</p>
+        <p class="muted">Сайт сам открывает данные каждой модели и ищет: ${Object.values(cfg.checks).filter(c => c.on !== false).map(c => '«' + esc(c.name) + '»').join(', ')}. Новые и перевыгруженные модели проверяются сами, когда админ заходит в «Управление», и по кнопке.</p>
         <p class="mtstate">Проверено ${checked} из ${models.length} моделей${stale ? ` · ждут проверки: ${stale}` : ''} · последняя проверка: ${fmt(rep.at)}</p>
         <div class="frow"><button class="btn grad" id="anRun" type="button">Проверить новые и изменённые${stale ? ' (' + stale + ')' : ''}</button><button class="btn" id="anAll" type="button">Проверить все заново</button><span class="sp"></span><span class="muted" id="anProg"></span></div>
       </section>
