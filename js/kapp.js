@@ -1,0 +1,369 @@
+// Мобильный вид для Android-приложения KONTUR (по эскизам пользователя, 2026-12-21).
+// Включается из app.js только в приложении (строка браузера «KONTURApp») или по ?app=1.
+// Сайт не перестраивается: этот модуль добавляет свои панели и нажимает существующие кнопки сайта,
+// цвета и шрифт — переменные из css/app.css (тема, неон). Стили — css/kapp.css (всё под .kapp).
+const $ = s => document.querySelector(s);
+const root = document.documentElement;
+const SVG = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
+const I = {
+  back: SVG('<path d="M15 5l-7 7 7 7"/>'),
+  doc: SVG('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
+  share: SVG('<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>'),
+  cube: SVG('<path d="M12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/>'),
+  ruler: SVG('<rect x="2" y="8" width="20" height="8" rx="1.5" transform="rotate(-45 12 12)"/><path d="m9 9 1.5 1.5M12 6l1.5 1.5M6 12l1.5 1.5M15 3l1.5 1.5"/>'),
+  layers: SVG('<path d="M12 3 3 8l9 5 9-5z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>'),
+  mat: SVG('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18M5 8c3 2 11 2 14 0M5 16c3-2 11-2 14 0"/>'),
+  expl: SVG('<path d="M12 3 4 7.5l8 4.5 8-4.5z"/><path d="m4 12.5 8 4.5 8-4.5" opacity=".55"/><path d="m4 17 8 4.5 8-4.5" opacity=".3"/>'),
+  dims: SVG('<path d="M3 7h18M3 4v6M21 4v6"/><rect x="5" y="13" width="14" height="7" rx="1.5"/><path d="M9 13v3M13 13v3M17 13v3"/>'),
+  xray: SVG('<path d="M12 3 3 8v8l9 5 9-5V8z" stroke-dasharray="2 2"/><ellipse cx="12" cy="12" rx="5" ry="3"/><circle cx="12" cy="12" r="1.3"/>'),
+  view: SVG('<rect x="3" y="7" width="12" height="10" rx="2"/><path d="m15 11 6-3v8l-6-3"/>'),
+  more: SVG('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'),
+  folder: SVG('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  list: SVG('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
+  user: SVG('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),
+  search: SVG('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>'),
+  plus: SVG('<path d="M12 5v14M5 12h14"/>'),
+  star: SVG('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>'),
+  box: SVG('<path d="M3 7h18v4H3zM5 11v9h14v-9M10 15h4"/>'),
+  palette: SVG('<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.8 2-1.8 0-1.3-1.2-1.6-1.2-2.7 0-.9.8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>'),
+  up: SVG('<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>'),
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } },
+};
+const click = sel => { const b = typeof sel === 'string' ? $(sel) : sel; if (b) b.click(); return !!b; };
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return n + ' ' + (m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c); };
+const NATIVE = window.KonturAndroid || null;     // мост из Android-приложения (MainActivity.java)
+let H = null;
+
+export function start(hooks) {
+  H = hooks;
+  build();
+  setInterval(sync, 300);
+  sync();
+  androidBridge();
+}
+
+// ------------------------------------------------------------------ панели
+function build() {
+  const top = document.createElement('div'); top.id = 'kTop'; top.className = 'ktop';
+  top.innerHTML = `<button class="kb kback" id="kBack" aria-label="Назад">${I.back}</button>
+    <a class="klogo" href="./?my=1"><b>KONTUR</b></a><span class="kpill" id="kPill" hidden></span>
+    <div class="kttl" id="kTtl" hidden><small>KONTUR</small><b>Смета и Детали</b><span id="kSub"></span></div>
+    <span class="ksp"></span>
+    <button class="kb kpb" id="kSmeta">${I.doc}<span>Смета</span></button>
+    <button class="kb ksq" id="kShare" aria-label="Поделиться">${I.share}</button>
+    <button class="kb ksq" id="kSearch" aria-label="Поиск">${I.search}</button>
+    <button class="kb ksq kacc" id="kPlus" aria-label="Загрузить файл">${I.plus}</button>`;
+  document.body.appendChild(top);
+  $('#kBack').onclick = () => {
+    if (inDocs()) return H.showTab('3d');
+    const same = document.referrer && new URL(document.referrer).origin === location.origin;
+    if (same && history.length > 1) history.back(); else location.href = './?my=1';
+  };
+  $('#kSmeta').onclick = () => H.showTab(H.isAdmin() ? 'smeta' : 'parts');
+  $('#kShare').onclick = () => click('#shareBtn');
+  $('#kPlus').onclick = () => H.fileDialog();
+  $('#kSearch').onclick = () => {
+    const s = inDocs() ? $('#pSearch') : $('#mSearch');
+    if (inDocs() && H.tab !== 'parts') H.showTab('parts');
+    if (s) { s.closest('.homehead, .bar')?.classList.add('kshow'); setTimeout(() => s.focus(), 50); }
+    else H.toast('Поиск появится, когда моделей больше трёх');
+  };
+
+  const tabs = document.createElement('nav'); tabs.id = 'kTabs'; tabs.className = 'ktabs';
+  document.body.appendChild(tabs);
+  tabs.onclick = e => { const b = e.target.closest('[data-t]'); if (b) H.showTab(b.dataset.t); };
+
+  const side = document.createElement('div'); side.id = 'kSide'; side.className = 'kside';
+  side.innerHTML = `<button data-k="iso" aria-label="3D-вид">${I.cube}<i>3D</i></button>
+    <button data-k="ruler" aria-label="Линейка">${I.ruler}</button>
+    <button data-k="layers" aria-label="Блоки и детали">${I.layers}</button>
+    <button data-k="style" aria-label="Оформление">${I.mat}</button>`;
+  document.body.appendChild(side);
+  side.onclick = e => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const k = b.dataset.k;
+    if (k === 'iso') { setAx(''); click('#navPad [data-view="iso"]'); click('#bFit') || 0; }
+    if (k === 'ruler') { click('#bRuler'); H.toast(H.viewer && H.viewer.measuring ? 'Линейка: нажмите две точки на модели' : 'Линейка выключена'); }
+    if (k === 'layers') click('#bObj');
+    if (k === 'style') openStyle();
+  };
+
+  const ax = document.createElement('div'); ax.id = 'kAx'; ax.className = 'kax';
+  ax.innerHTML = '<button data-a="side" title="Вид справа (по оси X)">X</button><i>•</i><button data-a="top" title="Вид сверху (по оси Y)">Y</button><i>•</i><button data-a="front" title="Вид спереди (по оси Z)">Z</button>';
+  document.body.appendChild(ax);
+  ax.onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const on = !b.classList.contains('on'); setAx(on ? b.dataset.a : ''); click(`#navPad [data-view="${on ? b.dataset.a : 'iso'}"]`); };
+
+  const info = document.createElement('div'); info.id = 'kInfo'; info.className = 'kinfo';
+  document.body.appendChild(info);
+
+  const bar = document.createElement('nav'); bar.id = 'kBar'; bar.className = 'kbar';
+  bar.innerHTML = `<button data-b="expl">${I.expl}<span>Разнести</span></button>
+    <button data-b="dims">${I.dims}<span>Размеры</span></button>
+    <button data-b="xray">${I.xray}<span>Рентген</span></button>
+    <button data-b="view">${I.view}<span>Вид</span></button>
+    <button data-b="more">${I.more}<span>Ещё</span></button>`;
+  document.body.appendChild(bar);
+  bar.onclick = e => {
+    const b = e.target.closest('[data-b]'); if (!b) return;
+    const k = b.dataset.b;
+    if (k === 'expl') { const r = $('#explode'); if (!r) return; r.value = +r.value > 0 ? 0 : 60; r.dispatchEvent(new Event('input', { bubbles: true })); }
+    if (k === 'dims') click('#bDims');
+    if (k === 'xray') { const x = $('#modeSeg [data-mode="xray"]'); click(x && x.classList.contains('on') ? '#modeSeg [data-mode="color"]' : x); }
+    if (k === 'view') click('#bNav');
+    if (k === 'more') root.classList.toggle('k-more');
+  };
+
+  const foot = document.createElement('div'); foot.id = 'kFoot'; foot.className = 'kfoot';
+  foot.innerHTML = `<div><small id="kTot1"></small><b id="kTot2"></b></div><button class="kgo" id="kOpen3d">${I.cube}<span>Открыть 3D</span></button>`;
+  document.body.appendChild(foot);
+  $('#kOpen3d').onclick = () => H.showTab('3d');
+
+  const nav = document.createElement('nav'); nav.id = 'kNav'; nav.className = 'knav';
+  nav.innerHTML = `<a data-n="works" href="./?my=1">${I.folder}<span>Работы</span></a>
+    <a data-n="3d" href="#">${I.cube}<span>3D</span></a>
+    <a data-n="smeta" href="#">${I.list}<span>Смета</span></a>
+    <a data-n="prof" href="#">${I.user}<span>Профиль</span></a>`;
+  document.body.appendChild(nav);
+  nav.onclick = e => {
+    const a = e.target.closest('[data-n]'); if (!a) return;
+    const n = a.dataset.n, last = LS.get('bqr-app-last', null);
+    if (n === 'works') return;
+    e.preventDefault();
+    if (n === 'prof') return profile();
+    if (!last) return H.toast('Сначала откройте модель из «Моих работ»');
+    location.href = `./?id=${encodeURIComponent(last.id)}${n === 'smeta' ? '&tab=parts' : ''}`;
+  };
+}
+
+// Какой экран сейчас: 3D модели, документы модели (смета, детали…), главная / «Мои работы».
+const visible = el => el && !el.hidden;
+const in3d = () => !!H.model && visible($('#tab-3d'));
+const inDocs = () => !!H.model && !in3d() && !visible($('#home'));
+function setAx(a) { document.querySelectorAll('#kAx [data-a]').forEach(b => b.classList.toggle('on', b.dataset.a === a)); }
+
+let lastModel = null, lastTabs = '';
+function sync() {
+  const m = H.model, d3 = in3d(), docs = inDocs(), works = !m && !!$('#mGrid'), home = !m;
+  root.classList.toggle('k-3d', d3);
+  root.classList.toggle('k-docs', docs);
+  root.classList.toggle('k-home', home);
+  root.classList.toggle('k-works', works);
+  if (!d3) root.classList.remove('k-more');
+  $('#kSmeta').hidden = !d3;
+  $('#kShare').hidden = !(d3 || docs) || !visible($('#shareBtn'));
+  $('#kSearch').hidden = !(works || (docs && H.tab === 'parts'));
+  $('#kPlus').hidden = !home || !H.me;
+  $('#kBack').hidden = home;
+  $('#kTtl').hidden = !docs;
+  document.querySelector('#kTop .klogo').hidden = docs;
+  if (m && m !== lastModel) {
+    lastModel = m;
+    const id = new URLSearchParams(location.search).get('id');
+    if (id) LS.set('bqr-app-last', { id, name: m.name || '' });
+    const src = m.source === 'sketchup' ? 'SketchUp' : m.source === 'pro100' ? 'PRO100' : 'Базис';
+    $('#kPill').textContent = src; $('#kPill').hidden = false;
+    $('#kSub').innerHTML = I.cube + '<span>' + esc(m.name || '') + '</span>';
+    const own = m.own || m.parts || [];
+    const blocks = new Set(own.map(p => p.block).filter(b => b && b !== '—')).size;
+    $('#kInfo').innerHTML = `<span>Модель: </span><b>${esc(m.name || '')}</b> · ${plural(own.length, 'деталь', 'детали', 'деталей')}${blocks > 1 ? ' · ' + plural(blocks, 'блок', 'блока', 'блоков') : ''}`;
+  }
+  if (!m) $('#kPill').hidden = true;
+  if (docs) syncDocs();
+  if (d3) syncBar();
+  if (works) decorateWorks();
+}
+
+function syncBar() {
+  const r = $('#explode'), x = $('#modeSeg [data-mode="xray"]'), dm = $('#bDims'), np = $('#navPad');
+  const set = (k, on) => { const b = document.querySelector(`#kBar [data-b="${k}"]`); if (b) b.classList.toggle('on', !!on); };
+  set('expl', r && +r.value > 0); set('xray', x && x.classList.contains('on')); set('dims', dm && dm.classList.contains('on'));
+  set('view', np && !np.hidden && getComputedStyle(np).display !== 'none' && $('#bNav')?.classList.contains('on'));
+  set('more', root.classList.contains('k-more'));
+  const ru = document.querySelector('#kSide [data-k="ruler"]'); if (ru) ru.classList.toggle('on', !!(H.viewer && H.viewer.measuring));
+}
+
+// Вкладки «Сметы и Деталей»: как на эскизе — Детали, Спецификация, Сборка, Чек-лист, Бирки (+ Смета у админа, раскрой и бланки).
+function syncDocs() {
+  const list = [['parts', 'Детали'], ['spec', 'Спецификация'], ['assembly', 'Сборка'], ['check', 'Чек-лист'], ['labels', 'Бирки'], ['cut', 'Раскрой'], ['detail', 'Деталировка']];
+  if (H.isAdmin()) list.splice(0, 0, ['smeta', 'Смета']);
+  const key = list.map(x => x[0]).join() + '|' + H.tab;
+  if (key !== lastTabs) {
+    lastTabs = key;
+    const t = $('#kTabs');
+    t.innerHTML = list.map(([k, n]) => `<button data-t="${k}" class="${k === H.tab ? 'on' : ''}">${n}</button>`).join('');
+    const on = t.querySelector('.on'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }
+  const m = H.model, own = m.own || [];
+  let area = 0; for (const p of own) area += (p.L || 0) * (p.W || 0) / 1e6;
+  const chk = H.store.get(H.ckKey(), {}), done = own.filter(p => chk[p.n]).length;
+  $('#kTot1').textContent = `Итого: ${plural(own.length, 'деталь', 'детали', 'деталей')}`;
+  $('#kTot2').textContent = `${area.toFixed(2).replace('.', ',')} м²${done ? ' · отмечено ' + done : ''}`;
+  // Плашки над списком деталей: всего, материалы, отмечено
+  const bar = document.querySelector('#tab-parts .bar');
+  if (H.tab === 'parts' && bar && !$('#kChips')) {
+    const mats = [...new Set(own.map(p => p.mat).filter(Boolean))];
+    const c = document.createElement('div'); c.id = 'kChips'; c.className = 'kchips';
+    c.innerHTML = `<span>Всего деталей: ${own.length}</span><span>Материал: ${esc(mats.slice(0, 2).join(', '))}${mats.length > 2 ? ' и ещё ' + (mats.length - 2) : ''}</span><span id="kChipDone"></span>`;
+    bar.after(c);
+  }
+  const cd = $('#kChipDone'); if (cd) cd.textContent = done === own.length && own.length ? 'Все отмечены ✓' : `Отмечено: ${done} из ${own.length}`;
+}
+
+// ------------------------------------------------------------------ «Мои работы»
+// Избранное, архив и статус карточки хранятся на этом телефоне (localStorage), в аккаунт не пишутся.
+let wTab = 'all';
+function decorateWorks() {
+  const home = $('#home .doc'); if (!home) return;
+  const grid = $('#mGrid'), cards = [...grid.querySelectorAll('.mcard')];
+  const fav = LS.get('bqr-app-fav', {}), arch = LS.get('bqr-app-arch', {}), st = LS.get('bqr-app-st', {});
+  if (!$('#kWH')) {
+    const h = document.createElement('div'); h.id = 'kWH'; h.className = 'kwh';
+    h.innerHTML = `<h1>Мои работы</h1><p class="kcnt" id="kCnt"></p>
+      <div class="kwt" id="kWT"><button data-w="all">Работы</button><button data-w="ord">Модели папки</button><button data-w="fav">Избранное</button><button data-w="arch">Архив</button></div>`;
+    home.prepend(h);
+    $('#kWT').onclick = e => { const b = e.target.closest('[data-w]'); if (b) { wTab = b.dataset.w; for (const c of grid.querySelectorAll('.mcard')) delete c.dataset.k; decorateWorks(); } };
+    grid.addEventListener('click', cardClick, true);
+  }
+  document.querySelectorAll('#kWT [data-w]').forEach(b => b.classList.toggle('on', b.dataset.w === wTab));
+  let parts = 0, shown = 0;
+  for (const c of cards) {
+    const id = c.dataset.id, sm = c.querySelector('small');
+    const n = +((sm && sm.textContent.match(/(\d+)\s*дет/)) || [0, 0])[1]; parts += n;
+    const show = wTab === 'fav' ? !!fav[id] : wTab === 'arch' ? !!arch[id] : wTab === 'ord' ? !!c.dataset.ord && !arch[id] : !arch[id];
+    c.hidden = !show; if (show) shown++;
+    const key = [fav[id] ? 1 : 0, st[id] || '', wTab].join('|');
+    if (c.dataset.k === key) continue;
+    c.dataset.k = key;
+    c.querySelectorAll('.kcx').forEach(x => x.remove());
+    const s = st[id] || 'work', S = { work: ['В работе', 'w'], check: ['На проверке', 'c'], done: ['Готово', 'd'] }[s] || ['В работе', 'w'];
+    const link = c.querySelector('.mcard-link');
+    const meta = document.createElement('span'); meta.className = 'kcx kmeta';
+    meta.innerHTML = `${n ? `<i>${plural(n, 'деталь', 'детали', 'деталей')}</i>` : ''}${c.dataset.ord ? `<i>Заказ ${esc(c.dataset.ord)}</i>` : ''}`;
+    const chip = document.createElement('span'); chip.className = 'kcx kst k' + S[1]; chip.textContent = (s === 'done' ? '✓ ' : '● ') + S[0];
+    link.append(meta, chip);
+    const acts = document.createElement('span'); acts.className = 'kcx kca';
+    acts.innerHTML = `${fav[id] ? `<b class="kfav">${I.star}</b>` : ''}<a class="kc3" href="?id=${encodeURIComponent(id)}" aria-label="Открыть 3D">${I.cube}</a><button class="kc3" data-k="more" aria-label="Ещё">${I.more}</button>`;
+    c.append(acts);
+  }
+  // Группы «Модели папки» — по номеру заказа
+  grid.querySelectorAll('.kgrp').forEach(g => g.remove());
+  if (wTab === 'ord') {
+    const seen = new Set();
+    for (const c of cards) if (!c.hidden && !seen.has(c.dataset.ord)) { seen.add(c.dataset.ord); const g = document.createElement('div'); g.className = 'kgrp'; g.innerHTML = `${I.folder}<b>Заказ ${esc(c.dataset.ord)}</b>`; c.before(g); }
+  }
+  const empty = $('#kEmpty');
+  if (!shown && !empty) { const p = document.createElement('p'); p.id = 'kEmpty'; p.className = 'muted kempty'; grid.after(p); }
+  if ($('#kEmpty')) { $('#kEmpty').hidden = !!shown; $('#kEmpty').textContent = wTab === 'fav' ? 'В избранном пусто: «…» на карточке → «В избранное».' : wTab === 'arch' ? 'Архив пуст.' : wTab === 'ord' ? 'Нет моделей с номером заказа.' : 'Нет моделей.'; }
+  $('#kCnt').textContent = `${plural(cards.filter(c => !arch[c.dataset.id]).length, 'проект', 'проекта', 'проектов')} · ${plural(parts, 'деталь', 'детали', 'деталей')}`;
+}
+function cardClick(e) {
+  const b = e.target.closest('[data-k="more"]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const c = b.closest('.mcard'), id = c.dataset.id;
+  const fav = LS.get('bqr-app-fav', {}), arch = LS.get('bqr-app-arch', {}), st = LS.get('bqr-app-st', {});
+  const acts = c.querySelector('.mcard-acts');
+  sheet(`<h3>${esc(c.dataset.name)}</h3>
+    <div class="kst3"><span>Статус</span>${[['work', 'В работе'], ['check', 'На проверке'], ['done', 'Готово']].map(([k, n]) => `<button data-st="${k}" class="${(st[id] || 'work') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <button data-x="fav">${I.star}<span>${fav[id] ? 'Убрать из избранного' : 'В избранное'}</span></button>
+    <button data-x="arch">${I.box}<span>${arch[id] ? 'Вернуть из архива' : 'В архив'}</span></button>
+    <div class="kshacts"></div>`, box => {
+    // Кнопки сайта (Поделиться, Обложка, В ленту, Базис, Удалить) — те же, что на карточке.
+    const holder = box.querySelector('.kshacts');
+    if (acts) for (const a of acts.children) {
+      const k = a.cloneNode(true); holder.append(k);
+      k.onclick = ev => { ev.preventDefault(); closeSheet(); a.click(); };
+    }
+    box.onclick = ev => {
+      const s = ev.target.closest('[data-st]'), x = ev.target.closest('[data-x]');
+      if (s) { st[id] = s.dataset.st; if (s.dataset.st === 'work') delete st[id]; LS.set('bqr-app-st', st); }
+      else if (x && x.dataset.x === 'fav') { if (fav[id]) delete fav[id]; else fav[id] = 1; LS.set('bqr-app-fav', fav); }
+      else if (x && x.dataset.x === 'arch') { if (arch[id]) delete arch[id]; else arch[id] = 1; LS.set('bqr-app-arch', arch); }
+      else return;
+      closeSheet(); delete c.dataset.k; decorateWorks();
+    };
+  });
+}
+
+// ------------------------------------------------------------------ нижний лист, профиль, оформление
+function sheet(html, onOpen) {
+  closeSheet();
+  const w = document.createElement('div'); w.id = 'kSheet'; w.className = 'ksheetw';
+  w.innerHTML = `<div class="ksheet"><i class="kgrab"></i>${html}</div>`;
+  document.body.appendChild(w);
+  w.onclick = e => { if (e.target === w) closeSheet(); };
+  if (onOpen) onOpen(w.querySelector('.ksheet'));
+}
+function closeSheet() { const w = $('#kSheet'); if (w) w.remove(); }
+function openStyle() { closeSheet(); const p = $('#stylePop'); if (p && p.hidden) click('#styleBtn'); }
+function profile() {
+  const me = H.me;
+  sheet(`<h3>${me ? esc(me.login || 'Профиль') : 'Профиль'}</h3>
+    <button data-p="style">${I.palette}<span>Оформление: тема, неон, цвета</span></button>
+    ${me ? `<button data-p="file">${I.up}<span>Загрузить файл модели (.json KONTUR, .dae, .obj, .glb)</span></button>` : ''}
+    <button data-p="acc">${I.user}<span>${me ? 'Аккаунт: имя, логотип, выход' : 'Войти или зарегистрироваться'}</span></button>
+    <button data-p="b3d">${I.doc}<span>Как загрузить модель из Базиса</span></button>
+    ${NATIVE ? `<p class="muted kver">Приложение KONTUR ${esc(NATIVE.version ? NATIVE.version() : '')}</p>` : ''}`, box => {
+    box.onclick = e => {
+      const b = e.target.closest('[data-p]'); if (!b) return;
+      const k = b.dataset.p; closeSheet();
+      if (k === 'style') openStyle();
+      if (k === 'file') H.fileDialog();
+      if (k === 'acc') click('#accBtn');
+      if (k === 'b3d') b3dHelp();
+    };
+  });
+}
+function b3dHelp() {
+  H.dialog(`<div class="help"><h2>Модель из Базиса</h2>
+    <p>Файл <b>.b3d</b> — закрытый формат Базиса, ни сайт, ни приложение прочитать его не могут. Есть два рабочих пути:</p>
+    <ol>
+      <li><b>Скрипт KONTUR в Базисе</b> (главный путь): откройте модель в Базисе на компьютере и запустите «KONTUR_Выгрузка» — модель сразу появится в «Моих работах» и здесь, в приложении.</li>
+      <li><b>Файл .json KONTUR</b>: скрипт сохраняет копию каждой выгрузки в папке <b>%APPDATA%\\BazisQR\\models</b> на компьютере. Перешлите этот файл на телефон (Telegram, WhatsApp, почта) и откройте его приложением KONTUR — или «Профиль → Загрузить файл модели».</li>
+    </ol>
+    <p class="muted">Сам .b3d можно хранить вместе с моделью: кнопка «Базис» на карточке в «Моих работах» прикладывает файл, чтобы его можно было скачать и открыть в Базисе.</p></div>`);
+}
+
+// ------------------------------------------------------------------ Android: файлы «Открыть с помощью», скачивание, печать
+function androidBridge() {
+  if (!NATIVE) return;
+  // Скачивание blob:/data: ссылок (PDF, CSV, DXF…) — WebView сам их не сохраняет.
+  const save = async a => {
+    try {
+      const blob = await (await fetch(a.href)).blob();
+      const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(blob); });
+      NATIVE.saveFile(a.download || 'KONTUR', blob.type || 'application/octet-stream', b64);
+    } catch (e) { H.toast('Не удалось сохранить файл: ' + (e && e.message || e)); }
+  };
+  const isLocal = a => a && a.hasAttribute('download') && /^(blob|data):/.test(a.href || '');
+  const oc = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { if (isLocal(this)) return void save(this); return oc.call(this); };
+  document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a'); if (isLocal(a)) { e.preventDefault(); save(a); } }, true);
+  if (NATIVE.print) window.print = () => NATIVE.print();
+  // Файлы, открытые приложением KONTUR («Открыть с помощью» / «Поделиться»)
+  const take = async () => {
+    const n = +NATIVE.pendingCount(); if (!n) return;
+    if (!H.me) { H.toast('Войдите в аккаунт — потом файл загрузится сам', 4000); setTimeout(take, 3000); return; }
+    const files = [];
+    for (let i = 0; i < n; i++) {
+      const name = NATIVE.pendingName(i), size = +NATIVE.pendingSize(i), parts = [];
+      for (let off = 0; off < size; off += 1 << 20) {
+        const b = atob(NATIVE.pendingChunk(i, off, 1 << 20)), u = new Uint8Array(b.length);
+        for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k);
+        parts.push(u);
+      }
+      files.push(new File(parts, name));
+    }
+    NATIVE.pendingClear();
+    const bad = files.find(f => /\.b3d$/i.test(f.name));
+    if (bad && files.length === 1) return b3dHelp();
+    H.toast('Загружаю ' + files.map(f => f.name).join(', ') + '…', 60000);
+    try { await H.saveAnyFile(files, (t, k) => H.toast(esc(t) + (k ? ' · ' + Math.round(k * 100) + '%' : ''), 60000)); }
+    catch (e) { H.toast('Ошибка: ' + esc(e && e.message || e), 8000); }
+  };
+  addEventListener('kontur-files', take);
+  setTimeout(take, 1500);
+}

@@ -795,6 +795,10 @@ function coopEdit() {
 
 // ---------------------------------------------------------------- «Скачать программы»: добавляют админы, скачивают все (schema7.sql)
 const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
+// Приложение для Android (исходник — «Desktop\\Клод\\Проекты\\KONTUR Android», файл кладёт его build.py).
+const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0</span><span class="sp"></span></div>
+  <p>Приложение для телефона: «Мои работы», 3D, смета и детали в мобильном виде; загрузка файлов моделей прямо с телефона (.json KONTUR, .dae, .obj, .glb), «Открыть с помощью» из Telegram и WhatsApp, сохранение PDF в «Загрузки». После скачивания откройте файл и разрешите установку из этого источника.</p>
+  <div class="sacts"><a class="btn sm grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать .apk</span></a><span class="sp"></span></div></div>`;
 async function programsPage() {
   $('#home').hidden = false;
   const admin = me && me.role === 'admin';
@@ -811,7 +815,7 @@ async function programsPage() {
         ${admin ? `<button class="btn sm ghost" data-ed="${x.id}">Изменить</button><button class="btn sm ghost" data-rm="${x.id}">Удалить</button>` : ''}</div></div>`;
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${admin ? 'Добавляют и меняют только администраторы' : 'KONTUR'}</small><h1>Скачать программы</h1></div><span class="sp"></span>
       ${admin ? `<button class="btn grad sm" id="prAdd">＋ <span>Добавить программу</span></button>` : ''}</div>
-    <div class="slist">${list.map(card).join('') || '<p class="muted">Пока пусто.</p>'}</div></div>`;
+    <div class="slist">${ANDROID_CARD}${list.map(card).join('')}</div></div>`;
   if (admin) $('#prAdd').onclick = () => programEdit({ visible: true });
   $('#home').querySelector('.slist').onclick = async e => {
     const t = e.target.closest('[data-dl],[data-ed],[data-rm]'); if (!t) return;
@@ -2041,6 +2045,9 @@ $('#mClose').onclick = () => { $('#modal').hidden = true; };
 $('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').hidden = true; };
 
 // ------------------------------------------------------------ список деталей
+// Кромка детали одной строкой (для карточек деталей в приложении).
+const pEdge = p => { const es = edgesOf(p); if (!es.length) return ''; const m = [...new Set(es.map(e => e.mat + (e.t ? ' ' + fmt(e.t) + ' мм' : '')))];
+  return `<small class="pedge">${/^кромк/i.test(m[0]) ? '' : 'Кромка: '}${esc(m.join(', '))} · ${es.length === 4 ? 'по контуру' : es.length + ' стор.'}</small>`; };
 function renderParts() {
   const q = ($('#pSearch').value || '').toLowerCase(), b = $('#pBlock').value;
   const chk = store.get('bqr-check-' + wq + model.id, {});
@@ -2048,7 +2055,8 @@ function renderParts() {
     (!q || String(p.n) === q || (p.label + ' ' + p.name + ' ' + p.mat).toLowerCase().includes(q)));
   $('#pList').innerHTML = rows.map(p => `<div class="prow" data-n="${p.n}">
       <span class="num">${p.n}</span>
-      <div class="pm"><b>${esc(p.label)}${isCurved(p) ? ' <span class="crv" title="Фигурная деталь: полный чертёж контура">⌒</span>' : ''}</b><small>${esc(p.mat)}${p.block !== '—' ? ' · ' + esc(p.block) : ''}</small></div>
+      <button class="pchk${chk[p.n] ? ' on' : ''}" data-act="chk" title="Отметить деталь">✓</button>
+      <div class="pm"><b>${esc(p.label)}${isCurved(p) ? ' <span class="crv" title="Фигурная деталь: полный чертёж контура">⌒</span>' : ''}</b><small>${esc(p.mat)}${p.block !== '—' ? ' · ' + esc(p.block) : ''}</small>${KAPP ? pEdge(p) : ''}</div>
       <div class="pd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}<small>${p.holes.length ? 'отв. ' + p.holes.length : ''}${chk[p.n] ? ' <span class="ok">✓</span>' : ''}</small></div>
       <button data-act="draw" title="Чертёж">📐</button><button data-act="3d" title="Показать в 3D">3D</button></div>`).join('') || '<p class="muted">Ничего не найдено.</p>';
 }
@@ -2057,6 +2065,7 @@ $('#pBlock').onchange = renderParts;
 $('#pList').onclick = e => {
   const row = e.target.closest('.prow'); if (!row) return;
   const p = model.byN.get(+row.dataset.n);
+  if (e.target.dataset.act === 'chk') { const c = store.get(ckKey(), {}); if (c[p.n]) delete c[p.n]; else c[p.n] = Date.now(); store.set(ckKey(), c); e.target.classList.toggle('on', !!c[p.n]); return; }
   if (e.target.dataset.act === '3d') { showTab('3d'); pick(p, { ghost: true, focus: true }); }
   else openDrawing(p);
 };
@@ -3841,6 +3850,17 @@ function timeTrack() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); else { last = Date.now(); mark(); } });
 }
 window.profi3dWhatsNew = () => whatsNew(true);
+// Android-приложение KONTUR (в его WebView строка браузера содержит «KONTURApp») или ?app=1 в браузере:
+// мобильный вид по эскизам — js/kapp.js. На обычный сайт не влияет.
+const KAPP = /KONTURApp/.test(navigator.userAgent) || params.get('app') === '1' || (() => { try { return sessionStorage.getItem('bqr-app') === '1'; } catch { return false; } })();
+if (KAPP) {
+  try { sessionStorage.setItem('bqr-app', '1'); } catch { /* без памяти */ }
+  document.documentElement.classList.add('kapp');
+  import('./kapp.js').then(m => m.start({
+    get model() { return model; }, get viewer() { return viewer; }, get me() { return me; }, get tab() { return current; },
+    showTab, saveAnyFile, fileDialog, toast, store, dialog, closeDialog, isAdmin, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
+  })).catch(e => console.warn('kapp', e));
+}
 (async function init() {
   await refreshMe();
   siteNews();

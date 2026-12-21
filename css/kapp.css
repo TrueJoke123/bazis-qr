@@ -1,0 +1,155 @@
+/* Мобильный вид Android-приложения KONTUR (js/kapp.js). Всё под .kapp — на обычный сайт не влияет.
+   Цвета, шрифт, неон — переменные из app.css (тема и неон меняются в «Профиль → Оформление»). */
+#kTop, #kTabs, #kSide, #kAx, #kInfo, #kBar, #kFoot, #kNav, .pchk { display: none; }
+.kapp { --kt: calc(58px + env(safe-area-inset-top)); --kb: calc(70px + env(safe-area-inset-bottom)); --kacc: var(--neon); }
+.kapp[data-neon="off"] { --kacc: var(--accent); }
+.kapp header.top, .kapp #tabs, .kapp #tabMenu, .kapp .wabtn, .kapp #wabtn, .kapp #tgbtn, .kapp #maxbtn { display: none !important; }
+.kapp body { padding-top: var(--kt); }
+.kapp .ksp { flex: 1; }
+
+/* шапка */
+.kapp #kTop { display: flex; align-items: center; gap: 8px; position: fixed; z-index: 60; left: 0; right: 0; top: 0; height: var(--kt);
+  padding: env(safe-area-inset-top) 12px 0; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line); font-family: var(--gost); }
+.kapp .kb { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; min-width: 40px; padding: 0 12px; border-radius: 12px;
+  border: 1px solid var(--glass-line); background: var(--glass); color: var(--ink); cursor: pointer; font-weight: 600; }
+.kapp .kb svg, .kapp .kside svg, .kapp .kbar svg, .kapp .knav svg, .kapp .kgo svg, .kapp .ksheet svg, .kapp .kca svg, .kapp .kgrp svg, .kapp #kSub svg {
+  width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.kapp .kb.ksq { padding: 0; width: 40px; }
+.kapp .kb.kback { border: 0; background: none; padding: 0; width: 34px; }
+.kapp .kb.kacc { color: var(--kacc); border-color: color-mix(in srgb, var(--kacc) 55%, transparent); box-shadow: var(--glow, none); }
+.kapp .klogo { text-decoration: none; color: var(--ink); font: 800 25px/1 var(--gost); letter-spacing: 1px; }
+.kapp[data-neon="on"] .klogo b { text-shadow: 0 0 10px color-mix(in srgb, var(--neon) 60%, transparent); }
+.kapp .klogo b::first-letter { color: var(--kacc); }
+.kapp .kpill { font-size: 13px; padding: 3px 9px; border-radius: 8px; color: var(--kacc); border: 1px solid color-mix(in srgb, var(--kacc) 50%, transparent);
+  background: color-mix(in srgb, var(--kacc) 12%, transparent); white-space: nowrap; }
+.kapp .kttl { position: absolute; left: 60px; right: 60px; text-align: center; display: flex; flex-direction: column; align-items: center; line-height: 1.15; pointer-events: none; }
+.kapp .kttl small { color: var(--muted); letter-spacing: 2px; font-size: 11px; }
+.kapp .kttl b { font-size: 18px; }
+.kapp #kSub { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--kacc); max-width: 100%; }
+.kapp #kSub svg { width: 13px; height: 13px; }
+.kapp #kSub span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 3D: справа круглые кнопки, оси, строка модели, нижняя панель */
+.kapp.k-3d #app { position: fixed; inset: var(--kt) 0 0 0; }
+.kapp.k-3d .view3d .dock, .kapp.k-3d #tlBox, .kapp.k-3d .matlegend { display: none !important; }
+.kapp.k-3d.k-more .view3d .dock { display: flex !important; position: fixed; left: 8px; right: 8px; bottom: calc(var(--kb) + 46px); top: auto; transform: none;
+  flex-wrap: wrap; justify-content: center; max-height: 45vh; overflow: auto; z-index: 58; }
+.kapp.k-3d .card { bottom: calc(var(--kb) + 50px) !important; }
+.kapp.k-3d #kSide { display: flex; flex-direction: column; gap: 14px; position: fixed; z-index: 57; right: 12px; top: 50%; transform: translateY(-50%); }
+.kapp .kside button { position: relative; width: 50px; height: 50px; border-radius: 14px; display: grid; place-items: center; cursor: pointer;
+  background: var(--glass); border: 1px solid var(--glass-line); color: var(--ink); backdrop-filter: blur(10px); box-shadow: var(--shadow); }
+.kapp .kside button svg { width: 24px; height: 24px; }
+.kapp .kside button i { position: absolute; right: 5px; bottom: 3px; font: 700 10px/1 var(--gost); font-style: normal; }
+.kapp .kside button.on, .kapp .kbar button.on { color: var(--kacc); border-color: color-mix(in srgb, var(--kacc) 60%, transparent); box-shadow: var(--glow, none); }
+.kapp.k-3d #kAx { display: flex; align-items: center; gap: 4px; position: fixed; z-index: 57; left: 12px; bottom: calc(var(--kb) + 58px);
+  padding: 6px 10px; border-radius: 10px; background: var(--glass); border: 1px solid var(--glass-line); font: 700 17px/1 var(--gost); }
+.kapp .kax button { background: none; border: 0; padding: 2px 4px 4px; cursor: pointer; }
+.kapp .kax button[data-a="side"] { color: #f87171; } .kapp .kax button[data-a="top"] { color: var(--kacc); } .kapp .kax button[data-a="front"] { color: #60a5fa; }
+.kapp .kax button.on { border-bottom: 2px solid currentColor; }
+.kapp .kax i { color: var(--muted); font-style: normal; font-size: 12px; }
+.kapp.k-3d #kInfo { display: block; position: fixed; z-index: 56; left: 12px; right: 12px; bottom: calc(var(--kb) + 18px); text-align: center; color: var(--muted);
+  font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.kapp .kinfo b { color: var(--ink); font-weight: 600; }
+.kapp.k-3d #kBar { display: flex; position: fixed; z-index: 59; left: 10px; right: 10px; bottom: calc(8px + env(safe-area-inset-bottom)); height: 62px;
+  border-radius: 18px; background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
+.kapp .kbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; background: none; border: 1px solid transparent;
+  border-radius: 14px; margin: 4px 2px; color: var(--ink); font: 13px/1 var(--gost); cursor: pointer; }
+.kapp .kbar svg { width: 24px; height: 24px; }
+
+/* Смета и Детали: вкладки под шапкой, карточки деталей, итог внизу */
+.kapp.k-docs #kTabs { display: flex; gap: 22px; position: fixed; z-index: 59; left: 0; right: 0; top: var(--kt); height: 46px; padding: 0 16px; overflow-x: auto;
+  scrollbar-width: none; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+.kapp .ktabs button { flex: none; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: 600 15px/1 var(--gost); padding: 0 2px; cursor: pointer; }
+.kapp .ktabs button.on { color: var(--kacc); border-bottom-color: var(--kacc); }
+.kapp.k-docs #app { padding-top: 46px; padding-bottom: calc(var(--kb) + 14px); }
+.kapp.k-docs #kFoot { display: flex; align-items: center; gap: 12px; position: fixed; z-index: 59; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); border-top: 1px solid color-mix(in srgb, var(--kacc) 50%, var(--line)); }
+.kapp .kfoot > div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.kapp .kfoot small { color: var(--muted); font-size: 13px; }
+.kapp .kfoot b { font-size: 19px; }
+.kapp .kgo { display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 20px; border-radius: 14px; border: 0; cursor: pointer;
+  background: var(--kacc); color: #000; font: 700 16px/1 var(--gost); box-shadow: var(--glow, none); }
+.kapp[data-theme="light"][data-neon="off"] .kgo { color: var(--accent-ink); }
+.kapp #tab-parts .bar { position: static; padding: 12px 14px 4px; }
+.kapp #tab-parts .bar:not(.kshow) input { display: none; }
+.kapp .kchips { display: flex; gap: 8px; overflow-x: auto; padding: 6px 14px 10px; scrollbar-width: none; }
+.kapp .kchips span { flex: none; font-size: 13px; padding: 6px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.kapp .plist { padding: 0 14px 20px; gap: 12px; }
+.kapp .prow { display: grid; grid-template-columns: 30px 1fr auto; grid-template-areas: "c m n" "c d d"; align-items: start; gap: 6px 12px; padding: 14px; }
+.kapp .prow .pchk { display: grid; place-items: center; grid-area: c; width: 26px; height: 26px; padding: 0; border-radius: 7px; border: 2px solid var(--muted);
+  background: none; color: transparent; font-weight: 900; }
+.kapp .prow .pchk.on { background: var(--kacc); border-color: var(--kacc); color: #000; box-shadow: var(--glow, none); }
+.kapp .prow .num { grid-area: n; font-size: 13px; padding: 2px 8px; border-radius: 7px; background: var(--bg2); color: var(--muted); }
+.kapp .prow .pm { grid-area: m; }
+.kapp .prow .pm b { white-space: normal; font-size: 16px; }
+.kapp .prow .pm small { font-size: 13px; color: var(--muted); }
+.kapp .prow .pm .pedge { margin-top: 2px; }
+.kapp .prow .pd { grid-area: d; flex-direction: row; justify-content: space-between; align-items: center; text-align: left; font-size: 18px; }
+.kapp .prow .pd small { font-size: 13px; color: var(--muted); }
+.kapp .prow > button[data-act="draw"], .kapp .prow > button[data-act="3d"] { display: none; }
+
+/* «Мои работы» */
+.kapp.k-home #app { padding-bottom: calc(var(--kb) + 10px); }
+.kapp.k-home #kNav { display: flex; position: fixed; z-index: 59; left: 0; right: 0; bottom: 0; height: var(--kb); padding-bottom: env(safe-area-inset-bottom);
+  background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(14px); border-top: 1px solid var(--line); }
+.kapp .knav a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--muted); text-decoration: none; font: 13px/1 var(--gost); position: relative; }
+.kapp .knav a svg { width: 25px; height: 25px; }
+.kapp.k-works .knav a[data-n="works"] { color: var(--kacc); }
+.kapp.k-works .knav a[data-n="works"]::before { content: ''; position: absolute; top: 0; left: 18%; right: 18%; height: 3px; border-radius: 0 0 3px 3px; background: var(--kacc); box-shadow: var(--glow, none); }
+.kapp.k-works #home .doc { padding: 14px 14px 20px; max-width: 760px; }
+.kapp.k-works #home .homehead { display: none; }
+.kapp.k-works #home .homehead.kshow { display: flex; padding: 0; margin: 0 0 10px; }
+.kapp.k-works #home .homehead.kshow > *:not(#mSearch) { display: none; }
+.kapp.k-works #home .homehead.kshow #mSearch { flex: 1; width: 100%; }
+.kapp.k-works .pfcol, .kapp.k-works .wtabs { display: none; }
+.kapp.k-works .pfwrap { display: block; }
+.kapp .kwh h1 { margin: 4px 0 2px; font-size: 30px; }
+.kapp .kcnt { margin: 0 0 14px; color: var(--muted); }
+.kapp .kwt { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: 14px; }
+.kapp .kwt button { flex: none; padding: 9px 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 600 15px/1 var(--gost); cursor: pointer; }
+.kapp .kwt button.on { color: var(--kacc); border-color: var(--kacc); box-shadow: var(--glow, none); background: color-mix(in srgb, var(--kacc) 10%, var(--panel)); }
+.kapp.k-works .mlist { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.kapp.k-works .mcard { position: relative; padding: 12px; border-radius: 18px; }
+.kapp.k-works .mcard .mcard-acts { display: none; }
+.kapp.k-works .mcard-link { display: grid; grid-template-columns: 108px 1fr; grid-auto-rows: min-content; column-gap: 14px; row-gap: 5px; padding: 0 0 38px; min-height: 108px; }
+.kapp.k-works .mcard-link > .mth, .kapp.k-works .mcard-link > .mi { grid-row: 1 / span 5; width: 108px; height: 108px; border-radius: 12px; overflow: hidden; margin: 0; }
+.kapp.k-works .mcard-link > .mth img { width: 100%; height: 100%; object-fit: cover; }
+.kapp.k-works .mcard-link > b { font-size: 17px; line-height: 1.2; }
+.kapp.k-works .mcard-link > .mo:empty { display: none; }
+.kapp.k-works .mcard-link small { font-size: 13px; color: var(--muted); }
+.kapp .kmeta { display: flex; flex-wrap: wrap; gap: 6px; }
+.kapp .kmeta i { font-style: normal; font-size: 12px; padding: 3px 8px; border-radius: 8px; background: var(--bg2); border: 1px solid var(--line); }
+.kapp .kst { justify-self: start; font-size: 13px; padding: 4px 10px; border-radius: 9px; }
+.kapp .kst.kw { color: #f2c76b; background: color-mix(in srgb, #f2c76b 15%, transparent); }
+.kapp .kst.kc { color: #fbbf24; background: color-mix(in srgb, #fbbf24 12%, transparent); border: 1px solid color-mix(in srgb, #fbbf24 30%, transparent); }
+.kapp .kst.kd { color: #4ade80; background: color-mix(in srgb, #4ade80 14%, transparent); }
+.kapp .kca { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px; align-items: center; }
+.kapp .kc3 { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--glass-line); background: var(--glass); color: var(--kacc); cursor: pointer; }
+.kapp .kc3 svg { width: 19px; height: 19px; }
+.kapp .kfav { color: #fbbf24; display: grid; }
+.kapp .kfav svg { fill: currentColor; width: 18px; height: 18px; }
+.kapp .kgrp { display: flex; align-items: center; gap: 8px; color: var(--muted); margin: 6px 2px -4px; }
+.kapp .kempty { text-align: center; padding: 30px 0; }
+
+/* нижний лист */
+.kapp .ksheetw { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.5); display: flex; align-items: flex-end; animation: fadeIn .2s both; }
+.kapp .ksheet { width: 100%; max-height: 80vh; overflow: auto; background: var(--panel); border-radius: 22px 22px 0 0; border-top: 1px solid var(--glass-line);
+  padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow); }
+.kapp .kgrab { align-self: center; width: 44px; height: 4px; border-radius: 4px; background: var(--line); margin-bottom: 4px; }
+.kapp .ksheet h3 { margin: 4px 0 6px; }
+.kapp .ksheet > button, .kapp .kshacts > * { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 14px; border-radius: 13px; border: 1px solid var(--line);
+  background: var(--bg2); color: var(--ink); font: 15px/1.2 var(--gost); text-align: left; text-decoration: none; cursor: pointer; }
+.kapp .kshacts { display: flex; flex-direction: column; gap: 8px; }
+.kapp .kshacts svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.kapp .kst3 { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.kapp .kst3 span { color: var(--muted); margin-right: 4px; }
+.kapp .kst3 button { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); color: var(--ink); font: 14px/1 var(--gost); }
+.kapp .kst3 button.on { color: var(--kacc); border-color: var(--kacc); }
+.kapp .kver { text-align: center; font-size: 12px; }
+.kapp #stylePop { position: fixed !important; left: 10px !important; right: 10px !important; top: auto !important; bottom: calc(10px + env(safe-area-inset-bottom)) !important;
+  width: auto !important; max-height: 75vh; overflow: auto; z-index: 210; }
+.kapp .dlg .box, .kapp #dlgBox { max-width: calc(100vw - 20px); }
+.kapp.k-3d #navPad { left: 12px !important; right: auto !important; top: auto !important; bottom: calc(var(--kb) + 104px) !important; transform: none !important; }
+.kapp.k-3d .viewcube, .kapp.k-3d [class*="vcube"] { top: 10px !important; }
+.kapp.k-docs #kPill { display: none; }
