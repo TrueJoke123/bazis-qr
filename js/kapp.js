@@ -1,5 +1,5 @@
 // Мобильный вид для Android-приложения KONTUR (по эскизам пользователя, 2026-12-21).
-// Включается из app.js только в приложении (строка браузера «KONTURApp») или по ?app=1.
+// Включается из app.js только в приложении (строка браузера «KONTURApp») или по ?kapp=1.
 // Сайт не перестраивается: этот модуль добавляет свои панели и нажимает существующие кнопки сайта,
 // цвета и шрифт — переменные из css/app.css (тема, неон). Стили — css/kapp.css (всё под .kapp).
 import * as api from './backend.js';
@@ -21,6 +21,8 @@ const I = {
   more: SVG('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'),
   folder: SVG('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
   list: SVG('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
+  home: SVG('<path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>'),
+  refresh: SVG('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
   user: SVG('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),
   search: SVG('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>'),
   plus: SVG('<path d="M12 5v14M5 12h14"/>'),
@@ -47,6 +49,8 @@ export function start(hooks) {
   setInterval(sync, 300);
   sync();
   androidBridge();
+  pageDots();
+  setTimeout(() => checkUpdate(false), 4000);
 }
 
 // ------------------------------------------------------------------ панели
@@ -61,6 +65,8 @@ function build() {
     <button class="kb ksq" id="kSearch" aria-label="Поиск">${I.search}</button>
     <button class="kb ksq kacc" id="kPlus" aria-label="Загрузить файл">${I.plus}</button>`;
   document.body.appendChild(top);
+  const brand = document.querySelector('header.top .brand');   // тот же узел, что на сайте: анимация orb.js и свой логотип (applyBrand)
+  if (brand) { brand.classList.add('klogo'); brand.setAttribute('href', './?my=1'); top.querySelector('a.klogo').replaceWith(brand); }
   $('#kBack').onclick = () => {
     if (inDocs()) return H.showTab('3d');
     const same = document.referrer && new URL(document.referrer).origin === location.origin;
@@ -132,13 +138,14 @@ function build() {
   const nav = document.createElement('nav'); nav.id = 'kNav'; nav.className = 'knav';
   nav.innerHTML = `<a data-n="works" href="./?my=1">${I.folder}<span>Работы</span></a>
     <a data-n="3d" href="#">${I.cube}<span>3D</span></a>
+    <a data-n="home" class="khome" href="./">${I.home}<span>Домой</span></a>
     <a data-n="smeta" href="#">${I.list}<span>Смета</span></a>
     <a data-n="prof" href="#">${I.user}<span>Профиль</span></a>`;
   document.body.appendChild(nav);
   nav.onclick = e => {
     const a = e.target.closest('[data-n]'); if (!a) return;
     const n = a.dataset.n, last = LS.get('bqr-app-last', null);
-    if (n === 'works') return;
+    if (n === 'works' || n === 'home') return;
     e.preventDefault();
     if (n === 'prof') return profile();
     if (!last) return H.toast('Сначала откройте модель из «Моих работ»');
@@ -314,6 +321,7 @@ function profile() {
     <button data-p="b3dup">${I.doc}<span>Загрузить файл Базиса (.b3d)</span></button>` : ''}
     <button data-p="acc">${I.user}<span>${me ? 'Аккаунт: имя, логотип, выход' : 'Войти или зарегистрироваться'}</span></button>
     <button data-p="b3d">${I.doc}<span>Как загрузить модель из Базиса</span></button>
+    ${NATIVE ? `<button data-p="upd">${I.refresh}<span>Проверить обновление приложения</span></button>` : ''}
     ${NATIVE ? `<p class="muted kver">Приложение KONTUR ${esc(NATIVE.version ? NATIVE.version() : '')}</p>` : ''}`, box => {
     box.onclick = e => {
       const b = e.target.closest('[data-p]'); if (!b) return;
@@ -323,6 +331,7 @@ function profile() {
       if (k === 'acc') click('#accBtn');
       if (k === 'b3d') b3dHelp();
       if (k === 'b3dup') pickB3d();
+      if (k === 'upd') checkUpdate(true);
     };
   });
 }
@@ -369,6 +378,52 @@ export async function attachB3d(f) {
       try { await api.uploadBfile(r, f); H.toast('✓ Файл Базиса приложен к «' + esc(r.name) + '»', 5000); const c = document.querySelector(`.mcard[data-id="${CSS.escape(String(r.id))}"] .bfb`); if (c) { c.classList.add('on'); const s = c.querySelector('span'); if (s) s.textContent = 'Базис ✓'; } }
       catch (x) { H.toast('Ошибка: ' + esc(x && x.message || x), 8000); }
     };
+  });
+}
+
+// Обновление приложения: script/android/version.json пишет build.py при сборке .apk.
+// Сам себя Android-апп не обновляет — скачиваем новый .apk (DownloadManager в MainActivity), установку подтверждает человек.
+const vnum = v => String(v || '0').split('.').reduce((a, x) => a * 1000 + (+x || 0), 0);
+export async function checkUpdate(manual) {
+  const N = window.KonturAndroid;
+  if (!N || !N.version) return;
+  const mine = String(N.version());
+  if (!manual) { const t = +LS.get('bqr-app-updchk', 0); if (Date.now() - t < 12 * 3600e3) return; }
+  let info;
+  try { info = await (await fetch('script/android/version.json?t=' + Date.now(), { cache: 'no-store' })).json(); }
+  catch { if (manual) H.toast('Не удалось проверить: нет связи с сайтом', 5000); return; }
+  LS.set('bqr-app-updchk', Date.now());
+  if (vnum(info.v) <= vnum(mine)) { if (manual) H.toast('✓ У вас последняя версия ' + esc(mine), 4000); return; }
+  if (!manual && LS.get('bqr-app-updskip', '') === info.v) return;
+  sheet(`<h3>Есть новая версия ${esc(info.v)}</h3><p class="muted">У вас ${esc(mine)}.</p>
+    ${info.notes ? `<p>${esc(info.notes)}</p>` : ''}
+    <button data-u="get">${I.up}<span>Скачать и установить</span></button>
+    <button data-u="later">${I.back}<span>Позже</span></button>
+    <p class="muted">Файл скачается в «Загрузки». Откройте его из уведомления и нажмите «Установить» — ваши работы и вход сохранятся.</p>`, box => {
+    box.onclick = e => {
+      const b = e.target.closest('[data-u]'); if (!b) return;
+      if (b.dataset.u === 'later') { LS.set('bqr-app-updskip', info.v); return closeSheet(); }
+      closeSheet(); H.toast('Скачиваю KONTUR ' + esc(info.v) + '… Откройте файл из уведомления.', 8000);
+      location.href = new URL(info.file || 'script/android/KONTUR.apk', location.href).href + '?v=' + encodeURIComponent(info.v);
+    };
+  });
+}
+
+// Точки загрузки, как на сайте, пока открывается другая страница (WebView до загрузки показывает пустой экран).
+function pageDots() {
+  const show = () => {
+    if ($('#kLoad')) return;
+    const d = document.createElement('div'); d.id = 'kLoad'; d.className = 'kload';
+    d.innerHTML = '<div class="dots" aria-label="Загрузка"><i></i><i></i><i></i><i></i></div>';
+    document.body.appendChild(d);
+  };
+  addEventListener('beforeunload', show);
+  addEventListener('pageshow', () => { const d = $('#kLoad'); if (d) d.remove(); });
+  // beforeunload в WebView бывает не всегда — дублируем по нажатию на ссылку сайта
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href]'); if (!a || e.defaultPrevented || a.target || a.hasAttribute('download')) return;
+    const u = new URL(a.href, location.href);
+    if (u.origin === location.origin && (u.pathname !== location.pathname || u.search !== location.search) && !(u.hash && u.search === location.search)) setTimeout(() => { if (!e.defaultPrevented) show(); }, 0);
   });
 }
 

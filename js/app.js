@@ -3862,9 +3862,9 @@ function timeTrack() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); else { last = Date.now(); mark(); } });
 }
 window.profi3dWhatsNew = () => whatsNew(true);
-// Android-приложение KONTUR (в его WebView строка браузера содержит «KONTURApp») или ?app=1 в браузере:
+// Android-приложение KONTUR (в его WebView строка браузера содержит «KONTURApp») или ?kapp=1 в браузере (не ?app=1: с ним запускается приложение сайта на компьютере, manifest start_url):
 // мобильный вид по эскизам — js/kapp.js. На обычный сайт не влияет.
-const KAPP = /KONTURApp/.test(navigator.userAgent) || params.get('app') === '1' || (() => { try { return sessionStorage.getItem('bqr-app') === '1'; } catch { return false; } })();
+const KAPP = /KONTURApp/.test(navigator.userAgent) || params.get('kapp') === '1' || (() => { try { return sessionStorage.getItem('bqr-app') === '1'; } catch { return false; } })();
 if (KAPP) {
   try { sessionStorage.setItem('bqr-app', '1'); } catch { /* без памяти */ }
   document.documentElement.classList.add('kapp');

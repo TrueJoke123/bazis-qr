@@ -154,3 +154,18 @@
 .kapp.k-3d #navPad { left: 12px !important; right: auto !important; top: auto !important; bottom: calc(var(--kb) + 104px) !important; transform: none !important; }
 .kapp.k-3d .viewcube, .kapp.k-3d [class*="vcube"] { top: 10px !important; }
 .kapp.k-docs #kPill { display: none; }
+
+/* 2026-12-21: логотип сайта в шапке, «Домой» посередине, точки при переходе на другую страницу */
+.kapp #kTop .brand.klogo { display: flex; align-items: center; gap: 6px; font: 600 19px/1 var(--gost); letter-spacing: 1.5px; min-width: 0; }
+.kapp #kTop .brand.klogo[hidden] { display: none; }
+.kapp #kTop .brand span.logo { width: 38px; height: 38px; margin: -4px 0; }
+.kapp #kTop .brand img.logo { width: 34px; height: 34px; object-fit: contain; border-radius: 6px; }
+.kapp #kTop .brand .bname { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kapp .knav a.khome { flex: none; width: 62px; }
+.kapp .knav a.khome svg { width: 28px; height: 28px; padding: 9px; box-sizing: content-box; margin-top: -18px; border-radius: 50%;
+  background: var(--kacc); color: #fff; stroke: #fff; box-shadow: 0 4px 14px color-mix(in srgb, var(--kacc) 45%, transparent); }
+.kapp.k-home:not(.k-works) .knav a.khome span { color: var(--kacc); }
+.kapp .kload { position: fixed; inset: 0; z-index: 500; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg) 70%, transparent); animation: fadeIn .15s both; }
+/* Сборочный и другие документы: панели сайта, прибитые под шапку (top: 64px), уходили под вкладки приложения */
+.kapp.k-docs .szoom { top: 4px; }   /* прокручивается сама вкладка (#tab-…), отступ — от её края */
+.kapp.k-docs .annbar { top: calc(var(--kt) + 52px) !important; }
