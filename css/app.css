@@ -1743,7 +1743,7 @@ svg.cutsec .dt.l { text-anchor: start; }
 .cut-fgm { color: #1e3f9e; font-style: normal; font-size: .85em; }
 .cut-list .sct td { white-space: nowrap; }
 /* Масштаб листов (Ctrl + колесо над листом) */
-.szoom { position: sticky; top: 64px; z-index: 30; display: flex; gap: 4px; align-items: center; width: max-content; margin: 0 0 6px auto; padding: 4px 6px; background: var(--glass); border: 1px solid var(--glass-line); border-radius: 10px; box-shadow: var(--shadow); backdrop-filter: blur(10px); }
+.szoom { position: sticky; top: 64px; z-index: 30; display: flex; gap: 4px; align-items: center; width: max-content; margin: 0 auto 6px 0; opacity: .6; transition: opacity .2s; padding: 4px 6px; background: var(--glass); border: 1px solid var(--glass-line); border-radius: 10px; box-shadow: var(--shadow); backdrop-filter: blur(10px); }
 .szoom button { background: var(--panel); border: 1px solid var(--line); color: var(--ink); border-radius: 7px; min-width: 30px; padding: 3px 8px; cursor: pointer; font-weight: 700; }
 .szoom span { min-width: 46px; text-align: center; font-size: 13px; color: var(--muted); }
 @media print { .sc { zoom: 1 !important; } }
@@ -1751,3 +1751,27 @@ svg.cutsec .dt.l { text-anchor: start; }
 .ticker.auto { color: var(--ink); text-shadow: none; }
 .ticker .tk-c { text-shadow: 0 0 10px color-mix(in srgb, var(--tc) 45%, transparent); }
 .tkprev.ticker { display: block; max-width: none; margin: 6px 0 10px; padding: 4px 0; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+/* п.19 план детали над разрезом паза */
+.cutplanw { margin: 0 0 2mm; }
+.cutplanw small { display: block; font-size: 2.6mm; color: #555; }
+svg.cutplan .dm { stroke: #1864ab; }
+svg.cutplan .dt { fill: #1864ab; font-size: 2.6px; }
+.szoom:hover, .szoom:focus-within { opacity: 1; }
+/* п.1 выноски с именами блоков поверх 3D */
+.bncall { position: absolute; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }
+.bncall svg { position: absolute; inset: 0; }
+.bncall .bnc { position: absolute; padding: 3px 9px; border: 2px solid; border-radius: 8px; font-family: var(--gost, 'Arial Narrow', Arial); font-weight: 700; white-space: nowrap; line-height: 1.2; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+.bnpop .bn-row { display: flex; gap: 6px; margin: 4px 0; }
+.bnpop .bn-row button { flex: 1; }
+/* п.10 значок «Спота» на кадре рендера: голубой, круг — размер пятна света */
+.photo-dlg .ph-spot { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; cursor: move; touch-action: none; z-index: 3;
+  background: radial-gradient(circle, #e7f5ff 0 35%, #4dabf7 36% 100%); box-shadow: 0 0 12px #4dabf7; }
+.photo-dlg .ph-spot::after { content: ''; position: absolute; left: 50%; top: 50%; width: calc(var(--spr, 40px) * 2); height: calc(var(--spr, 40px) * 2); transform: translate(-50%, -50%); border-radius: 50%; border: 2px dashed rgba(77,171,247,.85); pointer-events: none; }
+.photo-dlg.busy .ph-spot, .photo-dlg .res .ph-spot { display: none; }
+/* п.12 лупа крепежа в 3D-сборке */
+.b3d-loupe { position: absolute; left: 18px; bottom: 120px; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.b3d-loupe .b3d-lc { position: relative; width: 190px; height: 190px; border-radius: 50%; overflow: hidden; border: 4px solid #ffd43b; box-shadow: 0 6px 24px rgba(0,0,0,.45); background: #fff; }
+.b3d-loupe img, .b3d-loupe svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.b3d-loupe line { stroke: #ffd43b; stroke-width: 2.4; }
+.b3d-loupe small { max-width: 220px; text-align: center; padding: 3px 8px; border-radius: 8px; background: rgba(10,10,14,.8); color: #fff; font-size: 12px; }
+@media (max-width: 640px) { .b3d-loupe .b3d-lc { width: 120px; height: 120px; } }

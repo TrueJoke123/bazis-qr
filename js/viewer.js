@@ -32,6 +32,7 @@ function isLed(p) {
   return !!p.led || LED_RE.test(p.name || '') || LED_RE.test(p.mat || '') || LED_RE.test(p.des || '');
 }
 
+const _v3a = new THREE.Vector3(), _v3b = new THREE.Vector3();
 export class Viewer {
   constructor(el, model, onPick) {
     this.el = el; this.model = model; this.onPick = onPick;
@@ -51,6 +52,8 @@ export class Viewer {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // п.5 без пересвета: мягкое сжатие ярких мест (Neutral) — светлые материалы не выгорают в белое
+    this.renderer.toneMapping = THREE.NeutralToneMapping; this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.appendChild(this.renderer.domElement);
@@ -64,8 +67,8 @@ export class Viewer {
     // Внутри кадра (tick) рисуем один раз в конце — иначе кадр рисуется дважды и камера «дрожит».
     this.controls.addEventListener('change', () => { if (!this._inTick) this.render(); });
 
-    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.0); this.scene.add(this.hemi);
-    const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(1, 1.6, 1.2);
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.8); this.scene.add(this.hemi);
+    const dl = new THREE.DirectionalLight(0xffffff, 1.45); dl.position.set(1, 1.6, 1.2);
     dl.castShadow = false; dl.shadow.mapSize.set(2048, 2048); dl.shadow.bias = -0.0008;
     this.scene.add(dl); this.scene.add(dl.target); this.sun = dl;
     const dl2 = new THREE.DirectionalLight(0xffffff, 0.5); dl2.position.set(-1, 0.4, -1); this.scene.add(dl2); this.fill = dl2;
@@ -816,7 +819,7 @@ export class Viewer {
   // Открыть/закрыть всё или одну дверь/ящик. Скорость — this.openSpeed (0.4…2, 1 — обычно).
   // Двери открываются почти вместе; ящики одной колонны — по очереди: при открытии снизу вверх,
   // при закрытии сверху вниз. Колонны идут одновременно.
-  moverDur(m) { return (m.type === 'door' ? 1500 : 1150) / (this.openSpeed || 1); }
+  moverDur(m) { return (m.type === 'door' ? 1500 : 1150) / (this.openSpeed || 1) / (m.spd || 1); }
   setOpen(on) {
     this.opened = on;
     for (const m of this.manual) if (on || m.k > 0 || this.moverOpen(m)) this.animMover(m, on ? 1 : 0, 0);   // и заданные вручную
@@ -1007,16 +1010,37 @@ export class Viewer {
     else { Object.assign(m, m.orig); delete m.orig; }
     this.render();
   }
+  // п.3 ящик: насколько выдвигается (% от исходного хода) и скорость. null — у детали нет ящика.
+  drawerInfo(part) {
+    const it = this.items.find(i => i.part === part), m = it && it.mover;
+    if (!m || (m.type !== 'drawer' && m.type !== 'slide')) return null;
+    return { pct: Math.round((m.dist0 ? m.dist / m.dist0 : 1) * 100), spd: m.spd || 1, open: this.moverOpen(m), mm: Math.round(m.dist) };
+  }
+  setDrawer(part, opt) {
+    const it = this.items.find(i => i.part === part), m = it && it.mover; if (!m || (m.type !== 'drawer' && m.type !== 'slide')) return;
+    if (opt.pct) { if (!m.dist0) m.dist0 = m.dist; m.dist = m.dist0 * Math.min(1.5, Math.max(0.1, opt.pct / 100)); for (const o of m.items) this.placeItem(o); this.placeFasteners(m); }
+    if (opt.spd) m.spd = Math.min(3, Math.max(0.25, +opt.spd));
+    if (opt.reset) { if (m.dist0) m.dist = m.dist0; delete m.dist0; delete m.spd; for (const o of m.items) this.placeItem(o); this.placeFasteners(m); }
+    if (opt.play) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const o of m.items) this.placeItem(o); this.placeFasteners(m); this.animMover(m, 1, 0); }
+    else if (opt.open != null) this.animMover(m, opt.open ? 1 : 0, 0);
+    this.render();
+  }
   // Заданное вручную открывание — для хранения в модели: номер детали, имя (проверка), петли, угол.
   animState() {
-    return [...this.manual, ...this.movers.filter(m => m.orig)].map(m => {
+    const doors = [...this.manual, ...this.movers.filter(m => m.orig)].map(m => {
       const it = this._frontRoot(m.items[0]), f = this.manualInfo(it.part);
       return f && { i: this.items.indexOf(it), k: it.part.name || '', side: f.side, deg: f.deg };
     }).filter(Boolean);
+    const drs = this.movers.filter(m => (m.type === 'drawer' || m.type === 'slide') && (m.dist0 || m.spd)).map(m => {
+      const it = m.items.find(o => !o.part.buy) || m.items[0];
+      return { i: this.items.indexOf(it), k: it.part.name || '', dr: Math.round((m.dist0 ? m.dist / m.dist0 : 1) * 100), sp: m.spd || 1 };
+    });
+    return doors.concat(drs);
   }
   applyAnim(list) {
     for (const s of Array.isArray(list) ? list : []) {
       const it = this._savedItem(s);
+      if (it && s.dr) { this.setDrawer(it.part, { pct: +s.dr, spd: +s.sp || 1 }); continue; }
       if (it && ['left', 'right', 'top', 'bottom'].includes(s.side) && s.deg > 0 && s.deg <= 180) this.setManual(it.part, { side: s.side, deg: +s.deg, open: false });
     }
   }
@@ -1788,7 +1812,7 @@ export class Viewer {
     let dm = '';
     for (const d of dims) {
       const x = +X(d.u), ya = +Yp(d.y0), yb = +Yp(d.y1), ym = (ya + yb) / 2, tf = Math.min(fs, (ya - yb) * 0.45);
-      dm += `<line x1="${x}" y1="${ya}" x2="${x}" y2="${yb}"/>${tick(x, ya)}${tick(x, yb)}<text x="${(x - fs * 0.5).toFixed(1)}" y="${ym.toFixed(1)}" font-size="${tf.toFixed(1)}" transform="rotate(-90 ${(x - fs * 0.5).toFixed(1)} ${ym.toFixed(1)})">${r0(d.gap)}</text>`;
+      dm += `<g class="dmg"><line x1="${x}" y1="${ya}" x2="${x}" y2="${yb}"/>${tick(x, ya)}${tick(x, yb)}<text x="${(x - fs * 0.5).toFixed(1)}" y="${ym.toFixed(1)}" font-size="${tf.toFixed(1)}" transform="rotate(-90 ${(x - fs * 0.5).toFixed(1)} ${ym.toFixed(1)})">${r0(d.gap)}</text></g>`;
     }
     // габариты: ширина снизу, высота справа
     const yb = +Yp(Y0) + fs * 2.2, xr = +X(U1) + fs * 2.2;
@@ -1998,10 +2022,11 @@ export class Viewer {
   // ---------------------------------------------------------------- наименования блоков (п.34)
   // Надпись с именем блока (ШК-1 …) лежит на лицевой плоскости блока, по центру, повёрнута к зрителю этого лица.
   // Цвет — выбранный пользователем, с контрастной обводкой. Прячется при разнесении деталей и в снимках.
-  setBlockNames(on, color, scale) {
+  setBlockNames(on, color, scale, opt) {
     this.blockNames = !!on;
     if (color) this.blockNameColor = color;
     if (scale) this.blockNameScale = Math.min(4, Math.max(0.3, +scale || 1));
+    if (opt) this.blockNameOpt = { ...(this.blockNameOpt || {}), ...opt };
     this._dropNames();
     if (on) {
       this.buildBlockNames();
@@ -2011,7 +2036,40 @@ export class Viewer {
     }
     this.render();
   }
-  _dropNames() { if (this.nameGroup) { this.scene.remove(this.nameGroup); disposeTree(this.nameGroup); this.nameGroup = null; } }
+  _dropNames() { if (this.nameGroup) { this.scene.remove(this.nameGroup); disposeTree(this.nameGroup); this.nameGroup = null; } this.nameCalls = null; if (this._ncEl) this._ncEl.innerHTML = ''; }
+  // п.1 выноски с именами блоков: точка на лице блока, линия, рамка с именем (HTML поверх 3D).
+  // Цвет рамки, цвет текста и размер — из настроек кнопки. Позиции пересчитываются при каждой отрисовке.
+  _drawCallouts() {
+    const L = this.nameCalls, el = this._ncEl;
+    if (!el) return;
+    const show = L && L.length && this.blockNames && !(this.explode > 0.001) && !this._shooting && !this.buildState;
+    el.hidden = !show; if (!show) return;
+    const o = this.blockNameOpt || {}, W = this.el.clientWidth, H = this.el.clientHeight, k = this.blockNameScale || 1;
+    const vis = new Set(); for (const it of this.items) if (it.obj.visible && it.part && !it.part.buy) vis.add(it.part.block || '—');
+    const cx = W / 2, cy = H / 2, pts = [];
+    for (const c of L) {
+      if (!vis.has(c.block)) continue;
+      const v = c.at.clone().project(this.camera); if (v.z > 1 || v.z < -1) continue;
+      const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H; if (x < -50 || x > W + 50 || y < -50 || y > H + 50) continue;
+      pts.push({ c, x, y });
+    }
+    // подписи — наружу от центра экрана, вверх; соседние раздвигаем по высоте
+    const fs = Math.round(14 * k), bh = fs + 12;
+    for (const p of pts) { const dx = p.x - cx; p.lx = p.x + Math.sign(dx || 1) * (40 + 30 * k); p.ly = p.y - (46 + 30 * k); p.left = dx < 0; }
+    pts.sort((a, b) => a.ly - b.ly);
+    for (let i = 0; i < pts.length; i++) for (let j = 0; j < i; j++) {
+      const a = pts[j], b = pts[i];
+      if (a.left === b.left && Math.abs(a.lx - b.lx) < 160 * k && b.ly - a.ly < bh + 4) b.ly = a.ly + bh + 4;
+    }
+    const sc = o.stroke || '#a855f7', tc = o.text || '#ffffff', bg = o.bg || 'rgba(10,10,14,.78)';
+    let svg = '', html = '';
+    for (const p of pts) {
+      svg += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${p.lx.toFixed(1)}" y2="${p.ly.toFixed(1)}" stroke="${sc}" stroke-width="${(1.5 * Math.max(1, k)).toFixed(1)}"/><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(3.2 * Math.max(1, k)).toFixed(1)}" fill="${sc}"/>`;
+      const nm = String(p.c.name).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+      html += `<div class="bnc" style="left:${p.lx.toFixed(1)}px;top:${p.ly.toFixed(1)}px;transform:translate(${p.left ? '-100%' : '0'},-50%);border-color:${sc};color:${tc};background:${bg};font-size:${fs}px">${nm}</div>`;
+    }
+    el.innerHTML = `<svg width="${W}" height="${H}">${svg}</svg>${html}`;
+  }
   _namesVis() {
     if (!this.nameGroup) return;
     this.nameGroup.visible = !!this.blockNames && !(this.explode > 0.001) && !this._shooting && !this.buildState;
@@ -2057,6 +2115,17 @@ export class Viewer {
       const cand = o.r.items.filter(it => fac.has(it.part)), pool = cand.length ? cand : o.r.items;   // лучше — на фасад
       const a = pool.reduce((m, it) => area(it) > area(m) ? it : m, pool[0]);
       o.B = a.box.clone(); o.fr = fr;
+    }
+    if ((this.blockNameOpt || {}).mode !== 'face') {
+      this.nameCalls = [];
+      for (const { name, B, fr } of info) {
+        const pl = this._facePlane(B, fr), sz = B.getSize(new THREE.Vector3());
+        const at = pl.at((pl.u0 + pl.u1) / 2, B.min.y + sz.y * 0.62).add(pl.n.clone().multiplyScalar(2));
+        this.nameCalls.push({ name, block: name, at }); n++;
+      }
+      if (!this._ncEl) { this._ncEl = document.createElement('div'); this._ncEl.className = 'bncall'; this.el.appendChild(this._ncEl); }
+      this._namesVis(); this._drawCallouts();
+      return n;
     }
     for (const { name, B, fr, r } of info) {
       const sz = B.getSize(new THREE.Vector3());
@@ -2474,12 +2543,22 @@ export class Viewer {
   render() {
     // крепёж стоит на месте — при разнесении деталей и при выборе блока прячем
     if (this.fastMesh) this.fastMesh.visible = this._shotFast != null ? this._shotFast : !this.buildState && this.showFurn !== false && !this.block && !(this.explode > 0.01);
+    // п.4 оптимизация: в режиме «Цвет» крепёж издали не видно (он внутри деталей) — не рисуем его.
+    // Вблизи, при открытых фасадах/ящиках или скрытых деталях — рисуем. В «Рентгене» не трогаем.
+    if (this.fastMesh && this.fastMesh.visible && this._shotFast == null && !this.xray && this.bbox && !this.bbox.isEmpty()) {
+      const S = this.bbox.getSize(_v3a).length(), d = this.camera.position.distanceTo(this.bbox.getCenter(_v3b));
+      const open = this.opened || (this.movers || []).some(m => m.k > 0.02) || (this.manual || []).some(m => m.k > 0.02);
+      const inside = this.bbox.containsPoint(this.camera.position);
+      const far = d > S * 1.4 || (!open && !inside && !(this.hidden && this.hidden.size) && !this.ghost && d > S * 0.75);
+      this.fastMesh.visible = !far;
+    }
     if (this.innerGroup) for (const dg of this.innerGroup.children) {      // размеры ящиков едут вместе с ящиком
       const mv = dg.userData && dg.userData.mover; if (!mv) continue;
       dg.position.set(0, 0, 0); if (mv.k > 0 && mv.dir) dg.position.addScaledVector(mv.dir, mv.dist * mv.k);
     }
     if (this.realistic && this._rx) this._rx.comp.render();
     else this.renderer.render(this.scene, this.camera);
+    if (this.nameCalls) this._drawCallouts();
   }
 
   // ---------------------------------------------------------------- «Рендер» (для админов): как живая мебель
@@ -2505,11 +2584,11 @@ export class Viewer {
       this._rx = { comp, ao };
     }
     this.realistic = on;
-    r.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    r.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
     r.toneMappingExposure = on ? 0.8 : 1;
     this.scene.environmentIntensity = on ? 0.6 : 0.5;
-    this.hemi.intensity = on ? 0.3 : 2.0;
-    this.sun.intensity = on ? 2.4 : 1.6;
+    this.hemi.intensity = on ? 0.3 : 1.8;
+    this.sun.intensity = on ? 2.4 : 1.45;
     this.fill.intensity = on ? 0.25 : 0.5;
     this._applyBg();
     this.sun.shadow.normalBias = on ? 4 : 0; this.sun.shadow.bias = on ? -0.0004 : -0.0008;

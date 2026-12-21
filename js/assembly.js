@@ -7,6 +7,7 @@ import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets, logoHtml } from
 import { isCurved } from './drawing.js';
 import { initAnnotations } from './annotate.js';
 import { initSheetZoom } from './sheetzoom.js';
+import { declutterSheets } from './declutter.js';
 import { cutSections } from './sections.js';
 
 const rmm = v => String(Math.round(v || 0));
@@ -65,6 +66,18 @@ function callouts(shot, labelOf, fLabelOf) {
       if (d < dmin - 1e-6) { const sh = (dmin - d) / 2; a.s -= sh; b.s += sh; moved = true; }
     }
     if (!moved) break;
+  }
+  // п.16 номер выноски не ставим на точку фурнитуры: сдвигаем вдоль эллипса, пока не освободится
+  const fd = ((fLabelOf && shot.fmarks) || []).filter(inV).map(m => [m.x, m.y * R]);
+  if (fd.length && N) for (let it = 0; it < 8; it++) {
+    let any = false;
+    for (const o of pts) {
+      const [bx, by] = ell(tOf(o.s));
+      if (fd.some(([x, y]) => Math.hypot(x - bx, y - by) < r + 0.8)) { o.s += dmin * 0.6; any = true; }
+    }
+    if (!any) break;
+    pts.sort((a, b) => ((a.s % PER) + PER) % PER - ((b.s % PER) + PER) % PER);
+    for (let k = 0; k < 100 && N > 1; k++) { let mv = false; for (let i = 0; i < N; i++) { const a = pts[i], b = pts[(i + 1) % N]; let d = b.s - a.s; if (i === N - 1) d += PER; if (d < dmin - 1e-6) { b.s += dmin - d; mv = true; } } if (!mv) break; }
   }
   const slots = pts.map(o => ell(tOf(o.s)));
   const as = pts.map((o, i) => i);                             // слот i → выноска as[i]
@@ -312,9 +325,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
         let secs = []; try { secs = cutSections(g.p); } catch (e) { console.warn('cut sections', e); }
         if (!secs.length) continue;
         const ns = g.parts.map(p => p.n).filter(n => n != null);
-        cards.push({ h: 11 + secs.reduce((a, x) => a + x.vh + 6, 0), html: `<div class="cutcard"><b>Поз. ${ns.join(', ')} · ${esc(String(g.p.name || g.p.label || '').split(/\r?\n/)[0])}</b>
+        cards.push({ h: 11 + secs.reduce((a, x) => a + x.vh + 6 + (x.plan ? 46 : 0), 0), html: `<div class="cutcard"><b>Поз. ${ns.join(', ')} · ${esc(String(g.p.name || g.p.label || '').split(/\r?\n/)[0])}</b>
           <small>${esc(g.p.mat || '')} · ${rL(g.p.L)} x ${rL(g.p.W)} x ${fmtL(g.p.t)} · ${g.parts.length} шт.${g.p.cuts.length ? ' · ' + esc([...new Set(g.p.cuts)].join(', ')) : ''}</small>
-          ${secs.map(x => `<figure>${x.svg}<figcaption>${esc(x.text)}</figcaption></figure>`).join('')}</div>` });
+          ${secs.map(x => `<figure>${x.plan ? `<div class="cutplanw">${x.plan}<small>деталь сверху: где обработка, длина и отступы от краёв, мм</small></div>` : ''}${x.svg}<figcaption>${esc(x.text)}</figcaption></figure>`).join('')}</div>` });
       }
       const COLH = 150, pages = []; let col = [], cols = [], left = COLH;
       const flush = () => { if (col.length) cols.push(col.join('')); col = []; left = COLH; if (cols.length === 3) { pages.push(cols); cols = []; } };
@@ -501,4 +514,5 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     initAnnotations(root, { get: () => load(akey), set: v => save(akey, v) });
   } catch (e) { console.warn('annotate', e); }
   try { initSheetZoom(root, root.querySelector('.sc')); } catch (e) { console.warn('zoom', e); }
+  try { declutterSheets(root); } catch (e) { console.warn('declutter', e); }
 }

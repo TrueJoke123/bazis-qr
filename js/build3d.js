@@ -6,10 +6,14 @@ import * as THREE from 'three';
 import { esc } from './model.js';
 
 const KIND = {
-  bottom: 'Дно', side: 'Боковина', top: 'Крыша', part: 'Перегородка', back: 'Задняя стенка',
-  shelf: 'Полка', rail: 'Планка', plinth: 'Цоколь', drawer: 'Ящик', door: 'Дверь', furn: 'Фурнитура',
+  bottom: 'Дно', legs: 'Опоры', sideL: 'Стойка левая', sideR: 'Стойка правая', side: 'Боковина', top: 'Крыша', part: 'Перегородка',
+  shelfFix: 'Полка на жёстком крепеже', back: 'Задняя стенка (ХДФ)', shelf: 'Съёмная полка', rail: 'Планка', plinth: 'Цоколь',
+  drawer: 'Ящик', doorL: 'Фасад левый', doorR: 'Фасад правый', door: 'Фасад', furn: 'Фурнитура',
 };
-const ORDER = ['bottom', 'side', 'top', 'part', 'back', 'shelf', 'rail', 'plinth', 'drawer', 'door', 'furn'];
+// п.12 порядок: дно – опоры – стойка левая – стойка правая – крыша – полки с жёстким крепежом – ХДФ – съёмные полки – фасады слева направо
+const ORDER = ['bottom', 'legs', 'sideL', 'sideR', 'top', 'part', 'shelfFix', 'rail', 'plinth', 'back', 'shelf', 'drawer', 'doorL', 'door', 'doorR', 'furn'];
+const LEG = /нож|опор|колес|колёс|подпят|ролик/i;
+const HARD = /конфирм|евровинт|эксцентр|минификс|minifix|rafix|стяж|шкант|саморез|уголок/i;
 const isRoom = it => it.cat === 'room';     // как в 3D: первый сегмент пути («Гардероб.Комната №-4») не считается
 
 // Этапы сборки для блоков (block = '' — вся модель по блокам).
@@ -36,7 +40,12 @@ export function buildSteps(v, model, block) {
       const mi = m.items.filter(it => its.includes(it)); if (!mi.length) continue;
       mi.forEach(it => used.add(it));
       if (m.type === 'drawer') push('drawer', mi, m.dir.clone().multiplyScalar(span * 0.5));
-      else push('door', mi, front.clone().multiplyScalar(span * 0.45));
+      else {                                                    // фасад левый/правый — по положению в блоке
+        const bb = new THREE.Box3(); mi.forEach(it => it.box && bb.union(it.box));
+        const c = bb.getCenter(new THREE.Vector3()), bc = box.getCenter(new THREE.Vector3());
+        const d = (lat === 'x' ? c.x - bc.x : c.z - bc.z) * (fr.axis === 'z' ? fr.sign : -fr.sign);
+        push(Math.abs(d) < size[lat] * 0.08 ? 'door' : d < 0 ? 'doorL' : 'doorR', mi, front.clone().multiplyScalar(span * 0.45));
+      }
     }
     for (const it of own) {
       if (used.has(it)) continue;
@@ -46,22 +55,37 @@ export function buildSteps(v, model, block) {
       if (Math.abs(n.y) > 0.7) {
         if (c.y - box.min.y < t * 1.5 + 30) { kind = 'bottom'; from = new THREE.Vector3(0, span * 0.5, 0); }
         else if (box.max.y - c.y < t * 1.5 + 2) { kind = 'top'; from = new THREE.Vector3(0, span * 0.5, 0); }
-        else { kind = 'shelf'; from = front.clone().multiplyScalar(span * 0.5); }
+        else {                                                   // полка: на конфирматах/эксцентриках — жёсткая, иначе съёмная (на полкодержателях)
+          kind = (p.holes || []).some(h => HARD.test(String(h.f || ''))) ? 'shelfFix' : 'shelf';
+          from = front.clone().multiplyScalar(span * 0.5);
+        }
       } else if (t <= 6 && s.y > 200) { kind = 'back'; from = front.clone().multiplyScalar(-span * 0.5); }
       else if (Math.abs(lat === 'x' ? n.x : n.z) > 0.7) {
         const lo = lat === 'x' ? box.min.x : box.min.z, hi = lat === 'x' ? box.max.x : box.max.z, cc = lat === 'x' ? c.x : c.z;
         const out = new THREE.Vector3(lat === 'x' ? 1 : 0, 0, lat === 'z' ? 1 : 0);
-        if (cc - lo < t + 3) { kind = 'side'; from = out.multiplyScalar(-span * 0.5); }
-        else if (hi - cc < t + 3) { kind = 'side'; from = out.multiplyScalar(span * 0.5); }
+        // левая/правая — как видит человек, стоящий перед фасадом
+        const leftLo = (lat === 'x') === (fr.sign > 0);
+        if (cc - lo < t + 3) { kind = leftLo ? 'sideL' : 'sideR'; from = out.multiplyScalar(-span * 0.5); }
+        else if (hi - cc < t + 3) { kind = leftLo ? 'sideR' : 'sideL'; from = out.multiplyScalar(span * 0.5); }
         else { kind = 'part'; from = new THREE.Vector3(0, span * 0.5, 0); }
       } else {
         kind = s.y < 160 && c.y - box.min.y < 200 ? 'plinth' : 'rail';
         from = front.clone().multiplyScalar(span * 0.45);
       }
+      // имя детали из Базиса точнее догадки по положению
+      const nm = String(p.name || '').toLowerCase();
+      if (/(^|[^а-я])дно/.test(nm)) { kind = 'bottom'; from = new THREE.Vector3(0, span * 0.5, 0); }
+      else if (/крыш/.test(nm)) { kind = 'top'; from = new THREE.Vector3(0, span * 0.5, 0); }
+      else if (/хдф|двп|задн/.test(nm)) { kind = 'back'; from = front.clone().multiplyScalar(-span * 0.5); }
+      else if (/перегор/.test(nm)) kind = 'part';
+      else if (/полк/.test(nm) && !/shelf/.test(kind)) { kind = (p.holes || []).some(h => HARD.test(String(h.f || ''))) ? 'shelfFix' : 'shelf'; from = front.clone().multiplyScalar(span * 0.5); }
       push(kind, [it], from);
     }
-    const buy = its.filter(it => it.part.buy);
-    if (buy.length) push('furn', buy, new THREE.Vector3(0, span * 0.35, 0));
+    const buy = its.filter(it => it.part.buy && !used.has(it));
+    const legs = buy.filter(it => LEG.test(it.part.name || ''));
+    if (legs.length) push('legs', legs, new THREE.Vector3(0, -span * 0.35, 0));
+    const rest = buy.filter(it => !legs.includes(it));
+    if (rest.length) push('furn', rest, new THREE.Vector3(0, span * 0.35, 0));
     // внутри вида: снизу вверх, слева направо
     const key = st => { const bb = new THREE.Box3(); st.items.forEach(it => it.box && bb.union(it.box)); const c = bb.getCenter(new THREE.Vector3()); return c.y * 10 + (lat === 'x' ? c.x : c.z) * 0.001; };
     for (const k of ORDER) for (const st of (bySt.get(k) || []).sort((a, b) => key(a) - key(b))) steps.push(st);
@@ -110,7 +134,8 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
       <input type="range" id="b3dRange" min="0" max="${steps.length}" value="0">
       <div class="b3d-row"><button class="btn sm" id="b3dFit" title="Показать всё">В центр</button><button class="btn sm" id="b3dClose">✕ Закрыть сборку</button></div>
     </div>
-    <div class="b3d-tags" id="b3dTags"></div>`;
+    <div class="b3d-tags" id="b3dTags"></div>
+    <div class="b3d-loupe" id="b3dLoupe" hidden><div class="b3d-lc"><img alt=""><svg viewBox="0 0 100 100"><defs><marker id="b3dAr" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0L6 3L0 6z" fill="#ffd43b"/></marker></defs><line x1="50" y1="50" x2="50" y2="50" marker-end="url(#b3dAr)"/></svg></div><small></small></div>`;
   host.appendChild(ui);
   const $ = s => ui.querySelector(s);
   const scopeBox = new THREE.Box3(); scope.forEach(it => it.box && scopeBox.union(it.box));
@@ -148,6 +173,52 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
         : `<p>Разложите детали на ковре или картоне. Порядок сборки — по этапам: «›» или пробел — авто-сборка.</p>
            <div class="b3d-cap">Всего</div><ul class="b3d-list"><li><b>${totalParts}</b> деталей</li><li><b>${totalFast}</b> шт. крепежа</li></ul>`;
     tags(st);
+    loupe(st);
+  };
+  // п.12 круглое окно-лупа: крупно место, куда идёт крепёж этапа, и стрелка — куда он заходит
+  const fs = model.fasteners || [], holesW = model.holes || [];
+  let lt = 0;
+  const loupe = st => {
+    clearTimeout(lt);
+    const el = $('#b3dLoupe'); el.hidden = true;
+    if (!st || !st.fast.length) return;
+    let hp = null;
+    for (const it of st.items) for (const h of it.part.holes || []) {
+      if (hp || !h.f || h.fi == null || h.fi < 0) continue;
+      const w = holesW.find(x => x.f === h.fi && x.p);
+      if (w) hp = { w, name: h.f };
+    }
+    if (!hp) return;
+    lt = setTimeout(() => {
+      try {
+        const cam = v.camera, P = new THREE.Vector3(...hp.w.p), D = new THREE.Vector3(...hp.w.d).normalize();
+        const keep = { p: cam.position.clone(), q: cam.quaternion.clone(), near: cam.near, fast: v._shotFast };
+        const len = Math.max(hp.w.dep || 20, 20);
+        const tgt = P.clone().addScaledVector(D, len * 0.4);
+        // смотрим сбоку от оси крепежа и немного со стороны камеры: видно и деталь, и куда он заходит
+        const toCam = keep.p.clone().sub(tgt).normalize(), side = toCam.clone().addScaledVector(D, -toCam.dot(D));
+        if (side.lengthSq() < 1e-4) side.set(0, 1, 0);
+        side.normalize();
+        cam.position.copy(tgt).addScaledVector(side, len * 3.2).addScaledVector(D, -len * 0.8);
+        cam.near = 1; cam.lookAt(tgt); cam.updateProjectionMatrix();
+        v._shotFast = true; v.render();
+        const src = v.renderer.domElement, sz = 260, c2 = document.createElement('canvas'); c2.width = c2.height = sz;
+        const k = Math.min(src.width, src.height), ctx = c2.getContext('2d');
+        ctx.drawImage(src, (src.width - k) / 2, (src.height - k) / 2, k, k, 0, 0, sz, sz);
+        // стрелка: направление сверления на этом кадре
+        const a = P.clone().project(cam), b = P.clone().addScaledVector(D, len).project(cam), sc = src.height / k;
+        const pt = q => [50 + q.x * 50 * (src.width / k), 50 - q.y * 50 * sc];
+        cam.position.copy(keep.p); cam.quaternion.copy(keep.q); cam.near = keep.near; cam.updateProjectionMatrix();
+        v._shotFast = keep.fast; v.render();
+        el.querySelector('img').src = c2.toDataURL('image/png');
+        const [x1, y1] = pt(a), [x2, y2] = pt(b), ln = el.querySelector('line');
+        const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
+        ln.setAttribute('x1', (x1 - dx / L * 22).toFixed(1)); ln.setAttribute('y1', (y1 - dy / L * 22).toFixed(1));
+        ln.setAttribute('x2', (x1 + dx / L * 4).toFixed(1)); ln.setAttribute('y2', (y1 + dy / L * 4).toFixed(1));
+        el.querySelector('small').textContent = `${hp.name} — заходит по стрелке`;
+        el.hidden = false;
+      } catch (e) { console.warn('loupe', e); }
+    }, 900);
   };
   // подписи деталей текущего этапа (следуют за моделью)
   let tagList = [];
@@ -188,7 +259,7 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
   };
   addEventListener('keydown', key);
   const close = () => {
-    stopPlay(); cancelAnimationFrame(raf); removeEventListener('keydown', key);
+    stopPlay(); cancelAnimationFrame(raf); removeEventListener('keydown', key); clearTimeout(lt);
     for (const it of v.items) if (it.bOff) { it.bOff = null; v.placeItem(it); }
     v.buildState = null; v.block = saved.block; v.hidden = saved.hidden;
     if (saved.explode) { v.explode = saved.explode; for (const it of v.items) v.placeItem(it); }

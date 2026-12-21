@@ -227,7 +227,8 @@ function assignBlocks(parts) {
     for (const i of idx) if (segs[i].length > depth) cnt.set(segs[i][depth], (cnt.get(segs[i][depth]) || 0) + 1);
     let top = null, n = 0;
     for (const [k, c] of cnt) if (c > n) { top = k; n = c; }
-    if (top == null || n < idx.length * 0.85) break;
+    // п.2, п.26 блоки — как в структуре Базиса: спускаемся, только пока ВСЕ детали лежат в одной папке
+    if (top == null || n < idx.length) break;
     idx = idx.filter(i => segs[i][depth] === top); depth++;
   }
   const trunk = new Set(idx);

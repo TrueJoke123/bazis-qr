@@ -243,8 +243,19 @@ function contourMarks(p, vm, f, P) {
     // две строки по центру выреза; шрифт уменьшаем, чтобы надпись поместилась внутри
     const l2 = `${fmtL(z.w)}×${fmtL(z.h)}`, fs = Math.max(f * 0.45, Math.min(f * 0.95, z.w * 0.9 / (0.56 * Math.max(5, l2.length)), z.h * 0.4));
     const cx = (z.u0 + z.u1) / 2, cy = H - (z.v0 + z.v1) / 2;
-    out.push(`<text x="${cx.toFixed(1)}" y="${(cy - fs * 0.15).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${blue}" text-anchor="middle" font-weight="bold">вырез</text>`);
-    out.push(`<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.95).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${blue}" text-anchor="middle" font-weight="bold">${l2}</text>`);
+    // п.18 внутренние размеры выреза: стрелки по ширине и высоте внутри него (если вырез не крошечный)
+    const ya = H - z.v1, yz = H - z.v0, ar = Math.min(f * 0.5, z.w * 0.12, z.h * 0.12);
+    if (z.w > f * 3 && z.h > f * 3) {
+      const yy = ya + Math.min(z.h * 0.22, f * 1.6), xx = z.u0 + Math.min(z.w * 0.22, f * 1.6), fz = Math.min(f * 0.9, z.h * 0.18, z.w * 0.18);
+      out.push(`<g class="dmg"><path d="M${z.u0.toFixed(1)} ${yy.toFixed(1)}H${z.u1.toFixed(1)}" stroke="${blue}" stroke-width="${tick}"/><path d="M${z.u0.toFixed(1)} ${yy.toFixed(1)}l${ar} ${-ar / 3}v${ar * 2 / 3}zM${z.u1.toFixed(1)} ${yy.toFixed(1)}l${-ar} ${-ar / 3}v${ar * 2 / 3}z" fill="${blue}"/>`
+        + `<text x="${cx.toFixed(1)}" y="${(yy - fz * 0.25).toFixed(1)}" font-size="${fz.toFixed(2)}" fill="${blue}" text-anchor="middle">${fmtL(z.w)}</text></g>`);
+      out.push(`<g class="dmg"><path d="M${xx.toFixed(1)} ${ya.toFixed(1)}V${yz.toFixed(1)}" stroke="${blue}" stroke-width="${tick}"/><path d="M${xx.toFixed(1)} ${ya.toFixed(1)}l${-ar / 3} ${ar}h${ar * 2 / 3}zM${xx.toFixed(1)} ${yz.toFixed(1)}l${-ar / 3} ${-ar}h${ar * 2 / 3}z" fill="${blue}"/>`
+        + `<text transform="translate(${(xx + fz * 0.95).toFixed(1)} ${cy.toFixed(1)}) rotate(-90)" font-size="${fz.toFixed(2)}" fill="${blue}" text-anchor="middle">${fmtL(z.h)}</text></g>`);
+      out.push(`<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.4).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${blue}" text-anchor="middle" font-weight="bold">вырез</text>`);
+    } else {
+      out.push(`<text x="${cx.toFixed(1)}" y="${(cy - fs * 0.15).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${blue}" text-anchor="middle" font-weight="bold">вырез</text>`);
+      out.push(`<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.95).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${blue}" text-anchor="middle" font-weight="bold">${l2}</text>`);
+    }
     us.push(z.u0, z.u1); vs.push(z.v0, z.v1);
   }
   // ординаты вершин контура: X — над деталью, Y — справа

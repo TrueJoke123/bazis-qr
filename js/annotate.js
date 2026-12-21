@@ -298,7 +298,15 @@ export function initAnnotations(root, store) {
     const own = new Set(calloutEls(sheet).dots);
     sheet.querySelectorAll('svg.co circle.dot, svg.co circle.fdot').forEach(c => { if (!own.has(c)) c.style.pointerEvents = 'none'; });
     const m = rec(key).m; if (!m) return;
-    const done = new Set(); for (const k of Object.keys(m)) { const i = +k.slice(1); if (!done.has(i)) { done.add(i); moveCallout(sheet, i, key); } }
+    const done = new Set(); for (const k of Object.keys(m)) { if (!/^[CD]/.test(k)) continue; const i = +k.slice(1); if (!done.has(i)) { done.add(i); moveCallout(sheet, i, key); } }
+    const mv = movables(sheet);
+    for (const k of Object.keys(m)) { if (!/^G/.test(k)) continue; const el = mv[+k.slice(1)]; if (el) shiftEl(el, m[k]); }
+  }
+  // п.17 размеры на листе тоже двигаются: группа размера (g.dmg) или отдельная надпись в SVG (кроме выносок)
+  const movables = sheet => [...sheet.querySelectorAll('svg:not(.co) g.dmg, svg:not(.co) text')].filter(el => el.tagName.toLowerCase() === 'g' || !el.closest('g.dmg'));
+  function shiftEl(el, [dx, dy]) {
+    if (el.dataset.tf0 == null) el.dataset.tf0 = el.getAttribute('transform') || '';
+    el.setAttribute('transform', `translate(${dx} ${dy}) ${el.dataset.tf0}`.trim());
   }
   // Вернуть исходный текст листа (и положение выносок)
   function resetTexts(sheet, key) { rec(key).t = {}; rec(key).m = {}; save(); }
@@ -374,6 +382,26 @@ export function initAnnotations(root, store) {
         const p = pt(ev.clientX, ev.clientY), dx = o[0] + p[0] - p0[0], dy = o[1] + p[1] - p0[1];
         if (Math.abs(p[0] - p0[0]) + Math.abs(p[1] - p0[1]) > 0.3) moved = true;
         if (moved) { rec(key).m[mk] = [+dx.toFixed(2), +dy.toFixed(2)]; moveCallout(sheet, i, key); }
+      };
+      const up = () => {
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+        if (moved) { save(); skipClick = true; setTimeout(() => { skipClick = false; }, 0); }
+      };
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+      return;
+    }
+    const mvEl = !obj && !tip && !res && (e.target.closest('svg:not(.co) g.dmg') || e.target.closest('svg:not(.co) text'));
+    if (mvEl && mvEl.ownerSVGElement) {                        // тащим размер (или надпись) чертежа
+      const sheet = mvEl.closest('.sc-sheet'); if (!sheet) return;
+      const key = keyOf(sheet, sheets.indexOf(sheet)), svg = mvEl.ownerSVGElement, j = movables(sheet).indexOf(mvEl); if (j < 0) return;
+      const M = svg.getScreenCTM(); if (!M) return;
+      const inv = M.inverse(), pt = (x, y) => { const q = new DOMPoint(x, y).matrixTransform(inv); return [q.x, q.y]; };
+      const p0 = pt(e.clientX, e.clientY), o = (rec(key).m['G' + j] || [0, 0]).slice(), tol = 3 / (M.a || 1);
+      let moved = false;
+      const move = ev => {
+        const p = pt(ev.clientX, ev.clientY);
+        if (Math.abs(p[0] - p0[0]) + Math.abs(p[1] - p0[1]) > tol) moved = true;
+        if (moved) { const v = [+(o[0] + p[0] - p0[0]).toFixed(2), +(o[1] + p[1] - p0[1]).toFixed(2)]; rec(key).m['G' + j] = v; shiftEl(mvEl, v); }
       };
       const up = () => {
         document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);

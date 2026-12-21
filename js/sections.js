@@ -77,6 +77,30 @@ const SCALES = [10, 8, 5, 4, 3, 2.5, 2, 1.5, 1, 0.75, 0.5, 0.4, 0.25];
 let uid = 0;
 
 // Разрезы детали: [{ svg, text, sig }]. Пусто, если у детали нет сетки или пазов в ней.
+// п.19 план детали сверху: деталь, где на ней паз/выборка, длина обработки и отступы от всех краёв, мм
+function planSvg(X, Y, b, upOpen) {
+  if (Y[1] - Y[0] > X[1] - X[0]) { [X, Y] = [Y, X]; b = { x0: b.y0, x1: b.y1, y0: b.x0, y1: b.x1 }; }   // длинная сторона — по горизонтали
+  const L = X[1] - X[0], W = Y[1] - Y[0]; if (!(L > 1 && W > 1)) return '';
+  const k = Math.min(96 / L, 34 / W), PX = 13, PY = 8, w = L * k, h = W * k;
+  const x = u => PX + (u - X[0]) * k, y = v => PY + (Y[1] - v) * k;
+  const gx0 = x(Math.max(X[0], b.x0)), gx1 = x(Math.min(X[1], b.x1)), gy0 = y(Math.min(Y[1], b.y1)), gy1 = y(Math.max(Y[0], b.y0));
+  const n = v => String(Math.round(v * 10) / 10).replace('.', ',');
+  const T = (tx, ty, t, rot) => `<text x="${tx.toFixed(2)}" y="${ty.toFixed(2)}" class="dt"${rot ? ` transform="rotate(-90 ${tx.toFixed(2)} ${ty.toFixed(2)})"` : ''}>${t}</text>`;
+  const hl = (x1, x2, yy, t, up) => Math.abs(x2 - x1) < 0.3 ? '' : `<g class="dmg"><line x1="${x1.toFixed(2)}" y1="${yy.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${yy.toFixed(2)}" class="dm"/>${T((x1 + x2) / 2, yy + (up ? -0.9 : 3), t)}</g>`;
+  const vl = (y1, y2, xx, t, lf) => Math.abs(y2 - y1) < 0.3 ? '' : `<g class="dmg"><line x1="${xx.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${xx.toFixed(2)}" y2="${y2.toFixed(2)}" class="dm"/>${T(xx + (lf ? -0.9 : 3), (y1 + y2) / 2, t, 1)}</g>`;
+  const along = (b.x1 - b.x0) >= (b.y1 - b.y0);
+  let g = `<rect x="${PX}" y="${PY}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="#fff" stroke="#111" stroke-width=".35"/>`
+    + `<rect x="${gx0.toFixed(2)}" y="${gy0.toFixed(2)}" width="${Math.max(0.4, gx1 - gx0).toFixed(2)}" height="${Math.max(0.4, gy1 - gy0).toFixed(2)}" fill="#ffd8a8" stroke="#e8590c" stroke-width=".3"${upOpen ? '' : ' stroke-dasharray="1 .6"'}/>`;
+  // габарит детали снизу и слева
+  g += hl(PX, PX + w, PY + h + 5.5, n(L)) + vl(PY, PY + h, PX - 6, n(W), 1);
+  // отступы паза от краёв: сверху — по длине, справа — по ширине
+  const ty = PY - 2.2, rx = PX + w + 2.2;
+  g += hl(PX, gx0, ty, n(Math.max(X[0], b.x0) - X[0]), 1) + hl(gx0, gx1, ty, n(Math.min(X[1], b.x1) - Math.max(X[0], b.x0)), 1) + hl(gx1, PX + w, ty, n(X[1] - Math.min(X[1], b.x1)), 1);
+  g += vl(PY, gy0, rx, n(Y[1] - Math.min(Y[1], b.y1))) + vl(gy0, gy1, rx, n(Math.min(Y[1], b.y1) - Math.max(Y[0], b.y0))) + vl(gy1, PY + h, rx, n(Math.max(Y[0], b.y0) - Y[0]));
+  const VW = PX + w + 9, VH = PY + h + 8.5;
+  return `<svg class="cutsec cutplan" viewBox="0 0 ${VW.toFixed(1)} ${VH.toFixed(1)}" style="width:${VW.toFixed(1)}mm"><title>${along ? 'Обработка вдоль длины' : 'Обработка поперёк'}${upOpen ? '' : ' (с обратной стороны)'}</title>${g}</svg>`;
+}
+
 export function cutSections(p, max = 4) {
   const m = p && p.mesh; if (!m || !m.v || !m.f || !m.v.length) return [];
   const v = m.v, f = m.f;
@@ -146,7 +170,8 @@ export function cutSections(p, max = 4) {
     const VW = Math.max(x - GAP + PX + 8, 40), VH = H + PY * 2 + 1;
     const svg = `<svg class="cutsec" viewBox="0 0 ${VW.toFixed(1)} ${VH.toFixed(1)}" style="width:${VW.toFixed(1)}mm">`
       + `<defs><pattern id="${id}" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="2" stroke="#555" stroke-width=".22"/></pattern></defs>${body}</svg>`;
-    const o = { svg, kind, w, d, e, scale: s, along: axis ? 'Y' : 'X', n: 1, sig, vw: VW, vh: VH };
+    let plan = ''; try { plan = planSvg(X, Y, b, upOpen); } catch (x) { console.warn('plan', x); }
+    const o = { svg, plan, kind, w, d, e, scale: s, along: axis ? 'Y' : 'X', n: 1, sig, vw: VW, vh: VH };
     seen.set(sig, o); out.push(o);
     if (out.length >= max) break;
   }

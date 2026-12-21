@@ -102,7 +102,7 @@ export function photoPreview(v, view, pose, w = 640) {
 }
 
 // Сцена для трассировки: видимые детали (без контурных линий, размеров, подсказок), пол, стены-угол, свет.
-function buildScene(v, GradientEquirectTexture, cam, L, tone) {
+function buildScene(v, GradientEquirectTexture, cam, L, tone, spot) {
   const scene = new THREE.Scene();
   v.scene.updateMatrixWorld(true);
   const box = new THREE.Box3();
@@ -165,6 +165,23 @@ function buildScene(v, GradientEquirectTexture, cam, L, tone) {
   key.radius = span * L.r;
   key.position.copy(c).addScaledVector(dir, D * L.d).addScaledVector(side, D * L.s).setY(y0 + D * L.h);
   scene.add(key);
+  // п.10 «Спот»: пятно света туда, куда пользователь поставил значок на кадре; конус с углом a, своя температура.
+  // Прожектор висит над камерой и чуть сбоку, светит в выбранную точку изделия.
+  if (spot && spot.on) {
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(spot.x * 2 - 1, 1 - spot.y * 2);
+    cam.updateMatrixWorld(); ray.setFromCamera(ndc, cam);
+    const hits = ray.intersectObjects(scene.children.filter(o => o.isMesh && o !== floor), false);
+    const tgt = hits.length ? hits[0].point.clone() : ray.ray.at(cam.position.distanceTo(c), new THREE.Vector3());
+    const back = new THREE.Vector3().subVectors(cam.position, tgt), dist = Math.max(span * 0.6, back.length() * 0.7);
+    back.normalize();
+    const pos = tgt.clone().addScaledVector(back, dist).add(new THREE.Vector3(0, dist * 0.55, 0));
+    const ang = THREE.MathUtils.degToRad(Math.min(80, Math.max(8, +spot.a || 30)));
+    const sl = new THREE.SpotLight(0xffffff, 2.2 * Math.min(3, Math.max(0.2, +spot.i || 1)), 0, ang, 0.35, 0);
+    sl.color.copy(kelvin(spot.k || 3500));
+    sl.radius = span * 0.04;
+    sl.position.copy(pos); sl.target.position.copy(tgt);
+    scene.add(sl); scene.add(sl.target);
+  }
   return scene;
 }
 
@@ -301,7 +318,7 @@ export async function photoRender(v, opts = {}) {
   const glow = L.dark && !v.glow && v.setGlow;                // вечером светильники изделия горят всегда
   if (glow) v.setGlow(true);
   let scene;
-  try { scene = buildScene(v, GradientEquirectTexture, cam, L, tone); } finally { if (glow) v.setGlow(false); }
+  try { scene = buildScene(v, GradientEquirectTexture, cam, L, tone, opts.spot); } finally { if (glow) v.setGlow(false); }
   if (opts.onCanvas) opts.onCanvas(canvas);
   const pt = new WebGLPathTracer(r);
   pt.tiles.set(...(maxW > 3000 ? [5, 5] : [3, 3]));                    // считаем по частям — страница не «замерзает»

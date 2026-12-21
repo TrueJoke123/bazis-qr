@@ -1593,6 +1593,10 @@ function partCard(p) {
     if (a === 'mside') { viewer.setManual(p, { side: e.target.dataset.v }); animChanged(); partCard(p); }
     if (a === 'mdeg') { viewer.setManual(p, { deg: +e.target.dataset.v, open: true }); animChanged(); partCard(p); }
     if (a === 'mreset') { viewer.clearManual(p); animChanged(); partCard(p); }
+    if (a === 'dpct') { viewer.setDrawer(p, { pct: +e.target.dataset.v, play: true }); animChanged(); partCard(p); }
+    if (a === 'dspd') { viewer.setDrawer(p, { spd: +e.target.dataset.v, play: true }); animChanged(); partCard(p); }
+    if (a === 'dplay') viewer.setDrawer(p, { play: true });
+    if (a === 'dreset') { viewer.setDrawer(p, { reset: true }); animChanged(); partCard(p); }
   };
   const op = card.querySelector('[data-op]');
   if (op) op.oninput = () => { viewer.setSee(p, op.value / 100); op.nextElementSibling.textContent = op.value + '%'; seeChanged(); };
@@ -1612,6 +1616,13 @@ function moverBtn(p) {
 // Ручное открывание фасада без анимации из Базиса: сторона петель и угол.
 const M_SIDES = [['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['bottom', 'Снизу']], M_DEG = [50, 60, 65, 83, 86, 90, 92, 94, 95, 100, 107, 110, 125, 155, 165, 170];
 function manualBox(p) {
+  const di = viewer.drawerInfo ? viewer.drawerInfo(p) : null;
+  if (di) {                                                   // п.3 настройка выдвижения ящика
+    const b = (act, v, t, on) => `<button data-act="${act}" data-v="${v}"${on ? ' class="on" aria-pressed="true"' : ''}>${t}</button>`;
+    return `<div class="mo"><span>Выдвиж.</span><div class="seg2">${[40, 60, 80, 100, 120].map(v => b('dpct', v, v + '%', di.pct === v)).join('')}</div>
+      <span>Скорость</span><div class="seg2">${[[0.5, 'медл.'], [1, 'обычн.'], [2, 'быстр.']].map(([v, t]) => b('dspd', v, t, di.spd === v)).join('')}</div>
+      <span></span><div class="seg2">${b('dplay', 1, '▶ Показать')}${di.pct !== 100 || di.spd !== 1 ? b('dreset', 1, 'Сбросить') : ''}</div></div>`;
+  }
   const mi = viewer.manualInfo(p);
   if (!mi || !(mi.front || mi.moved)) return '';
   const b = (act, v, t, on) => `<button data-act="${act}" data-v="${v}"${on ? ' class="on" aria-pressed="true"' : ''}>${t}</button>`;
@@ -1633,8 +1644,7 @@ const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0
 function buildTree() {
   const root = { name: '', kids: new Map(), parts: [], all: [] };
   for (const p of model.parts) {
-    if (!p.outer.length && !p.mesh) continue;
-    let node = root; root.all.push(p);
+    let node = root; root.all.push(p);                       // п.2 все детали, как в структуре Базиса
     for (const seg of (p.path || '').split(' / ').map(x => x.trim()).filter(Boolean)) {
       if (!node.kids.has(seg)) node.kids.set(seg, { name: seg, kids: new Map(), parts: [], all: [] });
       node = node.kids.get(seg); node.all.push(p);
@@ -2299,20 +2309,33 @@ async function openModel(id, opts = {}) {
   if (bNames) {
     const dot = bNames.querySelector('.ncol');
     let col = LS.get('bqr-bname-col') || '#1e1e1e', size = Math.min(3, Math.max(0.4, +LS.get('bqr-bname-size') || 1));
+    // п.1 по умолчанию — выноски, привязанные к блоку; «на фасадах» — прежние надписи на лицевой стороне
+    const bo = { mode: LS.get('bqr-bname-mode') === 'face' ? 'face' : 'call', stroke: LS.get('bqr-bname-stroke') || '#a855f7', text: LS.get('bqr-bname-text') || '#ffffff' };
     const pop = document.createElement('div'); pop.className = 'bnpop glass'; pop.hidden = true;
     pop.innerHTML = `<b>Надписи блоков</b>
-      <label><span>Цвет</span><input type="color" class="bn-col"></label>
+      <div class="bn-row"><button type="button" class="btn sm bn-m" data-m="call">Выноски</button><button type="button" class="btn sm bn-m" data-m="face">На фасадах</button></div>
+      <label class="bn-c"><span>Цвет обводки</span><input type="color" class="bn-st"></label>
+      <label class="bn-c"><span>Цвет текста</span><input type="color" class="bn-tx"></label>
+      <label class="bn-f"><span>Цвет</span><input type="color" class="bn-col"></label>
       <label><span>Размер</span><input type="range" class="bn-size" min="0.4" max="3" step="0.1"><i class="bn-sv"></i></label>`;
     document.body.appendChild(pop);
     const pick = pop.querySelector('.bn-col'), rng = pop.querySelector('.bn-size'), sv = pop.querySelector('.bn-sv');
     pick.value = col; rng.value = size; sv.textContent = Math.round(size * 100) + '%';
+    const st = pop.querySelector('.bn-st'), tx = pop.querySelector('.bn-tx');
+    st.value = bo.stroke; tx.value = bo.text;
+    const modeUi = () => { pop.querySelectorAll('.bn-m').forEach(b => b.classList.toggle('grad', b.dataset.m === bo.mode)); pop.querySelectorAll('.bn-c').forEach(x => { x.hidden = bo.mode !== 'call'; }); pop.querySelector('.bn-f').hidden = bo.mode === 'call'; };
+    modeUi();
+    const reapply = () => { if (bNames.classList.contains('on')) viewer.setBlockNames(true, col, size, { ...bo, mode: bo.mode === 'face' ? 'face' : 'call' }); };
+    pop.querySelectorAll('.bn-m').forEach(b => { b.onclick = () => { bo.mode = b.dataset.m; LS.set('bqr-bname-mode', bo.mode); modeUi(); reapply(); }; });
+    st.oninput = () => { bo.stroke = st.value; LS.set('bqr-bname-stroke', bo.stroke); reapply(); };
+    tx.oninput = () => { bo.text = tx.value; LS.set('bqr-bname-text', bo.text); reapply(); };
     const paint = () => { if (dot) dot.style.background = col; };
     paint();
     const on = () => bNames.classList.contains('on');
     const set = v => {
       bNames.classList.toggle('on', v);
-      viewer.setBlockNames(v, col, size);
-      if (v && !(viewer.nameGroup && viewer.nameGroup.children.length)) toast('В модели не нашлось блоков с именами (ШК-1, ШК-2…). Имена берутся из групп модели в Базисе.', 4600);
+      viewer.setBlockNames(v, col, size, { ...bo, mode: bo.mode === 'face' ? 'face' : 'call' });
+      if (v && !(viewer.nameGroup && viewer.nameGroup.children.length) && !(viewer.nameCalls && viewer.nameCalls.length)) toast('В модели не нашлось блоков с именами (ШК-1, ШК-2…). Имена берутся из групп модели в Базисе.', 4600);
     };
     const place = () => { const r = bNames.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 248, r.right - 240)) + 'px'; pop.style.bottom = (innerHeight - r.top + 10) + 'px'; };
     const closePop = e => { if (!pop.contains(e.target) && e.target !== dot) { pop.hidden = true; document.removeEventListener('pointerdown', closePop, true); } };
@@ -2324,9 +2347,9 @@ async function openModel(id, opts = {}) {
       }
       set(!on());
     };
-    pick.oninput = () => { col = pick.value; LS.set('bqr-bname-col', col); paint(); if (on()) viewer.setBlockNames(true, col, size); };
+    pick.oninput = () => { col = pick.value; LS.set('bqr-bname-col', col); paint(); if (on()) reapply(); };
     let t = 0;
-    rng.oninput = () => { size = +rng.value; sv.textContent = Math.round(size * 100) + '%'; LS.set('bqr-bname-size', String(size)); clearTimeout(t); t = setTimeout(() => { if (on()) viewer.setBlockNames(true, col, size); }, 60); };
+    rng.oninput = () => { size = +rng.value; sv.textContent = Math.round(size * 100) + '%'; LS.set('bqr-bname-size', String(size)); clearTimeout(t); t = setTimeout(() => { if (on()) reapply(); }, 60); };
   }
   const bFit = $('#bFit');
   if (bFit) bFit.onclick = e => {
@@ -3593,8 +3616,11 @@ async function openPhotoRender() {
   let dn = store.get('bqr-photo-dn', true) !== false;
   const def = PHOTO_SC(), sv = store.get('bqr-photo-sc', null) || {};
   let four = !!sv.four, cur = 0;
+  // п.10 «Спот»: on, x/y — куда светит (доли кадра), a — угол конуса, k — температура, i — сила
+  const okSp = p => { p = p && typeof p === 'object' ? p : {}; return { on: !!p.on, x: isFinite(p.x) ? Math.min(1, Math.max(0, +p.x)) : 0.5, y: isFinite(p.y) ? Math.min(1, Math.max(0, +p.y)) : 0.45,
+    a: Math.min(80, Math.max(8, +p.a || 30)), k: Math.min(6500, Math.max(2700, +p.k || 3500)), i: Math.min(3, Math.max(0.2, +p.i || 1)) }; };
   const okLp = p => p && isFinite(p.x) && isFinite(p.y) ? { x: Math.min(1, Math.max(0, +p.x)), y: Math.min(1, Math.max(0, +p.y)), i: Math.min(2.5, Math.max(0.3, +p.i || 1)) } : { x: 0.3, y: 0.15, i: 1 };
-  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); s.lp = okLp(s.lp); return s; });
+  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); s.lp = okLp(s.lp); s.sp = okSp(s.sp); return s; });
   const keep = () => store.set('bqr-photo-sc', { four, sc });
   if (!photoPoses.has(v)) photoPoses.set(v, []);
   const poses = photoPoses.get(v);
@@ -3611,6 +3637,10 @@ async function openPhotoRender() {
       <label><span>Свет</span><select class="ph-light">${opt(LIGHTS)}</select></label>
       <label class="ph-lil" hidden><span>Сила</span><input type="range" class="ph-li" min="0.3" max="2.5" step="0.1"><b class="ph-liv"></b></label>
       <label class="ph-kl"><span>Температура</span><input type="range" class="ph-k" min="2700" max="6500" step="100"><b class="ph-kv"></b></label>
+      <label class="ph-spl" title="Прожектор: перетащите голубой значок туда, куда он светит"><input type="checkbox" class="ph-sp"><span>Спот</span></label>
+      <label class="ph-spo" hidden><span>Угол</span><input type="range" class="ph-sa" min="8" max="80" step="1"><b class="ph-sav"></b></label>
+      <label class="ph-spo" hidden><span>Темп. спота</span><input type="range" class="ph-sk" min="2700" max="6500" step="100"><b class="ph-skv"></b></label>
+      <label class="ph-spo" hidden><span>Сила спота</span><input type="range" class="ph-si" min="0.2" max="3" step="0.1"><b class="ph-siv"></b></label>
       <label><span>Вид</span><select class="ph-v">${opt(VIEWS)}</select></label>
       <button class="ph-take" title="Запомнить для выбранной сцены вид, который сейчас на экране">Взять вид с экрана</button>
       <label class="ph-dnl" title="После расчёта картинка автоматически очищается от зерна (шума)"><input type="checkbox" class="ph-dn"><span>Убирать шум</span></label>
@@ -3700,7 +3730,7 @@ async function openPhotoRender() {
   const list = () => four ? [0, 1, 2, 3] : [0];
   const cell = i => view.querySelector(`.ph-cell[data-i="${i}"]`);
   const cap = i => `${four ? `<b>${i + 1}</b> ` : ''}<span>${VIEWS[sc[i].view].name}</span> · <span>${sc[i].light === 'custom' ? 'Свой свет' : LIGHTS[sc[i].light].name}</span> · ${sc[i].k} К`;
-  const put = (i, node) => { const b = cell(i).querySelector('.ph-pic'); b.innerHTML = ''; b.appendChild(node); placeSun(i); };
+  const put = (i, node) => { const b = cell(i).querySelector('.ph-pic'); b.innerHTML = ''; b.appendChild(node); placeSun(i); placeSpot(i); };
   const preview = i => {
     try { const c = photoPreview(v, sc[i].view, poseFor(i), four ? 640 : 1100); c.className = 'ph-img ph-pre'; put(i, c); } catch (x) { console.warn(x); }
     cell(i).querySelector('.ph-cap').innerHTML = cap(i);
@@ -3718,13 +3748,25 @@ async function openPhotoRender() {
       background: `radial-gradient(circle at ${lp.x * 100}% ${lp.y * 100}%, rgba(255,236,190,${0.18 + 0.14 * lp.i}) 0, rgba(255,236,190,0) ${38 + 10 * lp.i}%)` });
     sun.style.left = (r.left - cr.left + lp.x * r.width) + 'px'; sun.style.top = (r.top - cr.top + lp.y * r.height) + 'px';
   };
-  const placeAll = () => { if (view.isConnected) list().forEach(placeSun); };
+  const placeSpot = i => {
+    const c = cell(i); if (!c) return;
+    const h = c.querySelector('.ph-spot'), img = c.querySelector('.ph-pic .ph-img'), sp = sc[i].sp;
+    const on = !!(sp && sp.on) && !got[i] && !!img;
+    h.hidden = !on; if (!on) return;
+    const r = img.getBoundingClientRect(), cr = c.getBoundingClientRect(); if (!r.width) return;
+    h.style.left = (r.left - cr.left + sp.x * r.width) + 'px'; h.style.top = (r.top - cr.top + sp.y * r.height) + 'px';
+    const px = Math.max(24, Math.tan(sp.a * Math.PI / 360) * r.height * 0.5); h.style.setProperty('--spr', px.toFixed(0) + 'px');
+  };
+  const placeAll = () => { if (view.isConnected) list().forEach(i => { placeSun(i); placeSpot(i); }); };
   window.addEventListener('resize', placeAll);
 
   const sync = () => {
     const s = sc[cur];
     el('.ph-light').value = s.light; el('.ph-v').value = s.view; el('.ph-k').value = s.k; el('.ph-kv').textContent = s.k + ' К';
     el('.ph-lil').hidden = s.light !== 'custom'; el('.ph-li').value = s.lp.i; el('.ph-liv').textContent = '×' + (+s.lp.i).toFixed(1);
+    el('.ph-sp').checked = s.sp.on; m.querySelectorAll('.ph-spo').forEach(x => { x.hidden = !s.sp.on; });
+    el('.ph-sa').value = s.sp.a; el('.ph-sav').textContent = s.sp.a + '°'; el('.ph-sk').value = s.sp.k; el('.ph-skv').textContent = s.sp.k + ' К';
+    el('.ph-si').value = s.sp.i; el('.ph-siv').textContent = '×' + (+s.sp.i).toFixed(1);
     m.querySelectorAll('.ph-n button').forEach(b => b.classList.toggle('on', (b.dataset.n === '4') === four));
     view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('on', four && +c.dataset.i === cur));
   };
@@ -3734,7 +3776,7 @@ async function openPhotoRender() {
   const build = () => {
     if (!four) cur = 0;
     view.classList.toggle('four', four);
-    view.innerHTML = list().map(i => `<div class="ph-cell" data-i="${i}"><div class="ph-pic"></div><div class="ph-glow" hidden></div><div class="ph-sun" hidden title="Источник света — перетащите"></div>
+    view.innerHTML = list().map(i => `<div class="ph-cell" data-i="${i}"><div class="ph-pic"></div><div class="ph-glow" hidden></div><div class="ph-sun" hidden title="Источник света — перетащите"></div><div class="ph-spot" hidden title="Спот — перетащите туда, куда он светит"></div>
       <span class="ph-zm"><button data-z="0.85" title="Приблизить">+</button><button data-z="1.18" title="Отдалить">−</button><button data-p="-1,0" title="Сдвинуть влево">←</button><button data-p="1,0" title="Сдвинуть вправо">→</button><button data-p="0,1" title="Сдвинуть вверх">↑</button><button data-p="0,-1" title="Сдвинуть вниз">↓</button></span><div class="ph-cap"></div></div>`).join('');
     view.querySelectorAll('.ph-cell').forEach(setupCell);
     list().forEach(preview); sync(); reset();
@@ -3790,12 +3832,28 @@ async function openPhotoRender() {
     });
     const sUp = () => { if (sd == null) return; sd = null; keep(); };
     sun.addEventListener('pointerup', sUp); sun.addEventListener('pointercancel', sUp);
+    // спот
+    const spH = c.querySelector('.ph-spot'); let pd = null;
+    spH.addEventListener('pointerdown', e => { if (sig) return; e.stopPropagation(); pd = e.pointerId; spH.setPointerCapture(e.pointerId); if (four && cur !== i) { cur = i; sync(); } });
+    spH.addEventListener('pointermove', e => {
+      if (pd !== e.pointerId) return;
+      const img = c.querySelector('.ph-pic .ph-img'); if (!img) return;
+      const r = img.getBoundingClientRect();
+      sc[i].sp.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); sc[i].sp.y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      placeSpot(i);
+    });
+    const pUp = () => { if (pd == null) return; pd = null; keep(); };
+    spH.addEventListener('pointerup', pUp); spH.addEventListener('pointercancel', pUp);
   }
 
   m.querySelectorAll('.ph-n button').forEach(b => b.onclick = () => { if (sig) return; four = b.dataset.n === '4'; keep(); build(); });
   el('.ph-light').onchange = e => { sc[cur].light = e.target.value; changed(); };
   el('.ph-li').oninput = e => { sc[cur].lp.i = +e.target.value; el('.ph-liv').textContent = '×' + (+e.target.value).toFixed(1); keep(); placeSun(cur); };
   el('.ph-k').oninput = e => { sc[cur].k = +e.target.value; changed(); };
+  el('.ph-sp').onchange = e => { sc[cur].sp.on = e.target.checked; changed(); sync(); placeAll(); };
+  el('.ph-sa').oninput = e => { sc[cur].sp.a = +e.target.value; el('.ph-sav').textContent = e.target.value + '°'; keep(); placeAll(); };
+  el('.ph-sk').oninput = e => { sc[cur].sp.k = +e.target.value; el('.ph-skv').textContent = e.target.value + ' К'; keep(); };
+  el('.ph-si').oninput = e => { sc[cur].sp.i = +e.target.value; el('.ph-siv').textContent = '×' + (+e.target.value).toFixed(1); keep(); };
   el('.ph-v').onchange = e => { sc[cur].view = e.target.value; changed(true); };
   el('.ph-take').onclick = () => { poses[cur] = poseOf(v); sc[cur].view = 'cur'; changed(true); };
 
@@ -3831,7 +3889,7 @@ async function openPhotoRender() {
         st.textContent = pre + 'Подготовка сцены…';
         if (four) view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('now', +c.dataset.i === i));
         const s = sc[i];
-        const res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, kelvin: s.k, view: s.view, pose: poseFor(i), denoise: dn,
+        const res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, kelvin: s.k, view: s.view, pose: poseFor(i), denoise: dn,
           onCanvas: cv => { cv.className = 'ph-img'; put(i, cv); },
           onProgress: (k, n, _pt, phase) => {
             bar.style.width = ((j + k) / ids.length * 100).toFixed(1) + '%';
