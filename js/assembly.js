@@ -2,7 +2,7 @@
 // Лист 1 — общий вид: спецификация сборочных единиц, материалы, фурнитура и крепёж, кромка + изометрия
 // с выносками на блоки и QR всей модели. Дальше — по листу на блок: спецификация деталей по материалам
 // (кромка, габарит), фурнитура блока + изометрия с выносками на детали и QR на 3D-сборку этого блока.
-import { edgesOf, fmt, fmtL, rL, esc, hardware, drawerGroups, hierPos, hasHier, cmpPos } from './model.js';
+import { edgesOf, fmt, fmtL, rL, esc, hardware, drawerGroups, hierPos, hasHier, cmpPos, kitText } from './model.js';
 import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets, logoHtml, flow } from './sheets.js';
 import { isCurved } from './drawing.js';
 import { initAnnotations } from './annotate.js';
@@ -329,6 +329,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const fm = new Map(), same = new Map();
     for (const u of units) if (unitKey.get(u) === key) {
       const s1 = splitName(u.name), k = normName(s1.title), o = same.get(k) || { title: s1.title, arts: new Map(), q: 0, k: u.kind, nk: k };
+      const kt = kitText(u); if (kt) (o.kits || (o.kits = new Map())).set(kt, (o.kits.get(kt) || 0) + 1);
       o.q++; if (s1.art) { const a = normName(s1.art), x = o.arts.get(a) || { t: s1.art, q: 0 }; x.q++; o.arts.set(a, x); }
       same.set(k, o); fm.set(u.name, o);
     }
@@ -337,7 +338,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     fall.forEach((o, i) => { o.pos = 'Ф' + (i + 1); });
     const frows = cfg.fTab ? fall : [];
     const furnTbl = frows.length ? `<h3>Спецификация фурнитуры и комплектующих</h3>
-        <table class="sct ft"><thead><tr><th>Поз.</th><th>Название</th><th>Артикул</th><th>Кол.</th></tr></thead><tbody>${frows.map(o => `<tr><td>${o.pos}</td><td>${esc(o.title)}</td><td>${esc(o.art)}</td><td>${o.q}</td></tr>`).join('')}</tbody></table>` : '';
+        <table class="sct ft"><thead><tr><th>Поз.</th><th>Название</th><th>Артикул</th><th>Кол.</th></tr></thead><tbody>${frows.map(o => `<tr><td>${o.pos}</td><td>${esc(o.title)}</td><td>${esc(o.art)}</td><td>${o.q}</td></tr>${o.kits ? [...o.kits].slice(0, 6).map(([t, q]) => `<tr class="glue"><td></td><td colspan="3">↳ ${esc(t)}${o.kits.size > 1 ? ` — ${q} шт.` : ''}</td></tr>`).join('') : ''}`).join('')}</tbody></table>` : '';
     // склеенные детали блока: из скольких деталей и какой толщины
     const gset = cfg.pTab ? [...new Set(parts.map(p => glue.get(p)).filter(Boolean))] : [];
     const glueTbl = gset.length ? `<h3>Склеенные детали</h3>
@@ -347,7 +348,8 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const hid = new Set(per.hideF[key] || []), fl = cfg.furn && cfg.fCall ? fall : null;
     const qr = meta.build ? meta.build(rb(b)) : '', view = viewBox(shotOf(key), cfg.pCall ? m => labN(m.n) : null,
       cfg.furn && cfg.fCall ? m => { const o = fm.get(m.key); return o && !hid.has(o.nk) ? o.pos : null; } : null, cfg.fMode === 'each');
-    const lines = rows.length + (frows.length ? frows.length + 3 : 0) + (gset.length ? gset.length + 3 : 0) + 2;   // сколько строк займут таблицы
+    const fLines = frows.reduce((a, o) => a + (o.kits ? Math.min(6, o.kits.size) : 0), frows.length);
+    const lines = rows.length + (frows.length ? fLines + 3 : 0) + (gset.length ? gset.length + 3 : 0) + 2;   // сколько строк займут таблицы
     const first = 'v:' + key;
     if (lines <= 2) {                                  // таблицы выключены — вид на весь лист
       sheets.push({ id: first, title: label, rot: key, fl, f: nn => `<section class="sheet sc-sheet">${head(nn, label, sub(), qr, '3D-сборка блока')}
@@ -363,7 +365,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
         <div class="sc-body solo">${view}</div>
         ${foot(nn)}</section>` });
       // спецификация: левая колонка — до ~40 строк деталей, остальное и фурнитура — справа
-      const L = rows.length + (frows.length ? frows.length + 3 : 0) + (gset.length ? gset.length + 3 : 0), cut = L > 38 ? Math.min(rows.length, Math.ceil(L / 2)) : rows.length;
+      const L = rows.length + (frows.length ? fLines + 3 : 0) + (gset.length ? gset.length + 3 : 0), cut = L > 38 ? Math.min(rows.length, Math.ceil(L / 2)) : rows.length;
       const left = rows.slice(0, Math.min(cut, rows.length)), right = rows.slice(left.length);
       sheets.push({ id: 't:' + key, title: `${label} — спецификация`, f: nn => `<section class="sheet sc-sheet">
         ${head(nn, `${label} — спецификация`, sub(), qr, '3D-сборка блока')}

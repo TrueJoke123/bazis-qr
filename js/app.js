@@ -1,4 +1,4 @@
-import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl } from './model.js';
+import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl, kitText } from './model.js';
 import { drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
@@ -1839,7 +1839,7 @@ function partCard(p) {
       <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}${opBox(p)}`;
   } else if (p.buy) {
     const f = model.furn[p.fi] || {};
-    card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div><div class="cm">${esc(p.mat)}</div><div class="cb">${moverBtn(p)}<button data-act="hide">Скрыть</button></div>${opBox(p)}`;
+    card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div>${kitText(f) ? `<div class="cm">${esc(kitText(f))}</div>` : ''}<div class="cm">${esc(p.mat)}</div><div class="cb">${moverBtn(p)}<button data-act="hide">Скрыть</button></div>${opBox(p)}`;
   } else {
     card.innerHTML = `<div class="ch"><span class="num">${p.n}</span><b>${esc(p.label)}</b>${chk[p.n] ? '<span class="ok">✓ есть</span>' : ''}<button class="x" data-act="close">✕</button></div>
       ${p.des && p.name && p.des !== p.name ? `<div class="cm">${esc(p.name)}</div>` : ''}
@@ -2148,6 +2148,9 @@ function renderSpec() {
   }
   const fast = countBy(model.fasteners.filter(f => !f.buy), f => f.name);
   const furn = countBy(model.furn, f => f.name);
+  const kitOf = new Map();   // состав составной фурнитуры — строкой под названием (скрипт 4.28+)
+  for (const f of [...model.furn, ...model.fasteners]) { const t = kitText(f); if (t) { if (!kitOf.has(f.name)) kitOf.set(f.name, new Set()); kitOf.get(f.name).add(t); } }
+  const kitRow = k => kitOf.has(k) ? [...kitOf.get(k)].slice(0, 8).map(t => `<div class="cm">${esc(t)}</div>`).join('') : '';
 
   // данные для выгрузки в Excel
   const num = v => Math.round((+v || 0) * 10) / 10;
@@ -2178,8 +2181,8 @@ function renderSpec() {
     h += '</tbody></table>';
   }
   if (edgeSum.size) h += `<h2>Кромка</h2><table class="tbl"><thead><tr><th>Материал</th><th>Длина, м</th></tr></thead><tbody>${[...edgeSum].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${fmt(v)}</td></tr>`).join('')}</tbody></table>`;
-  if (furn.length) h += `<h2>Фурнитура</h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${furn.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
-  if (fast.length) h += `<h2>Крепёж</h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${fast.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
+  if (furn.length) h += `<h2>Фурнитура</h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${furn.map(([k, v]) => `<tr><td>${esc(k)}${kitRow(k)}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
+  if (fast.length) h += `<h2>Крепёж</h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${fast.map(([k, v]) => `<tr><td>${esc(k)}${kitRow(k)}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
   $('#tab-spec').innerHTML = h;
   $('#specXls').onclick = exportSpecXlsx;
 }

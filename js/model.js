@@ -513,7 +513,12 @@ export function hardware(model) {
   const hpart = new Map();
   for (const p of own) for (const h of p.holes || []) if (h.fi >= 0 && !hb.has(h.fi)) { hb.set(h.fi, p.block); hpart.set(h.fi, p); }
   (model.fasteners || []).forEach((f, i) => {
-    const ps = hp.get(i); if (!ps || NOT_HW.test(f.name || '')) return;
+    const ps = hp.get(i); if (NOT_HW.test(f.name || '')) return;
+    if (!ps) {   // без своих отверстий (кронштейн, уголок, составное изделие) — место по габариту из Базиса (скрипт 4.28+)
+      const g = f.g; if (!g || !isFinite(g[0])) return;
+      const c = [0, 1, 2].map(k => (g[k] + g[k + 3]) / 2);
+      out.push({ name: f.name, path: f.path, block: inPath(f.path, c) || near(c), p: c, kind: 'fast', fi: i }); return;
+    }
     const c = [0, 1, 2].map(k => ps.reduce((a, p) => a + p[k], 0) / ps.length);
     out.push({ name: f.name, block: hb.get(i) || near(c), p: c, kind: 'fast', fi: i, part: hpart.get(i) });
   });
@@ -536,7 +541,18 @@ export function hardware(model) {
     used.add(best); drop.add(f); best.fsi = f.fi; if (f.part) best.part = f.part;
     if (f.block && f.block !== '—') best.block = f.block;
   }
+  for (const u of out) {   // состав и размер параметрического изделия
+    const f = (u.kind === 'furn' ? (model.furn || [])[u.fi] : (model.fasteners || [])[u.fi]) || {};
+    if (f.kit && f.kit.length) u.kit = f.kit; if (f.el) u.el = f.el;
+  }
   return (model._hw = out.filter(u => !drop.has(u)));
+}
+// Состав изделия одной строкой: «в составе: шуруп × 4, планка × 2 · размер 564 × 60 × 30»
+export function kitText(f) {
+  const one = n => String(n || '').split(/\r\n?|\n/)[0].trim(), r = [];
+  if (f && f.kit && f.kit.length) r.push('в составе: ' + f.kit.map(([n, q]) => one(n) + (q > 1 ? ' × ' + q : '')).join(', '));
+  if (f && f.el && f.el.some(v => v > 0)) r.push('размер ' + f.el.map(v => fmtL(v)).join(' × ') + uSfx());
+  return r.join(' · ');
 }
 
 // Ящики внутри блока — для отдельных листов сборочного чертежа.
