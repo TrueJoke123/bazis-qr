@@ -8,6 +8,7 @@ import { prepareSurface } from './geom.js';
 import { Fast3D } from './fast3d.js';
 
 // Раскраска по материалам (режим «Рентген»).
+const LEG_RE = /нож(к|ек)|опор|подпят|колес|колёс/i, TIP_RE = /tip-?\s?on|толкател|push|от нажатия/i;
 const MATCOLORS = { ldsp: 0x2f6bff, mdf: 0x8b5cf6, hdf: 0x1faa5a, room: 0x16181d, other: 0x9aa0a8 };
 function matCategory(p) {
   // Первый сегмент пути — имя самого проекта (напр. «Гардероб.Комната №-4»): его не учитываем,
@@ -862,7 +863,7 @@ export class Viewer {
     }
     // Корпуса рядом нет: в замере панель или зеркало смотрит внутрь помещения, отдельное изделие — наружу.
     if (!inner && this.bbox) inner = (dot(this.bbox, n) - c0) * (this.items.some(o => o.cat === 'room') ? -1 : 1);
-    if (it.mover && !it.mover.manual) {
+    if (it.mover && !it.mover.manual && it.mover.pivot) {
       // Дверь уже нашлась сама: наружу — туда, куда она открывается.
       const r = it.box.getCenter(pt).sub(it.mover.pivot), d = r.clone().applyAxisAngle(it.mover.axis, Math.sign(it.mover.angle) * 0.2).sub(r).dot(n);
       if (Math.abs(d) > 1) inner = -d;
@@ -873,7 +874,7 @@ export class Viewer {
     const f = { n, v, u: new THREE.Vector3().crossVectors(v, n).normalize() };
     Object.assign(f, this._frontExtent([it], f));
     // Сторона петель: ближайший к чашкам край; без чашек — наружный край блока, у широких низких — верх/низ.
-    const w = f.u1 - f.u0, h = f.v1 - f.v0;
+    const w = f.u1 - f.u0, h = f.v1 - f.v0; f.cups = cups.length;
     if (cups.length) {
       const avg = fn => cups.reduce((a, p) => a + fn(p), 0) / cups.length;
       f.side = [['left', avg(p => p.dot(f.u) - f.u0)], ['right', avg(p => f.u1 - p.dot(f.u))], ['top', avg(p => f.v1 - p.dot(f.v))], ['bottom', avg(p => p.dot(f.v) - f.v0)]].sort((a, b) => a[1] - b[1])[0][0];
@@ -1714,6 +1715,7 @@ export class Viewer {
       if (!(this.hideFacades && fac.has(it.part))) B.union(it.box);
     }
     if (B.isEmpty()) return;
+    B.min.y = this._legFloor(B);                 // и с ножками, опорами, подпятниками: от пола
     const S = B.getSize(new THREE.Vector3()), span = Math.max(S.x, S.y, S.z);
     const h = Math.min(Math.max(span * 0.034, 50), 160), off = h * 1.6;
     // Передняя плоскость: самого левого шкафа — для высоты, самого высокого — для ширины.
@@ -1729,6 +1731,142 @@ export class Viewer {
     this._outDim(V(B.min.x, B.max.y, zT), V(B.max.x, B.max.y, zT), V(0, off, 0), V(0, 0, 1), rmm(S.x), h);
     if (S.z > 1) this._outDim(V(B.max.x, B.min.y, B.max.z), V(B.max.x, B.min.y, B.min.z), V(off, 0, 0), V(0, 1, 0), rmm(S.z), h);
   }
+  // Низ изделия с учётом ножек, опор и подпятников. Ножка со своей формой — по ней; ножка-крепёж без формы —
+  // по высоте из названия («h100»), у регулируемых («100-115») — до пола модели (y = 0), если он в этих пределах.
+  _legFloor(B, block) {
+    let y = B.min.y; const re = LEG_RE, base = B.min.y;
+    for (const it of this.items) {
+      if (!it.part.buy || it.cat === 'room' || !it.box || it.box.isEmpty() || !re.test(it.part.name || '')) continue;
+      const b = it.box; if (b.max.y < base - 40 || b.min.y > base || base - b.min.y > 300) continue;
+      if (b.max.x < B.min.x - 5 || b.min.x > B.max.x + 5 || b.max.z < B.min.z - 5 || b.min.z > B.max.z + 5) continue;
+      y = Math.min(y, b.min.y);
+    }
+    if (y < base - 1) return y;
+    for (const u of hardware(this.model)) {
+      if (!re.test(u.name || '') || !u.p || (block && u.block !== block) || Math.abs(u.p[1] - base) > 130) continue;
+      const a = u.name.match(/(\d{2,3})\s*[-–]\s*(\d{2,3})/), h = u.name.match(/(?:^|[\s(])[hнH]\s*=?\s*(\d{2,3})/);
+      if (a) { if (base >= +a[1] - 5 && base <= +a[2] + 5) y = Math.min(y, 0); } else if (h) y = Math.min(y, base - +h[1]);
+    }
+    return y;
+  }
+
+  // Как открываются фасады: для знаков на сборочных чертежах и эскизах. Дверь — сторона петель (из анимации
+  // Базиса, ручной настройки или по чашкам петель), ящик — вперёд, купе — вбок. tip — толкатель (Tip-On) рядом.
+  facadeMarks() {
+    const fac = this.facadeSet(), seen = new Set(), out = [];
+    const area = o => (o.part.L || 0) * (o.part.W || 0), big = l => l.reduce((a, o) => !a || area(o) > area(a) ? o : a, null);
+    const sideOf = (m, f) => { const a = Math.abs(m.axis.dot(f.v)) > 0.7 ? 'u' : 'v', near0 = m.pivot.dot(f[a]) < (f[a + 0] + f[a + 1]) / 2; return a === 'u' ? (near0 ? 'left' : 'right') : (near0 ? 'bottom' : 'top'); };
+    // покупной фасад (рамочный, со стеклом): осей детали нет — плоскость по габариту, лицо — куда открывается или от середины блока
+    const boxFrame = (it, d) => {
+      const z = it.box.getSize(new THREE.Vector3()), k = z.x <= z.y && z.x <= z.z ? 'x' : z.z <= z.y ? 'z' : ''; if (!k || z[k] > 120) return null;
+      const n = new THREE.Vector3(); n[k] = 1; const c = it.box.getCenter(new THREE.Vector3()); let o = 0;
+      if (d.dir && d.type === 'drawer') o = d.dir.dot(n);
+      else if (d.mv && d.mv.pivot) { const q = c.clone().sub(d.mv.pivot); o = q.clone().applyAxisAngle(d.mv.axis, Math.sign(d.mv.angle) * 0.2).sub(q).dot(n) * (d.inward ? -1 : 1); }
+      if (Math.abs(o) < 1e-3) { const b = this.blockBoxOf(it.part.block || '—'); o = b && !b.isEmpty() ? c[k] - (b.min[k] + b.max[k]) / 2 : 1; }
+      if (o < 0) n.negate();
+      const v = new THREE.Vector3(0, 1, 0), u = new THREE.Vector3().crossVectors(v, n), us = [it.box.min.dot(u), it.box.max.dot(u)], ns = [it.box.min.dot(n), it.box.max.dot(n)];
+      return { n, v, u, u0: Math.min(...us), u1: Math.max(...us), v0: it.box.min.y, v1: it.box.max.y, n0: Math.min(...ns), n1: Math.max(...ns) };
+    };
+    const buyF = o => o.part.buy && o.box && !o.box.isEmpty() && o.cat !== 'room' && /фасад|двер/i.test(o.part.name || '') && !/петл|ручк|профиль|навес|держат|направл/i.test(o.part.name || '');
+    const bigB = l => l.filter(buyF).map(o => [o, o.box.getSize(new THREE.Vector3())]).map(([o, z]) => [o, z.y * Math.max(z.x, z.z)]).sort((a, b) => b[1] - a[1])[0];
+    const add = (it, d) => {
+      const f = it.part.buy ? boxFrame(it, d) : { ...this._frontFrame(it) }; if (!f) return;
+      if (it.part.buy && d.type === 'door') d.side = sideOf(d.mv, f);
+      if (d.dir && d.type === 'drawer' && f.n.dot(d.dir) < 0) { f.n = f.n.clone().negate(); f.u = f.u.clone().negate(); Object.assign(f, this._frontExtent([it], f)); }
+      if (f.u1 - f.u0 < 60 || f.v1 - f.v0 < 60) return;
+      out.push({ it, part: it.part, f, ...d, tip: null });
+    };
+    for (const m of [...(this.movers || []), ...(this.manual || [])]) {
+      const own = m.items.filter(o => !o.part.buy && o.part.m && o.box && o.cat !== 'room' && !seen.has(o));
+      const bb = bigB(m.items), o1 = big(own.filter(o => fac.has(o.part))) || (m.type === 'door' ? big(own) : null);
+      const it = bb && (!o1 || bb[1] > area(o1)) ? bb[0] : o1;
+      m.items.forEach(o => seen.add(o)); if (!it) continue;
+      if (m.type === 'door') {
+        if (it.part.buy) { add(it, { type: 'door', mv: m, inward: !!m.neg }); continue; }
+        const side = sideOf(m, this._frontFrame(it));
+        add(it, { type: 'door', side: m.side || side, inward: !!m.neg });
+      } else add(it, { type: m.type, dir: m.dir.clone().normalize() });
+    }
+    for (const it of this.items) {
+      if (!seen.has(it) && buyF(it)) { add(it, /ящ/i.test(it.part.name) ? { type: 'drawer' } : { type: '' }); continue; }
+      if (seen.has(it) || it.part.buy || !fac.has(it.part) || !it.part.m || !it.box || it.cat === 'room') continue;
+      const f = this._frontFrame(it); add(it, /ящ/i.test(it.part.name || '') ? { type: 'drawer', dir: f.n } : f.cups ? { type: 'door', side: f.side } : { type: '' });
+    }
+    // толкатели: петля «Tip-On» сама по себе — лишь петля без пружины, её не считаем
+    for (const u of hardware(this.model)) {
+      if (!u.p || !TIP_RE.test(u.name || '') || /петл|hinge/i.test(u.name)) continue;
+      const rail = /направл|tandem|тандем|movento|legrabox|merivobox/i.test(u.name); let best = null, bd = rail ? 700 : 150;
+      for (const m of out) {
+        if (rail && m.type !== 'drawer') continue;
+        const b = m.it.box, d = Math.hypot(...['x', 'y', 'z'].map((k, i) => Math.max(b.min[k] - u.p[i], 0, u.p[i] - b.max[k])));
+        if (d < bd) { bd = d; best = m; }
+      }
+      if (best && !best.tip) best.tip = u.p;
+    }
+    return out;
+  }
+  // Знак открывания отрезками. at(u, v, dn) → точка картинки [x, y]. Дверь — треугольник, вершина у свободного края
+  // (ГОСТ 21.201); ящик — стрелка вперёд (в лоб — кружок с точкой); купе — стрелка вбок.
+  openLines(m, at) {
+    const f = m.f, um = (f.u0 + f.u1) / 2, vm = (f.v0 + f.v1) / 2, w = f.u1 - f.u0, h = f.v1 - f.v0, l = [];
+    const arrow = (a, b) => {
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, x = (b[0] - a[0]) / L, y = (b[1] - a[1]) / L, k = L * 0.28;
+      l.push([...a, ...b], [...b, b[0] - (x + y * 0.5) * k, b[1] - (y - x * 0.5) * k], [...b, b[0] - (x - y * 0.5) * k, b[1] - (y + x * 0.5) * k]);
+    };
+    let ring = null;
+    if (m.type === 'door') {
+      const c = { left: [[f.u0, f.v0], [f.u0, f.v1], [f.u1, vm]], right: [[f.u1, f.v0], [f.u1, f.v1], [f.u0, vm]], top: [[f.u0, f.v1], [f.u1, f.v1], [um, f.v0]], bottom: [[f.u0, f.v0], [f.u1, f.v0], [um, f.v1]] }[m.side];
+      if (c) { const q = c.map(p => at(p[0], p[1], 0)); l.push([...q[0], ...q[2]], [...q[1], ...q[2]]); }
+    } else if (m.type === 'drawer') {
+      const a = at(um, vm, 0), b = at(um, vm, Math.min(Math.max(w, h) * 0.3, 160)), e = at(um + 100, vm, 0), k = Math.hypot(e[0] - a[0], e[1] - a[1]) / 100;
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 25 * k) arrow(a, b); else ring = { c: a, r: Math.min(w, h) * 0.12 * k };
+    } else if (m.type === 'slide') { const s = m.dir.dot(f.u) >= 0 ? 1 : -1; arrow(at(um - s * w * 0.25, vm, 0), at(um + s * w * 0.25, vm, 0)); }
+    return { l, ring, dash: !!m.inward };
+  }
+  // Знак открывания на эскизе самой детали — в её осях: отрезки [x1,y1,x2,y2]; out — лицо фасада со стороны +Z.
+  partOpen(part) {
+    if (!this.items || !part || !part.m) return null;
+    if (!this._pm || this._pmT < performance.now() - 1500) this._pm = this.facadeMarks();
+    this._pmT = performance.now();
+    const m = this._pm.find(x => x.part === part); if (!m || !(m.type || m.tip)) return null;
+    const M = part.m, V = (i) => new THREE.Vector3(M[i], M[i + 1], M[i + 2]), o = V(0), X = V(3), Y = V(6), f = m.f;
+    const at = (u, v, d) => { const q = new THREE.Vector3().addScaledVector(f.u, u).addScaledVector(f.v, v).addScaledVector(f.n, f.n1 + d).sub(o); return [q.dot(X), q.dot(Y)]; };
+    return { ...this.openLines(m, at), tip: !!m.tip, type: m.type, c: at((f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2, 0), out: f.n.dot(V(9)) > 0 };
+  }
+  // Фасады блока спереди: контуры и знаки открывания. null — фасадов нет.
+  facadeSvg(block, only, o = {}) {
+    const all = this.items.filter(it => !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && (only ? only.has(it.part) : (it.part.block || '—') === block));
+    if (!all.length) return null;
+    const B = new THREE.Box3(); all.forEach(it => B.union(it.box));
+    const fr = this._blockFront(all, this.facadeSet(), B), n = fr.axis === 'z' ? new THREE.Vector3(0, 0, fr.sign) : new THREE.Vector3(fr.sign, 0, 0);
+    const own = new Set(all), in3 = new THREE.Box3().copy(B).expandByScalar(60), ms = this.facadeMarks().filter(m => (own.has(m.it) || (m.it.part.buy && in3.containsPoint(m.it.box.getCenter(new THREE.Vector3())) && (m.it.part.block || block) === block)) && m.f.n.dot(n) > 0.7);
+    if (!ms.length || !ms.some(m => (o.open && m.type) || (o.tip && m.tip))) return null;
+    B.min.y = this._legFloor(B, block);
+    const U = new THREE.Vector3(0, 1, 0).cross(n), us = [B.min, B.max].map(p => p.dot(U)), U0 = Math.min(...us), U1 = Math.max(...us), Y1 = B.max.y, W = U1 - U0, H = B.max.y - B.min.y;
+    const S = Math.max(W, H), fs = Math.max(14, S * 0.024), pad = fs * 4.5, X = u => u - U0 + pad, Yp = y => Y1 - y + pad, n1 = v => v.toFixed(1);
+    const line = (a, c = '') => `<line${c} x1="${n1(a[0])}" y1="${n1(a[1])}" x2="${n1(a[2])}" y2="${n1(a[3])}"/>`;
+    const at = (u, v) => [u, v], P = new THREE.Vector3();
+    let g = `<rect x="${n1(X(U0))}" y="${n1(Yp(Y1))}" width="${n1(W)}" height="${n1(H)}" class="bodyr"/>`, d = '', tx = '';
+    for (const m of ms) {
+      const f = m.f, pt = (u, v) => { P.set(0, 0, 0).addScaledVector(f.u, u).addScaledVector(f.v, v).addScaledVector(f.n, f.n1); return [X(P.dot(U)), Yp(P.y)]; };
+      const a = pt(f.u0, f.v1), b = pt(f.u1, f.v0);
+      g += `<rect x="${n1(Math.min(a[0], b[0]))}" y="${n1(Math.min(a[1], b[1]))}" width="${n1(Math.abs(b[0] - a[0]))}" height="${n1(Math.abs(b[1] - a[1]))}"/>`;
+      if (o.open && m.type) {
+        const q = this.openLines(m, pt); d += `<g class="${q.dash ? 'opi' : 'opo'}">${q.l.map(l => line(l)).join('')}${q.ring ? `<circle cx="${n1(q.ring.c[0])}" cy="${n1(q.ring.c[1])}" r="${n1(q.ring.r)}"/><circle class="fd" cx="${n1(q.ring.c[0])}" cy="${n1(q.ring.c[1])}" r="${n1(q.ring.r * 0.2)}"/>` : ''}</g>`;
+      }
+      if (o.tip && m.tip) {
+        const c = pt((f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2), w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]), up = h > w * 1.4 && w < fs * 6.5, k = Math.min(fs * 0.85, (up ? h : w) / 6.5), y = c[1] + (m.type === 'drawer' ? Math.min(h * 0.32, k * 2.4) : h * 0.22);
+        tx += `<text x="${n1(c[0])}" y="${n1(y)}" font-size="${n1(k)}"${up ? ` transform="rotate(-90 ${n1(c[0])} ${n1(y)})"` : ''}>От нажатия</text>`;
+      }
+    }
+    const tick = (x, y) => line([x - fs * 0.35, y + fs * 0.35, x + fs * 0.35, y - fs * 0.35]);
+    const yb = Yp(B.min.y) + fs * 2.2, xr = X(U1) + fs * 2.2, ym = Yp((B.min.y + B.max.y) / 2);
+    const dm = line([X(U0), yb, X(U1), yb]) + tick(X(U0), yb) + tick(X(U1), yb) + `<text x="${n1(X((U0 + U1) / 2))}" y="${n1(yb - fs * 0.3)}" font-size="${n1(fs)}">${Math.round(W)}</text>`
+      + line([xr, Yp(B.min.y), xr, Yp(Y1)]) + tick(xr, Yp(B.min.y)) + tick(xr, Yp(Y1)) + `<text x="${n1(xr - fs * 0.3)}" y="${n1(ym)}" font-size="${n1(fs)}" transform="rotate(-90 ${n1(xr - fs * 0.3)} ${n1(ym)})">${Math.round(H)}</text>`
+      + line([X(U0), Yp(B.min.y), X(U0), yb + fs * 0.6], ' class="ext"') + line([X(U1), Yp(B.min.y), X(U1), yb + fs * 0.6], ' class="ext"') + line([X(U1), Yp(B.min.y), xr + fs * 0.6, Yp(B.min.y)], ' class="ext"') + line([X(U1), Yp(Y1), xr + fs * 0.6, Yp(Y1)], ' class="ext"');
+    return { svg: `<svg class="fv" viewBox="0 0 ${n1(W + 2 * pad)} ${n1(H + 2 * pad)}" preserveAspectRatio="xMidYMid meet"><g class="fvb">${g}</g><g class="fvo">${d}</g><g class="fvd">${dm}</g><g class="fvt">${tx}</g></svg>` };
+  }
+
   // Размер с выносными: точки p1,p2 на изделии, линия — сдвинута на off, цифра — снаружи.
   _outDim(p1, p2, off, n, text, h) {
     const a = p1.clone().add(off), b = p2.clone().add(off), dir = off.clone().normalize();
@@ -1794,7 +1932,7 @@ export class Viewer {
       if (best && best[1] - best[0] >= 40) dims.push({ u: (best[0] + best[1]) / 2, y0: yA, y1: yB, gap });
     }
     if (!dims.length) return null;
-    const U0 = Math.min(...body.map(r => r.u0)), U1 = Math.max(...body.map(r => r.u1)), Y0 = Math.min(...body.map(r => r.y0)), Y1 = Math.max(...body.map(r => r.y1));
+    const U0 = Math.min(...body.map(r => r.u0)), U1 = Math.max(...body.map(r => r.u1)), Yb = Math.min(...body.map(r => r.y0)), Y0 = this._legFloor(new THREE.Box3(V(B.min.x, Yb, B.min.z), B.max.clone()), block), Y1 = Math.max(...body.map(r => r.y1));
     const W = U1 - U0, H = Y1 - Y0, S = Math.max(W, H), fs = Math.max(14, S * 0.024), m = fs * 4.5;
     const X = u => (u - U0 + m).toFixed(1), Yp = y => (Y1 - y + m).toFixed(1), r0 = v => String(Math.round(v));
     const tick = (x, y) => `<line x1="${(x - fs * 0.35).toFixed(1)}" y1="${(y + fs * 0.35).toFixed(1)}" x2="${(x + fs * 0.35).toFixed(1)}" y2="${(y - fs * 0.35).toFixed(1)}"/>`;
@@ -1810,6 +1948,7 @@ export class Viewer {
     let g = '';
     for (const r of body.filter(r => !hides(r)).sort((a, c) => a.d - c.d))
       g += `<rect x="${X(r.u0)}" y="${Yp(r.y1)}" width="${(r.u1 - r.u0).toFixed(1)}" height="${(r.y1 - r.y0).toFixed(1)}"/>`;
+    if (Y0 < Yb - 1) g += `<path class="flr" d="M${X(U0)} ${Yp(Y0)}H${X(U1)}"/>`;   // пол под ножками
     let dm = '';
     for (const d of dims) {
       const x = +X(d.u), ya = +Yp(d.y0), yb = +Yp(d.y1), ym = (ya + yb) / 2, tf = Math.min(fs, (ya - yb) * 0.45);
@@ -2262,6 +2401,7 @@ export class Viewer {
   shotIso(blocks, size = 1400, ratio = 0.95, opts = {}) {
     const cam = this.camera.position.clone().sub(this.controls.target).normalize().toArray();
     const units = hardware(this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
+    const fmk = opts.open || opts.tip ? this.facadeMarks() : [];
     const legOwner = new Map(units.filter(u => u.kind === 'furn').map(u => [u.fi, u.block]));
     const ownBlocks = new Set((this.model.own || []).map(p => p.block));
     const keep = { hf: this.hideFacades, sf: this.showFurn, dark: this.dark, real: this.realistic, bs: this.buildState };
@@ -2272,7 +2412,7 @@ export class Viewer {
       const grp = opts.groups && opts.groups.get(b);
       const mine = grp ? grp.units : units.filter(u => !b || u.block === b);
       const furnIds = new Set(mine.filter(u => u.kind === 'furn').map(u => u.fi)), fastIds = new Set(mine.filter(u => u.kind === 'fast').map(u => u.fi).concat(mine.filter(u => u.fsi != null).map(u => u.fsi)));
-      const m = b ? mode : mode === 'line' ? 'line' : 'color';
+      const bw = mode === 'xline', m0 = b || bw ? mode : mode === 'line' ? 'line' : 'color', m = bw ? 'xray' : m0;   // xline — как «Прозрачный», но белым с чёрными линиями
       if (grp) for (const it of this.items) if (!it.part.buy && !grp.parts.has(it.part)) room.add(it.part);
       this.hidden = room; this.block = grp ? '' : b; this.dark = false; this.realistic = false; this.glow = false; this.buildState = null;
       this.hideFacades = !!opts.noFac; this.showFurn = hw;
@@ -2287,7 +2427,7 @@ export class Viewer {
       const box = new THREE.Box3(); own.forEach(it => box.union(it.box));
       if (box.isEmpty()) return { block: b, empty: true };
       // Ноги и опоры — на чертеже всегда: под изделием в его плане. Остальная фурнитура — если включена.
-      const legRe = /нож|опор|подпят|колес|колёс/i, hot = 0xe8731a;
+      const legRe = /нож|опор|подпят|колес|колёс/i, hot = bw ? 0x8a8f96 : 0xe8731a;
       for (const it of this.items) {
         if (!it.part.buy || !it.box || it.box.isEmpty()) continue;
         if (it.cat === 'room') { it.obj.visible = false; continue; }   // стены, пол, потолок — на чертеже не нужны
@@ -2305,7 +2445,7 @@ export class Viewer {
         if (leg) box.union(it.box);
         if (m === 'xray') {                       // фурнитура в прозрачном корпусе — сплошная, другим цветом
           const mt = it.mesh.material; mt.color.set(hot); mt.opacity = 1; mt.depthWrite = true;
-          it.lines.material.color.set(0x8a3c00); it.lines.material.opacity = 0.5; it.lines.material.depthTest = true;
+          it.lines.material.color.set(bw ? 0x222222 : 0x8a3c00); it.lines.material.opacity = 0.5; it.lines.material.depthTest = true;
         }
       }
       if (m === 'line') for (const it of this.items) {   // чертёжный вид: белые детали, чёрные линии, невидимое скрыто
@@ -2313,6 +2453,13 @@ export class Viewer {
         mt.color.set(it.part.buy ? 0x000000 : 0xffffff); mt.opacity = 1; mt.depthWrite = true;
         mt.emissive.set(it.part.buy ? 0xf0a060 : 0xffffff); mt.emissiveIntensity = 1;
         it.lines.visible = true; it.lines.material.color.set(0x111111); it.lines.material.opacity = 0.95; it.lines.material.depthTest = true;
+      }
+      if (bw) for (const it of this.items) {              // чёрно-белый прозрачный
+        const z = it.part.buy && it.box ? it.box.getSize(new THREE.Vector3()).toArray().sort((p, q) => q - p) : null;
+        if (z && z[1] < 200) continue;                    // мелкая фурнитура — серая, крупные покупные изделия — прозрачные
+        const mt = it.mesh.material; if (mt.map) { mt.map = null; mt.needsUpdate = true; }
+        mt.color.set(0xffffff); mt.emissive.set(0xffffff); mt.emissiveIntensity = 1; mt.opacity = 0.05; mt.depthWrite = false; mt.transparent = true;
+        it.lines.visible = true; it.lines.material.color.set(0x111111); it.lines.material.opacity = 0.75;
       }
       if (opts.lineColor) for (const it of this.items) {   // свой цвет контуров деталей (настройка «Вид чертежей»)
         if (it.part.buy || !it.lines) continue;
@@ -2324,6 +2471,7 @@ export class Viewer {
         this._shotFast = hw;
         fm.shot(fastIds, m === 'color' ? null : hot);
       }
+      if (!grp || (!grp.drawer && !grp.sub)) box.min.y = this._legFloor(box, b || undefined);   // высота — от пола, с ножками
       this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam), box, false); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
       const vec = opts.vec ? this._vecEdges(m === 'xray') : null;   // линии деталей вектором — для выгрузки листа в DXF
@@ -2336,8 +2484,34 @@ export class Viewer {
         for (const [k, bb] of bx) marks.push({ block: k, ...pr(bb.getCenter(new THREE.Vector3())) });
       }
       const fmarks = b && hw ? mine.map(u => ({ key: u.name, ...pr(new THREE.Vector3(...u.p)) })) : [];
-      const s = box.getSize(new THREE.Vector3());
-      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec };
+      const s = box.getSize(new THREE.Vector3()), xy = v => { const q = pr(v); return [q.x, q.y * ratio]; };
+      // знаки открывания и «От нажатия»: только фасады, повёрнутые к зрителю
+      const ops = [], shown = new Set(own), Q = new THREE.Vector3();
+      for (const k of fmk) {
+        if (!(shown.has(k.it) || (k.it.part.buy && k.it.obj.visible))) continue;
+        const f = k.f, at = (u, v, d) => xy(Q.set(0, 0, 0).addScaledVector(f.u, u).addScaledVector(f.v, v).addScaledVector(f.n, f.n1 + d));
+        const mid = new THREE.Vector3().addScaledVector(f.u, (f.u0 + f.u1) / 2).addScaledVector(f.v, (f.v0 + f.v1) / 2).addScaledVector(f.n, f.n1);
+        if (this.camera.position.clone().sub(mid).normalize().dot(f.n) < 0.15) continue;
+        const c = xy(mid), a = at(f.u0, f.v0, 0), e = at(f.u1, f.v1, 0);
+        ops.push({ type: k.type, ...(k.type && opts.open ? this.openLines(k, at) : { l: [] }), tip: !!(opts.tip && k.tip), c, w: Math.abs(e[0] - a[0]), h: Math.abs(e[1] - a[1]) });
+      }
+      // габариты на виде: по каждой оси — ребро коробки на контуре (снизу и слева)
+      const dims = [];
+      if (opts.dims) {
+        const C = xy(box.getCenter(new THREE.Vector3())), ax = ['x', 'y', 'z'];
+        ax.forEach((k, i) => {
+          const [p, q] = ax.filter(a => a !== k); let best = null;
+          for (const a of ['min', 'max']) for (const c of ['min', 'max']) {
+            const v = new THREE.Vector3(); v[p] = box[a][p]; v[q] = box[c][q];
+            v[k] = box.min[k]; const A = xy(v); v[k] = box.max[k]; const E = xy(v), mx = (A[0] + E[0]) / 2, my = (A[1] + E[1]) / 2, w = i === 1 ? -mx : my;
+            if (!best || w > best.w + 1e-6) best = { w, a: A, b: E, m: [mx, my] };
+          }
+          const L = Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1]); if (L < 4) return;
+          let o = [-(best.b[1] - best.a[1]) / L, (best.b[0] - best.a[0]) / L]; if (o[0] * (best.m[0] - C[0]) + o[1] * (best.m[1] - C[1]) < 0) o = [-o[0], -o[1]];
+          dims.push({ a: best.a, b: best.b, o, t: rmm([s.x, s.y, s.z][i]) });
+        });
+      }
+      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec, ops, dims };
     };
     return this._withShotCanvas(size, () => {
       try { return blocks.map(one); } finally {

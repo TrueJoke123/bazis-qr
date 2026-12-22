@@ -37,6 +37,14 @@ const I = {
   help: SVG('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'),
   globe: SVG('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'),
   qr: SVG('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M8 8h3v3H8zM13 13h3v3h-3zM14 8h2v2M8 14h2v2"/>'),
+  sun: SVG('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'),
+  fac: SVG('<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18" stroke-dasharray="2.5 2"/><path d="m3 21 18-18"/>'),
+  names: SVG('<path d="M4 4h9l7 7-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.3"/>'),
+  call: SVG('<path d="M4 20 12 11"/><circle cx="4.5" cy="19.5" r="1.4"/><rect x="11" y="4" width="10" height="7" rx="1.5"/>'),
+  asm: SVG('<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M12 2v7M9 6.5l3 3 3-3"/>'),
+  cross: SVG('<path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>'),
+  tour: SVG('<circle cx="13" cy="4.5" r="2"/><path d="m9 21 2.5-6 3 2.5V21M11.5 15l1-6-4 2v3M12.5 9l2.5 3 3 .5"/>'),
+  photo: SVG('<path d="M4 8h3.5L9 5.5h6L16.5 8H20a1.5 1.5 0 0 1 1.5 1.500V18a1.5 1.5 0 0 1-1.5 1.500H4A1.5 1.5 0 0 1 2.5 18V9.500A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.3" r="3.6"/>'),
   up: SVG('<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>'),
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,6 +70,16 @@ export function start(hooks) {
   setTimeout(() => checkUpdate(false), 4000);
 }
 
+// Левый столбик в 3D: ключ, кнопка сайта, значок, подпись, полное название
+const SIDE = [
+  ['ruler', '#bRuler', I.ruler, 'Линейка', 'Линейка'],
+  ['fac', '#bFacade', I.fac, 'Фасады', 'Скрыть фасады'],
+  ['names', '#bNames', I.names, 'Блоки', 'Наименование блоков'],
+  ['call', '#bCallout', I.call, 'Выноска', 'Выноска'],
+  ['asm', '#bBuild', I.asm, 'Сборка', '3D-сборка'],
+  ['cross', '#bNav', I.cross, 'Виды', 'Крестик видов'],
+  ['tour', '#bTour', I.tour, 'Прогулка', 'Экскурсия'],
+];
 // ------------------------------------------------------------------ панели
 function build() {
   const top = document.createElement('div'); top.id = 'kTop'; top.className = 'ktop';
@@ -71,6 +89,7 @@ function build() {
     <div class="kttl" id="kTtl" hidden><small>KONTUR</small><b>Смета и Детали</b><span id="kSub"></span></div>
     <span class="ksp"></span><div id="kTick"></div>
     <button class="kb ksq" id="kSmeta" aria-label="Смета и детали">${I.doc}</button>
+    <button class="kb ksq" id="kStyle" aria-label="Оформление: тема и цвета">${I.sun}</button>
     <button class="kb ksq" id="kShare" aria-label="Поделиться">${I.share}</button>
     <button class="kb ksq" id="kSearch" aria-label="Поиск">${I.search}</button>
     <span class="ksoc" id="kSoc"></span>`;
@@ -83,6 +102,7 @@ function build() {
     if (same && history.length > 1) history.back(); else location.href = './?my=1';
   };
   $('#kSmeta').onclick = () => H.showTab(H.isAdmin() ? 'smeta' : 'parts');
+  $('#kStyle').onclick = openStyle;
   $('#kShare').onclick = () => click('#shareBtn');
   $('#kMenu').onclick = navMenu;
   redrawTicker();
@@ -98,39 +118,42 @@ function build() {
   tabs.onclick = e => { const b = e.target.closest('[data-t]'); if (b) H.showTab(b.dataset.t); };
 
   const side = document.createElement('div'); side.id = 'kSide'; side.className = 'kside';
-  side.innerHTML = `<button data-k="iso" aria-label="3D-вид">${I.cube}<i>3D</i></button>
-    <button data-k="ruler" aria-label="Линейка">${I.ruler}</button>
-    <button data-k="layers" aria-label="Блоки и детали">${I.layers}</button>
-    <button data-k="style" aria-label="Оформление">${I.mat}</button>`;
+  side.innerHTML = SIDE.map(([k, , ic, n, full]) => `<button data-k="${k}" aria-label="${full}">${ic}<i>${n}</i></button>`).join('');
   document.body.appendChild(side);
   side.onclick = e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
-    const k = b.dataset.k;
-    if (k === 'iso') { click('#navPad [data-view="iso"]'); click('#bFit') || 0; }
-    if (k === 'ruler') { click('#bRuler'); H.toast(H.viewer && H.viewer.measuring ? 'Линейка: нажмите две точки на модели' : 'Линейка выключена'); }
-    if (k === 'layers') click('#bObj');
-    if (k === 'style') openStyle();
+    const k = b.dataset.k, s = SIDE.find(x => x[0] === k);
+    click(s[1]);
+    if (k === 'ruler') H.toast(H.viewer && H.viewer.measuring ? 'Линейка: нажмите две точки на модели' : 'Линейка выключена');
+    syncBar();
   };
 
   const info = document.createElement('div'); info.id = 'kInfo'; info.className = 'kinfo';
   document.body.appendChild(info);
 
   const bar = document.createElement('nav'); bar.id = 'kBar'; bar.className = 'kbar';
-  bar.innerHTML = `<button data-b="expl">${I.expl}<span>Разнести</span></button>
+  bar.innerHTML = `<button data-b="works">${I.folder}<span>Работы</span></button>
     <button data-b="dims">${I.dims}<span>Размеры</span></button>
-    <button data-b="xray">${I.xray}<span>Стиль</span></button>
-    <button data-b="view">${I.view}<span>Вид</span></button>
+    <button data-b="render" class="khome">${I.photo}<span>Рендер</span></button>
+    <button data-b="obj">${I.layers}<span>Объекты</span></button>
     <button data-b="more">${I.more}<span>Ещё</span></button>`;
   document.body.appendChild(bar);
   bar.onclick = e => {
     const b = e.target.closest('[data-b]'); if (!b) return;
     const k = b.dataset.b;
-    if (k === 'expl') { const r = $('#explode'); if (!r) return; r.value = +r.value > 0 ? 0 : 60; r.dispatchEvent(new Event('input', { bubbles: true })); }
-    if (k === 'dims') click('#bDims');
+    if (k === 'works') {                       // модели этой же папки; нет списка (чужая ссылка, одна модель) — страница «Мои работы»
+      if (root.classList.contains('k-wks')) return PANELS.works.off();
+      if (!$('#wbList') || !$('#wbList').children.length) { location.href = './?my=1'; return; }
+      if ($('#worksBar').hidden) click('#wbShow');
+      root.classList.add('k-wks');
+      const cur = $('#wbList .on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+    }
+    if (k === 'dims') click('#bDimPanel');
+    if (k === 'render') click('#bRender');
+    if (k === 'obj') click('#bObj');
     if (k === 'xray') sheet(`<h3>Вид изделия</h3>${[...document.querySelectorAll('#modeSeg button')].map(x => `<button data-m="${x.dataset.mode}" class="${x.classList.contains('on') ? 'on' : ''}">${x.querySelector('svg').outerHTML}<span>${x.querySelector('.tx').textContent}</span></button>`).join('')}`, box => {
       box.onclick = q => { const z = q.target.closest('[data-m]'); if (z) { closeSheet(); click(`#modeSeg [data-mode="${z.dataset.m}"]`); } };
     });
-    if (k === 'view') click('#bNav');
     if (k === 'more') {
       const on = root.classList.toggle('k-more'), dock = $('#tab-3d .dock');
       if (on && dock && !dock.classList.contains('open')) click('#bMore');   // сразу весь список, без второго «⋮»
@@ -191,6 +214,7 @@ function langSheet() {
 // В 3D открыта одна панель: новая закрывает прежнюю, иначе на телефоне они ложатся друг на друга.
 const PANELS = {
   more: { on: () => root.classList.contains('k-more'), off: () => root.classList.remove('k-more') },
+  works: { on: () => root.classList.contains('k-wks'), off: () => { root.classList.remove('k-wks'); if (!$('#worksBar').hidden) click('#wbHide'); } },
   view: { on: () => { const p = $('#navPad'); return !!p && getComputedStyle(p).display !== 'none'; }, off: () => click('#bNav') },
   obj: { on: () => visible($('#objPanel')), off: () => click('#objClose') },
   dim: { on: () => visible($('#dimPanel')), off: () => click('#dimClose') },
@@ -198,6 +222,7 @@ const PANELS = {
 };
 let wasOpen = [];
 function onePanel() {
+  if (root.classList.contains('k-wks') && $('#worksBar').hidden) root.classList.remove('k-wks');   // закрыли кнопкой «‹»
   let open = Object.keys(PANELS).filter(k => PANELS[k].on());
   if (open.length > 1) {
     const fresh = open.filter(k => !wasOpen.includes(k)), keep = fresh[fresh.length - 1] || open[open.length - 1];
@@ -205,7 +230,7 @@ function onePanel() {
     open = Object.keys(PANELS).filter(k => PANELS[k].on());
   }
   wasOpen = open;
-  root.classList.toggle('k-panel', open.length > 0);
+  root.classList.toggle('k-panel', open.some(k => k !== 'view'));   // крестик видов маленький: левый столбик при нём остаётся
   // Режимы на весь экран: обзор, 3D-сборка, экскурсия, рендер — свои кнопки приложения прячем
   root.classList.toggle('k-full', !!document.querySelector('#canvas .b3d, #tab-3d .rvw, .view3d.touring') || !!document.querySelector('.photo-dlg:not([hidden]):not(.min)'));
 }
@@ -233,8 +258,9 @@ function sync() {
   root.classList.toggle('k-docs', docs);
   root.classList.toggle('k-home', home);
   root.classList.toggle('k-works', works);
-  if (d3) onePanel(); else { root.classList.remove('k-more', 'k-panel', 'k-full'); wasOpen = []; }
+  if (d3) onePanel(); else { root.classList.remove('k-more', 'k-panel', 'k-full', 'k-wks'); wasOpen = []; }
   $('#kSmeta').hidden = !d3 || H.client;   // ссылка для клиента — только 3D
+  $('#kStyle').hidden = !d3;
   $('#kShare').hidden = !(d3 || docs) || !visible($('#shareBtn'));
   $('#kSearch').hidden = !(works || (docs && H.tab === 'parts'));
   $('#kSoc').hidden = !home;
@@ -260,12 +286,17 @@ function sync() {
 }
 
 function syncBar() {
-  const r = $('#explode'), x = $('#modeSeg button.on'), dm = $('#bDims'), np = $('#navPad');
+  const dm = $('#bDims');
   const set = (k, on) => { const b = document.querySelector(`#kBar [data-b="${k}"]`); if (b) b.classList.toggle('on', !!on); };
-  set('expl', r && +r.value > 0); set('xray', x && x.dataset.mode !== 'color'); set('dims', dm && dm.classList.contains('on'));
-  set('view', np && !np.hidden && getComputedStyle(np).display !== 'none' && $('#bNav')?.classList.contains('on'));
+  set('works', root.classList.contains('k-wks')); set('obj', PANELS.obj.on());
+  set('dims', PANELS.dim.on() || (dm && dm.classList.contains('on')));
   set('more', root.classList.contains('k-more'));
-  const ru = document.querySelector('#kSide [data-k="ruler"]'); if (ru) ru.classList.toggle('on', !!(H.viewer && H.viewer.measuring));
+  { const b = document.querySelector('#kBar [data-b="render"]'), t = $('#bRender'); if (b) b.classList.toggle('koff', !t || t.hidden); }
+  for (const [k, sel] of SIDE) {               // кнопка сайта скрыта (например, у клиента) — нет её и здесь
+    const b = document.querySelector(`#kSide [data-k="${k}"]`), t = $(sel); if (!b) continue;
+    b.hidden = !t || t.hidden;
+    b.classList.toggle('on', k === 'ruler' ? !!(H.viewer && H.viewer.measuring) : !!t && t.classList.contains('on'));
+  }
 }
 
 // Вкладки «Сметы и Деталей»: как на эскизе — Детали, Спецификация, Сборка, Чек-лист, Бирки (+ Смета у админа, раскрой и бланки).
@@ -482,6 +513,12 @@ export async function checkUpdate(manual) {
 
 // Точки загрузки, как на сайте, пока открывается другая страница (WebView до загрузки показывает пустой экран).
 function pageDots() {
+  // Точки первого показа (#kBoot в index.html) убираем, когда на странице уже что-то есть
+  const boot = $('#kBoot'), t0 = Date.now();
+  if (boot) { const t = setInterval(() => {
+    const h = $('#home'), ready = document.body.classList.contains('has-model') || (h && !h.hidden && h.children.length);
+    if (ready || Date.now() - t0 > 12000) { clearInterval(t); boot.remove(); }
+  }, 60); }
   const show = () => {
     if ($('#kLoad')) return;
     const d = document.createElement('div'); d.id = 'kLoad'; d.className = 'kload';

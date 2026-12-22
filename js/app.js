@@ -1,5 +1,5 @@
 import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl, kitText } from './model.js';
-import { drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
+import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
 import { renderDetail, renderBlank } from './sheets.js';
@@ -978,6 +978,11 @@ function landing() {
     <p class="hint"><a href="prosmotr-bazis.html">Онлайн-просмотрщик для Базис-Мебельщика: как это работает</a></p>
     <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
       <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт KONTUR в Базисе после выгрузки.</p></div>
+    <div class="appcard glass"><img src="icons/icon-192.png" alt="" width="64" height="64">
+      <div><b>Приложение KONTUR для телефона</b>
+        <p>Модели в 3D, смета, детали и сканер QR — в кармане.</p>
+        <p class="acb"><a class="btn grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать для Android</span></a></p>
+        <small><b>Android:</b> откройте скачанный файл и разрешите установку. <b>iPhone:</b> откройте этот сайт в Safari → «Поделиться» → «На экран „Домой“».</small></div></div>
     <div class="feats">
       <div class="feat" style="animation-delay:.2s"><span class="ic">${ICON.cube}</span><b>3D как в Базисе</b><span>Текстуры и цвета материалов, выборки на фасадах, зеркала, режим «Рентген».</span></div>
       <div class="feat" style="animation-delay:.28s"><span class="ic">${ICON.share}</span><b>Ссылка для клиента</b><span>QR-картинка и ссылка: клиент крутит модель на телефоне без лишних деталей.</span></div>
@@ -1773,10 +1778,16 @@ function initTips() {
   };
   const show = el => {
     const text = el.dataset.tip; if (!text) return;
-    tip.textContent = text; tip.hidden = false;
+    tip.textContent = text; tip.hidden = false; tip.style.left = '0'; tip.style.maxWidth = innerWidth > 900 && el.closest('#tabMenu') ? '250px' : '';
     const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
     let x = r.left + r.width / 2 - w / 2, y = r.bottom + 10;
     if (y + h > innerHeight - 8) y = r.top - h - 10;
+    const menu = el.closest('#tabMenu');               // открытый список документов: подсказка справа от него, строки не закрывает
+    if (menu) {
+      const m = menu.getBoundingClientRect();
+      x = m.right + 10 + w <= innerWidth - 8 ? m.right + 10 : m.left - w - 10;
+      y = Math.max(8, Math.min(innerHeight - h - 8, r.top + r.height / 2 - h / 2));
+    }
     x = Math.max(8, Math.min(innerWidth - w - 8, x));
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
     requestAnimationFrame(() => tip.classList.add('show'));
@@ -1822,8 +1833,8 @@ function tabMenu(on) {
   const m = $('#tabMenu'), b = $('#tabMore');
   m.hidden = !on; b.setAttribute('aria-expanded', on ? 'true' : 'false');
   if (!on) return;
-  const r = b.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
-  m.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  const r = b.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, side = innerWidth > 900 && matchMedia('(hover: hover)').matches ? 270 : 8;   // справа — место под подсказку
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - w - side)) + 'px';
   m.style.top = (r.bottom + 8 + h > innerHeight && r.top > h + 16 ? r.top - h - 8 : r.bottom + 8) + 'px';
 }
 function showTab(t) {
@@ -2522,6 +2533,12 @@ async function openModel(id, opts = {}) {
     $('#canvas').innerHTML = '';
     await loadStep(84, 96, 'Фурнитура и крепёж…');
     viewer = new Viewer($('#canvas'), model, p => pick(p));
+    openHook.fn = p => {                          // открывание фасадов на эскизах: галочки — в «Вид чертежей» сборочного
+      let c = {}; try { c = JSON.parse(localStorage.getItem('bqr-asm')) || {}; } catch { /* по умолчанию включено */ }
+      const op = c.opn !== false, tip = c.tip !== false; if (!op && !tip) return null;
+      const o = viewer.partOpen(p); if (!o || !((op && o.type) || (tip && o.tip))) return null;
+      return { ...o, ...(op ? {} : { l: [], ring: null }), tip: tip && o.tip };
+    };
     window.profi3d = viewer; // для отладки в консоли
     // Дверь открыли двойным щелчком в 3D — обновить надпись кнопки в открытой карточке.
     viewer.onMover = m => {
@@ -3104,7 +3121,7 @@ async function adminPage() {
     </section>`;
   };
 
-  $('#home').innerHTML = `<div class="doc">
+  $('#home').innerHTML = `<div class="doc admdoc">
     <div class="homehead"><div><small>Администратор</small><h1>Управление</h1></div><span class="sp"></span><a class="btn" href="./?my=1" style="text-decoration:none">${ICON.list}<span>Мои работы</span></a></div>
     <div class="statrow">
       <div class="stat"><b>${totalVisits}</b><span>всего заходов</span></div>
@@ -3752,7 +3769,9 @@ function supportDialog() {
       try {
         if (f.who.value.trim()) saveName(f.who.value.trim());
         if (picked.length) btn.querySelector('.btxt').textContent = 'Загружаем файлы…';
-        await api.sendSupport({ name: f.who.value, contact: f.contact.value, body: f.body.value, page: location.href, files: picked });
+        // логин добавляем к имени: он попадёт и в уведомление администраторам
+        const nm = f.who.value.trim(), name = me && nm !== me.login ? (nm ? nm.slice(0, 60 - 11 - me.login.length) + ' (логин: ' + me.login + ')' : me.login) : nm;
+        await api.sendSupport({ name, contact: f.contact.value, body: f.body.value, page: location.href, files: picked });
         closeDialog(); toast('✓ Сообщение отправлено. ' + (me ? 'Ответ придёт в уведомления (колокольчик).' : 'Мы свяжемся с вами.'), 5000);
       } catch (x) { err.textContent = dbErr(x); btn.disabled = false; btn.querySelector('.btxt').textContent = 'Отправить'; }
     };
@@ -3762,8 +3781,16 @@ async function supportAdminList(root) {
   root.innerHTML = '<p class="muted">Загружаем…</p>';
   let rows = [];
   try { rows = await api.listSupport(); } catch (x) { root.innerHTML = `<p class="muted">${esc(dbErr(x))}</p>`; return; }
+  // Кто написал: логин при регистрации (по аккаунту), рядом — имя, которое человек указал сам
+  const who = {}; try { for (const u of await api.listUsers()) who[u.id] = u; } catch { /* останется имя из обращения */ }
+  const whoOf = r => {
+    const u = r.author && who[r.author], nm = String(r.name || '').replace(/ \(логин: .*\)$/, '');
+    if (!u) return `<b>${esc(r.name || 'Гость')}</b>`;
+    const extra = [...new Set([u.first_name, nm])].filter(x => x && x !== u.login).join(' · ');
+    return `<b title="Логин, указанный при регистрации">${esc(u.login)}</b>${extra ? ` <span class="uname">${esc(extra)}</span>` : ''}`;
+  };
   root.innerHTML = rows.length ? rows.map(r => `<section class="folder sup" data-id="${r.id}">
-      <h2><b>${esc(r.name || 'Гость')}</b>${r.reply ? '<span class="badge adm">отвечено</span>' : '<span class="badge blk">новое</span>'}
+      <h2>${whoOf(r)}${r.reply ? '<span class="badge adm">отвечено</span>' : '<span class="badge blk">новое</span>'}
         <small>${fmtWhen(r.created_at)}${r.contact ? ' · ' + esc(r.contact) : ''}</small>
         <button type="button" class="supdel" data-del="${r.id}" title="Удалить обращение">🗑</button></h2>
       <div class="nb">${br(r.body)}</div>

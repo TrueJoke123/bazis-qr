@@ -56,6 +56,7 @@ export function declutter(sheet) {
     // группа g.dmg двигается целиком, только если её надпись повёрнута поперёк сдвига; иначе — один текст
     const el = it.el.tagName.toLowerCase() === 'g' && it.el.querySelectorAll('text').length === 1 ? it.t : it.el;
     shift(el, best[0] * k, best[1] * k);
+    if (el === it.t && it.el.classList.contains('otip')) { const l = it.el.querySelector('line'); l.setAttribute('x1', (+l.getAttribute('x1') + best[0] * k).toFixed(2)); l.setAttribute('y1', (+l.getAttribute('y1') + best[1] * k).toFixed(2)); }   // выноска — за надписью
     placed.push(best[2]); moved++;
   }
   return moved;

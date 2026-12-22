@@ -908,7 +908,7 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sc-body.solo .sc-view { height: 146mm; }
 /* Листы сборочного печатаются альбомным A4 всегда (и по Ctrl+P) — именованная страница, другие вкладки не трогает */
 @page asm { size: A4 landscape; margin: 7mm; }
-@media print { .sc-sheet { page: asm; } }
+@media print { .sc-sheet, .sc-zw, body:has(#tab-assembly:not([hidden]) .sc-sheet) { page: asm; } }
 /* Листы деталей, «Деталировка», бланки стекла и зеркал (js/sheets.js) */
 .sc-ruler { position: absolute; left: -9999px; top: 0; visibility: hidden; }
 .sc-body.part { grid-template-columns: 155mm 105mm; }
@@ -1737,7 +1737,7 @@ svg.cutsec .dt.l { text-anchor: start; }
 /* Раскрой: чёрные цифры в полях настроек, фигурные детали, остатки, итоги листа */
 .cutset input:not([type=checkbox]), .cutset select, .cut-sdir select { color: #111; background: #fff; border: 1px solid #9aa; border-radius: 6px; }
 .cut-svg rect.cut-fig { fill: none; stroke: #1e3f9e; }
-.cut-svg text.cut-figt { fill: #1e3f9e; font-weight: 700; }
+.cut-svg text.cut-figt { fill: #1e3f9e; font-weight: 700; text-anchor: end; }
 .cut-svg text.cut-offt { fill: #5b6470; }
 .cut-sdir { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; font-size: 13px; color: #333; }
 .cut-list .cut-tot { margin-top: 6px; }
@@ -1929,3 +1929,81 @@ table.sct.pd { display: table; }
 .pp small { display: block; color: var(--muted); margin: 4px 0; }
 @media (max-width: 760px) { .pp { flex-direction: column; } .pp-p { width: auto; height: 52%; border-left: 0; border-top: 1px solid var(--line); } .pp-h { padding: 6px 12px; } }
 .dev { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } .dev i { font-style: normal; font-size: 24px; } .dev div { flex: 1; min-width: 0; } .dev small { display: block; color: var(--muted); } .dev.cur small { color: var(--accent); } .devs [data-all] { width: 100%; justify-content: center; margin-top: 8px; }
+
+#kBoot { display: none; }
+html.kapp #kBoot { display: flex; }
+
+/* 2026-12-22, список из 30 пунктов. Кнопка документов в режиме «Надписи», список в режиме «Значки» — с надписями */
+:root[data-ui="text"] #tabMore .ic { display: inline-flex; }
+:root[data-ui="text"] #tabMore .tx:empty { display: inline; }
+:root[data-ui="text"] #tabMore .tx:empty::before { content: 'Документы'; }
+:root[data-ui="icons"] #tabMenu .tx { display: inline; }
+/* «Управление» — на всю ширину страницы */
+.doc.admdoc { max-width: none; padding-left: clamp(14px, 2.2vw, 44px); padding-right: clamp(14px, 2.2vw, 44px); }
+.admdoc .statrow { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.admdoc .ugrpl, .admdoc #admSupport { grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); align-items: start; }
+.admdoc #admSupport:not([hidden]) { display: grid; gap: 14px; margin-top: 14px; }
+.admdoc .ugrpl { display: grid; gap: 12px; }
+.admdoc .ugrp.shut .ugrpl { display: none; }
+.admdoc .ucard:not(.shut) .mlist { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.admdoc .mlist { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+/* приложение для телефона на главной (для тех, кто ещё не вошёл) */
+.appcard { display: flex; gap: 18px; align-items: center; max-width: 620px; margin: 26px auto 0; padding: 18px 20px; border-radius: 20px; text-align: left; }
+.appcard img { flex: none; border-radius: 16px; }
+.appcard b { font-size: 17px; } .appcard small b { font-size: inherit; }
+.appcard p { margin: 4px 0 10px; } .appcard small { color: var(--muted); line-height: 1.45; display: block; }
+.kapp .appcard { display: none; }
+@media (max-width: 520px) { .appcard { flex-direction: column; text-align: center; } }
+
+/* Чертежи: лист в своей рамке (js/sheetzoom.js) — увеличивается сам, соседние стоят на месте */
+.sc-zw { position: relative; touch-action: pan-x pan-y; }
+.sc-zw.on { margin: 0 auto; overflow: hidden; box-shadow: 0 4px 24px #0002; }
+.sc-zw.on > .sc-sheet { position: absolute; left: 0; top: 0; margin: 0; transform-origin: 0 0; box-shadow: none; }
+.sc-zw.zoomed { outline: 2px solid var(--neon, #a855f7); cursor: grab; }
+.sc-zw.zoomed:active { cursor: grabbing; }
+.szoom span { cursor: default; }
+@media print {
+  .sc-zw, .sc-zw.on { display: block; width: auto !important; height: auto !important; overflow: visible; outline: 0; box-shadow: none; margin: 0; }
+  .sc-zw.on > .sc-sheet { position: relative; transform: none !important; }
+  .sc-zw:not(:last-child) > .sc-sheet { break-after: page; page-break-after: always; }
+}
+/* «Редактировать» — рамка в цвет темы */
+.annbar .annedit { border: 2px solid var(--neon, #a855f7); box-shadow: 0 0 10px color-mix(in srgb, var(--neon, #a855f7) 45%, transparent); }
+.annbar .annedit.on { border-color: var(--neon, #a855f7); }
+/* Размеры на чертежах — пунктиром, размер паза — его цветом */
+.fv .fvd line:not(.ext) { stroke-dasharray: 7 4; }
+.fv .fvd line:not(.ext)[x1] { stroke-width: 1px; }
+svg.cutsec .dm { stroke-dasharray: 1.1 .7; }
+svg.cutplan .slot .dm { stroke: #e8590c; stroke-width: .28; }
+svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
+.asm-doc svg.drw .dml, .sc-sheet svg.drw .dml { stroke-dasharray: var(--dd); }
+/* Вид: габариты, открывание фасадов, названия деталей */
+.sc-view svg.op, .sc-view svg.vd { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sc-view svg.vd line { stroke: #1e5fd6; stroke-width: .2; stroke-dasharray: 1.2 .8; }
+.sc-view svg.vd line.s { stroke-dasharray: none; stroke-width: .16; } .sc-view svg.vd line.ext { stroke: #8aa6d8; stroke-width: .1; }
+.sc-view svg.vd text { fill: #1e3f9e; text-anchor: middle; font-family: var(--gost); font-weight: 700; paint-order: stroke; stroke: #fff; stroke-width: .5; }
+.sc-sheet { --op: #0b7a55; } .bw .sc-sheet { --op: #111; }
+.sc-view svg.op line, .sc-view svg.op circle { stroke: var(--op); stroke-width: .16; fill: none; }
+.sc-view svg.op g.opi line { stroke-dasharray: 1.1 .8; }
+.sc-view svg.op circle.fd { fill: var(--op); stroke: none; }
+.sc-view svg.op g.otip line { stroke-width: .1; }
+.sc-view svg.op text { fill: var(--op); font-family: var(--gost); font-weight: 700; paint-order: stroke; stroke: #fff; stroke-width: .45; }
+.sc-view svg.co g circle.nm { stroke: none; }
+.fv .fvo line, .fv .fvo circle { stroke: var(--op, #0b7a55); stroke-width: 1px; fill: none; vector-effect: non-scaling-stroke; }
+.fv .fvo .opi line { stroke-dasharray: 8 5; } .fv .fvo circle.fd { fill: var(--op, #0b7a55); }
+.fv .fvt text { fill: var(--op, #0b7a55); text-anchor: middle; font-family: var(--gost); font-weight: 700; paint-order: stroke; stroke: #fff; stroke-width: 6px; }
+.fv .fvb path.flr { fill: none; stroke: #1b1f24; stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
+.fv .fvb rect.bodyr { stroke-width: .7px; fill: #fafafa; }
+.sc-front.two { gap: 4mm; } .sc-front.two svg.fv { width: calc(50% - 2mm); }
+.cut-svg line.cut-edge { stroke: #c4101f; } .cut-svg line.cut-edge2 { stroke: #fff; stroke-linecap: butt; }
+/* Титульный: материал, фурнитура, виды */
+.ttx { margin: 8px 0; } .ttx textarea { width: 100%; max-width: 620px; display: block; margin-top: 6px; }
+.ttx .ttl { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; max-height: 190px; overflow: auto; }
+.ttx input[type=number] { width: 70px; } .ttv { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 6px; }
+.tt-lists { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8mm; border-top: 1px solid #222; padding-top: 2mm; }
+.tt-lists h3 { font-size: 14px; margin: 0 0 1mm; } .tt-lists ul { margin: 0; padding: 0 0 0 4mm; columns: 2; column-gap: 6mm; font-size: 12px; line-height: 1.25; }
+.tt-lists li { break-inside: avoid; overflow-wrap: anywhere; } .tt-lists.sm ul { font-size: 9.5px; }
+.tt-pic .sc-view { height: 138mm; width: auto; max-width: 100%; border: 0; }
+.sc-title.ls .tt-pic { height: 108mm; } .sc-title.ls .tt-pic img { max-height: 108mm; } .sc-title.ls .tt-pic .sc-view { height: 106mm; } .sc-title.ls .tt-pic .sc-view img { max-height: none; }
+.tt-pic .sc-view img { max-width: none; max-height: none; }
+.sc-title.ls .tt-main h1 { margin-bottom: 3mm; } .sc-title.ls .tt-main .sct td { padding: .8mm 2mm; } .sc-title.ls .tt-qr { margin-top: 3mm; }

@@ -191,8 +191,8 @@ function sheetSvg(bin, SL, SW, cfg, color) {
     const x = t + u.x, y = t + u.y, sz = `${fmtL(u.r ? u.W : u.L)}×${fmtL(u.r ? u.L : u.W)}`, f = Math.min(fs, u.h * 0.32, u.w / Math.max(4, sz.length) * 1.6);
     s += `<g data-pid="${esc(pidOf(u.p))}" data-r="${u.r ? 1 : 0}"><rect x="${x}" y="${y}" width="${u.w}" height="${u.h}" fill="${color}"/>`;
     // кромка: красная полоса вдоль кромлённой стороны (Д — длинные, Ш — короткие)
-    const ew = Math.max(4, fs * 0.1), side = edgeSides(u.p);
-    const seg = (x1, y1, x2, y2) => `<line class="cut-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${ew}"/>`;
+    const ew = Math.max(9, fs * 0.26), side = edgeSides(u.p);
+    const seg = (x1, y1, x2, y2) => `<line class="cut-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${ew}"/><line class="cut-edge2" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${ew * 0.42}" stroke-dasharray="${ew * 1.6} ${ew * 1.6}"/>`;
     const o = ew / 2, X0 = x + o, X1 = x + u.w - o, Y0 = y + o, Y1 = y + u.h - o;
     for (const sd of side) {
       const q = u.r ? { b: 'R', t: 'L', l: 'T', r: 'B' }[sd] : { b: 'B', t: 'T', l: 'L', r: 'R' }[sd];
@@ -202,7 +202,7 @@ function sheetSvg(bin, SL, SW, cfg, color) {
     if (f >= 10) s += `<text x="${x + u.w / 2}" y="${y + u.h / 2 - f * 0.15}" font-size="${f.toFixed(0)}">№${esc(u.p.n ?? '')}</text><text x="${x + u.w / 2}" y="${y + u.h / 2 + f * 0.95}" font-size="${(f * 0.8).toFixed(0)}">${sz}</text>`;
     const fg = figOf(u.p);
     if (fg) s += `<rect class="cut-fig" x="${x + ew}" y="${y + ew}" width="${Math.max(0, u.w - 2 * ew)}" height="${Math.max(0, u.h - 2 * ew)}" stroke-width="${ew * 0.8}" stroke-dasharray="${ew * 4} ${ew * 2.5}"/>` +
-      (f >= 10 ? `<text class="cut-figt" x="${x + u.w - f * 0.3}" y="${y + f * 1.1}" font-size="${(f * 0.75).toFixed(0)}" text-anchor="end">${fg}</text>` : '');
+      (f >= 10 ? `<text class="cut-figt" x="${x + u.w - ew * 2.2}" y="${y + ew * 2 + f * 0.75}" font-size="${(f * 0.75).toFixed(0)}" text-anchor="end">${fg}</text>` : '');
     s += '</g>';
   }
   for (const o of bin.off || []) {
@@ -238,7 +238,7 @@ export function renderCutting(root, model, meta = {}) {
   let n = 1;
   const pages = [`<section class="sheet sc-sheet">${head(n, 'Раскрой: ' + model.name, subM)}
     <div class="sc-tabs"><h3>Сводка по материалам</h3><table class="sct"><thead><tr><th>Материал</th><th>Лист, мм</th><th>Деталей</th><th>Листов</th><th>Детали, м²</th><th>Использование</th><th>Кромка, м</th><th>Длина реза, м</th></tr></thead><tbody>${rows || '<tr><td colspan="8">Нет деталей для раскроя</td></tr>'}</tbody></table>
-    <p class="cut-n">Размеры деталей — ${parts[0] && parts[0]._list ? 'из списка' : 'из Базиса'} (длина × ширина, фигурные детали — по габариту, отмечены пунктиром: «фиг.» — криволинейная или с вырезом, «фрез.» — с фрезеровкой или пазом). Кромка — красная полоса по стороне детали. Длина реза — сумма резов листа, общий рез соседних деталей считается один раз. Проверьте раскрой перед распилом: направление текстуры учитывается только запретом поворота.</p></div>
+    <p class="cut-n">Размеры деталей — ${parts[0] && parts[0]._list ? 'из списка' : 'из Базиса'} (длина × ширина, фигурные детали — по габариту, отмечены пунктиром: «фиг.» — криволинейная или с вырезом, «фрез.» — с фрезеровкой или пазом). Кромка — толстая полоса с белым пунктиром по стороне детали. Длина реза — сумма резов листа, общий рез соседних деталей считается один раз. Проверьте раскрой перед распилом: направление текстуры учитывается только запретом поворота.</p></div>
     <div class="sc-foot">${n} / ${total}</div></section>`];
   const DIRS = [['both', 'Вдоль + поперёк'], ['along', 'Вдоль'], ['across', 'Поперёк']], dName = d => (DIRS.find(x => x[0] === d) || DIRS[0])[1].toLowerCase();
   for (const r of res) r.bins.forEach((b, i) => {
@@ -261,7 +261,7 @@ export function renderCutting(root, model, meta = {}) {
         <label>Обрезка края, мм <input type="number" data-k="trim" value="${cfg.trim}" min="0" max="100" style="width:60px"></label>
         <label class="chk"><input type="checkbox" data-k="rot"${cfg.rot ? ' checked' : ''}> Можно поворачивать детали (для всех)</label>
         <label>Направление кроя <select data-k="dir">${[['both', 'Вдоль + поперёк'], ['along', 'Вдоль'], ['across', 'Поперёк']].map(([v, t]) => `<option value="${v}"${cfg.dir === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label></div>
-      <p class="muted" style="margin:4px 0">Щёлкните деталь на карте кроя — она повернётся на 90°; ещё щелчок — вернётся. Красная полоса по краю детали — кромка.${Object.keys(cfg.prot || {}).length ? ` Повёрнуто вручную: ${Object.keys(cfg.prot).length} — <a href="#" id="cutProtReset">сбросить</a>.` : ''}</p>
+      <p class="muted" style="margin:4px 0">Щёлкните деталь на карте кроя — она повернётся на 90°; ещё щелчок — вернётся. Толстая полоса с белым пунктиром по краю детали — кромка (видна и в чёрно-белой печати).${Object.keys(cfg.prot || {}).length ? ` Повёрнуто вручную: ${Object.keys(cfg.prot).length} — <a href="#" id="cutProtReset">сбросить</a>.` : ''}</p>
       <div class="bl">${keys.map((k, i) => { const s = cfg.size[k]; return `<div><label class="chk"><input type="checkbox" data-m="${i}"${cfg.off.includes(k) ? '' : ' checked'}> ${esc(k)} (${groups.get(k).length} дет.)</label>
         <span class="muted">лист</span> <input type="number" data-sl="${i}" value="${s ? s.L : ''}" placeholder="${cfg.L}" style="width:72px"> × <input type="number" data-sw="${i}" value="${s ? s.W : ''}" placeholder="${cfg.W}" style="width:72px">
         <label class="chk" title="Снимите, если у материала есть текстура и детали нельзя поворачивать"><input type="checkbox" data-mr="${i}"${rotOf(k) ? ' checked' : ''}> поворот</label></div>`; }).join('')}</div>

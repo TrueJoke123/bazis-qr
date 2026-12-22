@@ -36,11 +36,12 @@
 .kapp.k-3d.k-more .view3d .dock { display: flex !important; position: fixed; left: 8px; right: 8px; bottom: calc(var(--kb) + 46px); top: auto; transform: none;
   flex-wrap: wrap; justify-content: center; max-height: 45vh; overflow: auto; z-index: 58; }
 .kapp.k-3d .card { bottom: calc(var(--kb) + 50px) !important; }
-.kapp.k-3d #kSide { display: flex; flex-direction: column; gap: 14px; position: fixed; z-index: 57; right: 12px; top: 50%; transform: translateY(-50%); }
-.kapp .kside button { position: relative; width: 50px; height: 50px; border-radius: 14px; display: grid; place-items: center; cursor: pointer;
+.kapp.k-3d #kSide { display: flex; flex-direction: column; gap: 7px; position: fixed; z-index: 57; left: 8px; top: calc(50% - 24px); transform: translateY(-50%); }
+.kapp .kside button { width: 54px; height: 50px; padding: 0; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer;
   background: var(--glass); border: 1px solid var(--glass-line); color: var(--ink); backdrop-filter: blur(10px); box-shadow: var(--shadow); }
 .kapp .kside button svg { width: 24px; height: 24px; }
-.kapp .kside button i { position: absolute; right: 5px; bottom: 3px; font: 700 10px/1 var(--gost); font-style: normal; }
+.kapp .kside button[hidden] { display: none; }
+.kapp .kside button i { font: 600 10.5px/1 var(--gost); font-style: normal; }
 .kapp .kside button.on, .kapp .kbar button.on { color: var(--kacc); border-color: color-mix(in srgb, var(--kacc) 60%, transparent); box-shadow: var(--glow, none); }
 .kapp.k-3d #kInfo { display: block; position: fixed; z-index: 56; left: 12px; right: 12px; bottom: calc(var(--kb) + 18px); text-align: center; color: var(--muted);
   font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
@@ -103,13 +104,14 @@
 .kapp .kwt { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: 14px; }
 .kapp .kwt button { flex: none; padding: 9px 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 600 15px/1 var(--gost); cursor: pointer; }
 .kapp .kwt button.on { color: var(--kacc); border-color: var(--kacc); box-shadow: var(--glow, none); background: color-mix(in srgb, var(--kacc) 10%, var(--panel)); }
-.kapp.k-works .mlist { display: grid; grid-template-columns: 1fr; gap: 14px; }
-.kapp.k-works .mcard { position: relative; padding: 12px; border-radius: 18px; }
+.kapp.k-works .mlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.kapp.k-works .mcard { position: relative; padding: 8px; border-radius: 16px; min-width: 0; }
+.kapp.k-works .kgrp { grid-column: 1 / -1; }
 .kapp.k-works .mcard .mcard-acts { display: none; }
-.kapp.k-works .mcard-link { display: grid; grid-template-columns: 108px 1fr; grid-auto-rows: min-content; column-gap: 14px; row-gap: 5px; padding: 0 0 38px; min-height: 108px; }
-.kapp.k-works .mcard-link > .mth, .kapp.k-works .mcard-link > .mi { grid-row: 1 / span 5; width: 108px; height: 108px; border-radius: 12px; overflow: hidden; margin: 0; }
+.kapp.k-works .mcard-link { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 0 0 42px; }
+.kapp.k-works .mcard-link > .mth, .kapp.k-works .mcard-link > .mi { width: 100%; height: auto; aspect-ratio: 4 / 3; box-sizing: border-box; border-radius: 11px; overflow: hidden; margin: 0 0 3px; }
 .kapp.k-works .mcard-link > .mth img { width: 100%; height: 100%; object-fit: cover; }
-.kapp.k-works .mcard-link > b { font-size: 17px; line-height: 1.2; }
+.kapp.k-works .mcard-link > b { font-size: 15.5px; line-height: 1.2; overflow-wrap: anywhere; }
 .kapp.k-works .mcard-link > .mo:empty { display: none; }
 .kapp.k-works .mcard-link small { font-size: 13px; color: var(--muted); }
 .kapp .kmeta { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -203,7 +205,7 @@
 .kapp.k-3d .dock .grp > .gbtn { justify-content: flex-start; min-height: 42px; }
 .kapp.k-3d .dock .grp .pop { position: static; transform: none; min-width: 0; width: 100%; box-sizing: border-box; box-shadow: none; animation: none; }
 .kapp.k-3d .bnpop { position: fixed !important; left: 8px !important; right: 8px !important; top: auto !important; bottom: calc(var(--kb) + 14px) !important; transform: none !important; max-height: 58vh; overflow: auto; z-index: 59; }
-.kapp.k-3d #navPad { bottom: calc(var(--kb) + 14px) !important; }
+.kapp.k-3d #navPad { bottom: calc(var(--kb) + 46px) !important; left: auto !important; right: 8px !important; }
 /* сканер */
 .kscan { position: fixed; inset: 0; z-index: 400; background: #000; color: #fff; }
 .kscan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -213,3 +215,22 @@
 .kscan.nocam p { bottom: 45%; }
 .kscan .kscb { position: absolute; left: 20px; right: 20px; bottom: calc(34px + env(safe-area-inset-bottom)); display: flex; gap: 12px; }
 .kscan .kscb button { flex: 1; height: 50px; border-radius: 14px; border: 1px solid rgba(255,255,255,.4); background: rgba(20,20,24,.75); color: #fff; font: 600 16px/1 var(--gost); }
+
+/* 2026-12-22, список из 30 пунктов: «Рендер» посередине, панель «Работы», точки и лампочка */
+.kapp .kbar button.khome { flex: 0 0 74px; }
+.kapp .kbar button.khome svg { width: 28px; height: 28px; padding: 10px; box-sizing: content-box; margin-top: -26px; border-radius: 50%;
+  background: var(--kacc); color: #fff; stroke: #fff; box-shadow: 0 4px 16px color-mix(in srgb, var(--kacc) 55%, transparent); }
+.kapp .kbar button.khome span { color: var(--kacc); font-weight: 700; }
+.kapp .kbar button.koff { opacity: .4; pointer-events: none; }
+.kapp.k-3d .wbopen, .kapp.k-3d:not(.k-wks) .worksbar { display: none; }
+.kapp.k-3d.k-wks .worksbar { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(var(--kb) + 14px); width: auto; max-height: min(62vh, calc(100vh - var(--kt) - var(--kb) - 30px)); box-sizing: border-box; border-radius: 18px; z-index: 58; }
+.kapp.k-3d.k-wks .wbl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+.kapp.k-3d.k-wks .wbx { width: 38px; height: 38px; transform: rotate(-90deg); }
+/* На телефоне с выключенной анимацией (энергосбережение) точки загрузки и лампочка «в сети» всё равно живые */
+@media (prefers-reduced-motion: reduce) {
+  .kapp .dots i { animation: dotpulse 1.15s ease-in-out infinite !important; }
+  .kapp .dots i:nth-child(2) { animation-delay: .14s !important; } .kapp .dots i:nth-child(3) { animation-delay: .28s !important; } .kapp .dots i:nth-child(4) { animation-delay: .42s !important; }
+  .kapp .odot.on { animation: odotBlink 1.6s ease-in-out infinite !important; }
+}
+.kapp .odot { width: 11px; height: 11px; margin: 0 4px 0 2px; }
+.kapp #kBoot { position: fixed; inset: 0; z-index: 499; background: var(--bg); }

@@ -13,6 +13,18 @@ export function edgeLegend(p) {
   return mats;
 }
 
+// Фасад: знак открывания и «От нажатия» (Tip-On) прямо на эскизе. fn(p) → { l, ring, dash, tip, c, out } в осях детали;
+// ставит app.js (данные — viewer.partOpen), показ — те же галочки «Вид чертежей», что у сборочного.
+export const openHook = { fn: null };
+function openMarks(p, f, P, mirror) {
+  let o = null; try { o = openHook.fn(p); } catch (e) { console.warn('open marks', e); }
+  if (!o) return '';
+  const q = (x, y) => P(x, y).map(v => v.toFixed(1)), dash = o.dash !== (o.out === mirror), da = dash ? ` stroke-dasharray="${f} ${f * 0.6}"` : '', c = q(o.c[0], o.c[1]);
+  const L = o.l.map(a => { const A = q(a[0], a[1]), B = q(a[2], a[3]); return `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}"/>`; }).join('');
+  return `<g class="drop" stroke="#0b7a55" stroke-width="${f * 0.13}" fill="none"${da}>${L}${o.ring ? `<circle cx="${c[0]}" cy="${c[1]}" r="${(o.ring.r).toFixed(1)}"/><circle cx="${c[0]}" cy="${c[1]}" r="${(o.ring.r * 0.2).toFixed(1)}" fill="#0b7a55"/>` : ''}</g>`
+    + (o.tip ? `<text x="${c[0]}" y="${(+c[1] + (o.ring ? o.ring.r + f * 1.6 : f * 1.6)).toFixed(1)}" font-size="${f * 1.2}" text-anchor="middle" fill="#0b7a55" stroke="#fff" stroke-width="${f * 0.3}" paint-order="stroke">От нажатия</text>` : '');
+}
+
 // Система координат вида: длинная сторона горизонтально, (u, v) от левого нижнего угла.
 export function viewMap(p, mirror) {
   const rot = p.dh > p.dw + 0.01;
@@ -41,7 +53,7 @@ export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
 
   const padL = f * 7, padB = f * 7, padT = full ? f * 10 : f * 3, padR = full ? f * 10 : f * 3;
   const out = [];
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" class="drw" viewBox="${-padL} ${-padT} ${W + padL + padR} ${H + padT + padB}" font-family="'GOST A', 'Arial Narrow', Arial, sans-serif">`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" class="drw" viewBox="${-padL} ${-padT} ${W + padL + padR} ${H + padT + padB}" style="--dd:${(f * 0.55).toFixed(2)} ${(f * 0.35).toFixed(2)}" font-family="'GOST A', 'Arial Narrow', Arial, sans-serif">`);
   out.push(`<rect x="${-padL}" y="${-padT}" width="${W + padL + padR}" height="${H + padT + padB}" fill="#fff"/>`);
 
   // Контур по элементам
@@ -52,6 +64,8 @@ export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
     out.push(`<path d="${d}" fill="none" stroke="#111" stroke-width="${f * 0.12}"/>`);
     if (b) out.push(`<path d="${d}" fill="none" stroke="${colorOf(b)}" stroke-width="${f * 0.55}" stroke-opacity="0.85" stroke-linecap="butt"/>`);
   });
+
+  if (openHook.fn) out.push(openMarks(p, f, P, mirror));
 
   // Отверстия
   const fx = new Set(), fy = new Set();
@@ -91,9 +105,9 @@ export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
   // Габаритные размеры
   const yd = H + f * 5.3, xd = -f * 5.5, a = f * 0.6;
   out.push(`<path d="M0 ${H}V${yd + f * 0.5}M${W} ${H}V${yd + f * 0.5}M${-f * 0.1} ${0}H${xd - f * 0.5}M${-f * 0.1} ${H}H${xd - f * 0.5}" stroke="#495057" stroke-width="${tick}"/>`);
-  out.push(`<path d="M0 ${yd}H${W}" stroke="#212529" stroke-width="${tick * 1.4}"/><path d="M0 ${yd}l${a} ${-a / 3}v${a * 2 / 3}zM${W} ${yd}l${-a} ${-a / 3}v${a * 2 / 3}z" fill="#212529"/>`);
+  out.push(`<path class="dml" d="M0 ${yd}H${W}" stroke="#212529" stroke-width="${tick * 1.4}"/><path d="M0 ${yd}l${a} ${-a / 3}v${a * 2 / 3}zM${W} ${yd}l${-a} ${-a / 3}v${a * 2 / 3}z" fill="#212529"/>`);
   out.push(`<text x="${W / 2}" y="${yd - f * 0.35}" font-size="${f * 1.25}" text-anchor="middle" font-weight="bold">${fmtL(W)}</text>`);
-  out.push(`<path d="M${xd} 0V${H}" stroke="#212529" stroke-width="${tick * 1.4}"/><path d="M${xd} 0l${-a / 3} ${a}h${a * 2 / 3}zM${xd} ${H}l${-a / 3} ${-a}h${a * 2 / 3}z" fill="#212529"/>`);
+  out.push(`<path class="dml" d="M${xd} 0V${H}" stroke="#212529" stroke-width="${tick * 1.4}"/><path d="M${xd} 0l${-a / 3} ${a}h${a * 2 / 3}zM${xd} ${H}l${-a / 3} ${-a}h${a * 2 / 3}z" fill="#212529"/>`);
   out.push(`<text transform="translate(${xd - f * 0.35} ${H / 2}) rotate(-90)" font-size="${f * 1.25}" text-anchor="middle" font-weight="bold">${fmtL(H)}</text>`);
   if (full) out.push(contourMarks(p, vm, f, P));
   out.push(`<text x="${W + padR - f * 0.3}" y="${-padT + f * 1.1}" font-size="${f * 0.9}" text-anchor="end" fill="#495057">Вид со стороны ${viewSide}</text>`);
@@ -247,9 +261,9 @@ function contourMarks(p, vm, f, P) {
     const ya = H - z.v1, yz = H - z.v0, ar = Math.min(f * 0.5, z.w * 0.12, z.h * 0.12);
     if (z.w > f * 3 && z.h > f * 3) {
       const yy = ya + Math.min(z.h * 0.22, f * 1.6), xx = z.u0 + Math.min(z.w * 0.22, f * 1.6), fz = Math.min(f * 0.9, z.h * 0.18, z.w * 0.18);
-      out.push(`<g class="dmg"><path d="M${z.u0.toFixed(1)} ${yy.toFixed(1)}H${z.u1.toFixed(1)}" stroke="${blue}" stroke-width="${tick}"/><path d="M${z.u0.toFixed(1)} ${yy.toFixed(1)}l${ar} ${-ar / 3}v${ar * 2 / 3}zM${z.u1.toFixed(1)} ${yy.toFixed(1)}l${-ar} ${-ar / 3}v${ar * 2 / 3}z" fill="${blue}"/>`
+      out.push(`<g class="dmg"><path class="dml" d="M${z.u0.toFixed(1)} ${yy.toFixed(1)}H${z.u1.toFixed(1)}" stroke="${blue}" stroke-width="${tick}"/><path d="M${z.u0.toFixed(1)} ${yy.toFixed(1)}l${ar} ${-ar / 3}v${ar * 2 / 3}zM${z.u1.toFixed(1)} ${yy.toFixed(1)}l${-ar} ${-ar / 3}v${ar * 2 / 3}z" fill="${blue}"/>`
         + `<text x="${cx.toFixed(1)}" y="${(yy - fz * 0.25).toFixed(1)}" font-size="${fz.toFixed(2)}" fill="${blue}" text-anchor="middle">${fmtL(z.w)}</text></g>`);
-      out.push(`<g class="dmg"><path d="M${xx.toFixed(1)} ${ya.toFixed(1)}V${yz.toFixed(1)}" stroke="${blue}" stroke-width="${tick}"/><path d="M${xx.toFixed(1)} ${ya.toFixed(1)}l${-ar / 3} ${ar}h${ar * 2 / 3}zM${xx.toFixed(1)} ${yz.toFixed(1)}l${-ar / 3} ${-ar}h${ar * 2 / 3}z" fill="${blue}"/>`
+      out.push(`<g class="dmg"><path class="dml" d="M${xx.toFixed(1)} ${ya.toFixed(1)}V${yz.toFixed(1)}" stroke="${blue}" stroke-width="${tick}"/><path d="M${xx.toFixed(1)} ${ya.toFixed(1)}l${-ar / 3} ${ar}h${ar * 2 / 3}zM${xx.toFixed(1)} ${yz.toFixed(1)}l${-ar / 3} ${-ar}h${ar * 2 / 3}z" fill="${blue}"/>`
         + `<text transform="translate(${(xx + fz * 0.95).toFixed(1)} ${cy.toFixed(1)}) rotate(-90)" font-size="${fz.toFixed(2)}" fill="${blue}" text-anchor="middle">${fmtL(z.h)}</text></g>`);
       out.push(`<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.4).toFixed(1)}" font-size="${fs.toFixed(2)}" fill="${blue}" text-anchor="middle" font-weight="bold">вырез</text>`);
     } else {

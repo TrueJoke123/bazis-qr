@@ -86,8 +86,8 @@ function planSvg(X, Y, b, upOpen) {
   const gx0 = x(Math.max(X[0], b.x0)), gx1 = x(Math.min(X[1], b.x1)), gy0 = y(Math.min(Y[1], b.y1)), gy1 = y(Math.max(Y[0], b.y0));
   const n = v => String(Math.round(v * 10) / 10).replace('.', ',');
   const T = (tx, ty, t, rot) => `<text x="${tx.toFixed(2)}" y="${ty.toFixed(2)}" class="dt"${rot ? ` transform="rotate(-90 ${tx.toFixed(2)} ${ty.toFixed(2)})"` : ''}>${t}</text>`;
-  const hl = (x1, x2, yy, t, up) => Math.abs(x2 - x1) < 0.3 ? '' : `<g class="dmg"><line x1="${x1.toFixed(2)}" y1="${yy.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${yy.toFixed(2)}" class="dm"/>${T((x1 + x2) / 2, yy + (up ? -0.9 : 3), t)}</g>`;
-  const vl = (y1, y2, xx, t, lf) => Math.abs(y2 - y1) < 0.3 ? '' : `<g class="dmg"><line x1="${xx.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${xx.toFixed(2)}" y2="${y2.toFixed(2)}" class="dm"/>${T(xx + (lf ? -0.9 : 3), (y1 + y2) / 2, t, 1)}</g>`;
+  const hl = (x1, x2, yy, t, up, sl) => Math.abs(x2 - x1) < 0.3 ? '' : `<g class="dmg${sl ? ' slot' : ''}"><line x1="${x1.toFixed(2)}" y1="${yy.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${yy.toFixed(2)}" class="dm"/>${T((x1 + x2) / 2, yy + (up ? -0.9 : 3), t)}</g>`;
+  const vl = (y1, y2, xx, t, lf, sl) => Math.abs(y2 - y1) < 0.3 ? '' : `<g class="dmg${sl ? ' slot' : ''}"><line x1="${xx.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${xx.toFixed(2)}" y2="${y2.toFixed(2)}" class="dm"/>${T(xx + (lf ? -0.9 : 3), (y1 + y2) / 2, t, 1)}</g>`;
   const along = (b.x1 - b.x0) >= (b.y1 - b.y0);
   let g = `<rect x="${PX}" y="${PY}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="#fff" stroke="#111" stroke-width=".35"/>`
     + `<rect x="${gx0.toFixed(2)}" y="${gy0.toFixed(2)}" width="${Math.max(0.4, gx1 - gx0).toFixed(2)}" height="${Math.max(0.4, gy1 - gy0).toFixed(2)}" fill="#ffd8a8" stroke="#e8590c" stroke-width=".3"${upOpen ? '' : ' stroke-dasharray="1 .6"'}/>`;
@@ -95,8 +95,8 @@ function planSvg(X, Y, b, upOpen) {
   g += hl(PX, PX + w, PY + h + 5.5, n(L)) + vl(PY, PY + h, PX - 6, n(W), 1);
   // отступы паза от краёв: сверху — по длине, справа — по ширине
   const ty = PY - 2.2, rx = PX + w + 2.2;
-  g += hl(PX, gx0, ty, n(Math.max(X[0], b.x0) - X[0]), 1) + hl(gx0, gx1, ty, n(Math.min(X[1], b.x1) - Math.max(X[0], b.x0)), 1) + hl(gx1, PX + w, ty, n(X[1] - Math.min(X[1], b.x1)), 1);
-  g += vl(PY, gy0, rx, n(Y[1] - Math.min(Y[1], b.y1))) + vl(gy0, gy1, rx, n(Math.min(Y[1], b.y1) - Math.max(Y[0], b.y0))) + vl(gy1, PY + h, rx, n(Math.max(Y[0], b.y0) - Y[0]));
+  g += hl(PX, gx0, ty, n(Math.max(X[0], b.x0) - X[0]), 1) + hl(gx0, gx1, ty, n(Math.min(X[1], b.x1) - Math.max(X[0], b.x0)), 1, 1) + hl(gx1, PX + w, ty, n(X[1] - Math.min(X[1], b.x1)), 1);
+  g += vl(PY, gy0, rx, n(Y[1] - Math.min(Y[1], b.y1))) + vl(gy0, gy1, rx, n(Math.min(Y[1], b.y1) - Math.max(Y[0], b.y0)), 0, 1) + vl(gy1, PY + h, rx, n(Math.max(Y[0], b.y0) - Y[0]));
   const VW = PX + w + 9, VH = PY + h + 8.5;
   return `<svg class="cutsec cutplan" viewBox="0 0 ${VW.toFixed(1)} ${VH.toFixed(1)}" style="width:${VW.toFixed(1)}mm"><title>${along ? 'Обработка вдоль длины' : 'Обработка поперёк'}${upOpen ? '' : ' (с обратной стороны)'}</title>${g}</svg>`;
 }
