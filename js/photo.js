@@ -101,8 +101,81 @@ export function photoPreview(v, view, pose, w = 640) {
   return c;
 }
 
+// ---- Коррекция готовой картинки: ev — экспозиция (ступени), c — контраст (−100…100), w — баланс белого (−100 холоднее … 100 теплее).
+export const okAdj = a => { a = a && typeof a === 'object' ? a : {}; const n = (v, m) => Math.min(m, Math.max(-m, +v || 0)); return { ev: n(a.ev, 2), c: n(a.c, 100), w: n(a.w, 100) }; };
+export const adjOn = a => !!(a && (a.ev || a.c || a.w));
+// Таблицы каналов R, G, B (n точек, 0..1) — одни и те же для показа (SVG-фильтр) и для сохранения.
+export function adjTables(a, n = 256) {
+  const w = a.w / 100, g = [1 + 0.32 * w, 1, 1 - 0.32 * w], lum = 0.2126 * g[0] + 0.7152 + 0.0722 * g[2], k = a.c >= 0 ? 1 + a.c / 70 : 1 + a.c / 140;
+  return g.map(q => Array.from({ length: n }, (_, i) => {
+    const s = i / (n - 1), l = (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4) * q / lum * 2 ** a.ev, v = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055;
+    return Math.min(1, Math.max(0, (v - 0.5) * k + 0.5));
+  }));
+}
+export async function adjImage(url, a) {
+  if (!adjOn(a)) return url;
+  const im = new Image(); im.src = url; await im.decode();
+  const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data, T = adjTables(a).map(t => Uint8ClampedArray.from(t, v => v * 255));
+  for (let i = 0; i < p.length; i += 4) { p[i] = T[0][p[i]]; p[i + 1] = T[1][p[i + 1]]; p[i + 2] = T[2][p[i + 2]]; }
+  x.putImageData(d, 0, 0); return c.toDataURL('image/png');
+}
+
+// ---- Освещение HDRI: круговая карта яркостей вокруг изделия вместо лампы. Готовые карты считаются здесь же, свою (.hdr) выбирают файлом.
+export const HDRIS = { studio: { name: 'Фотостудия' }, room: { name: 'Комната с окном' }, sky: { name: 'Улица, солнце' }, file: { name: 'Свой файл .hdr…' } };
+export const okHd = h => { h = h && typeof h === 'object' ? h : {}; return { on: !!h.on, m: HDRIS[h.m] ? h.m : 'studio', i: Math.min(3, Math.max(0.2, +h.i || 1)), r: Math.min(180, Math.max(-180, +h.r || 0)) }; };
+let hdrFile = null;                                   // { w, h, d } — своя карта, до закрытия страницы
+export const hdrReady = () => !!hdrFile;
+export async function loadHdr(file) {
+  const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js');
+  const l = new RGBELoader(); l.setDataType(THREE.FloatType);
+  const t = l.parse(await file.arrayBuffer());
+  if (!t || !t.data || !(t.width > 1) || !(t.height > 1)) throw new Error('это не файл .hdr');
+  // уменьшаем до 1024×512 усреднением: свету этого достаточно, а видеокарте легче
+  const W = Math.min(1024, t.width), H = Math.min(512, t.height), d = new Float32Array(W * H * 3);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const x0 = Math.floor(x * t.width / W), x1 = Math.max(x0 + 1, Math.floor((x + 1) * t.width / W)), y0 = Math.floor(y * t.height / H), y1 = Math.max(y0 + 1, Math.floor((y + 1) * t.height / H));
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) { const k = (j * t.width + i) * 4; r += t.data[k]; g += t.data[k + 1]; b += t.data[k + 2]; n++; }
+    const o = (y * W + x) * 3; d[o] = r / n; d[o + 1] = g / n; d[o + 2] = b / n;
+  }
+  let s = 0, q = 0;                                   // средняя яркость — как у готовых карт
+  for (let y = 0; y < H; y++) { const c = Math.sin((y + 0.5) / H * Math.PI); for (let x = 0; x < W; x++) { const o = (y * W + x) * 3; s += c * (0.2126 * d[o] + 0.7152 * d[o + 1] + 0.0722 * d[o + 2]); q += c; } }
+  const m = 0.95 / Math.max(1e-6, s / q); for (let i = 0; i < d.length; i++) d[i] *= m;
+  hdrFile = { w: W, h: H, d };
+}
+// az — азимут «откуда смотрит камера»; угол 0 — свет карты слева от камеры. Строка 0 — верх карты.
+function hdrTexture(hd, az, tone) {
+  const own = hd.m === 'file' && hdrFile, W = own ? own.w : 512, H = own ? own.h : 256, out = new Float32Array(W * H * 4);
+  const rot = az + hd.r * Math.PI / 180, smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  // прямоугольник света: центр (азимут, высота) и половины размеров в радианах, мягкий край
+  const win = (a, e, a0, e0, ha, he) => { const da = Math.abs(Math.atan2(Math.sin(a - a0), Math.cos(a - a0))); return (1 - smooth(ha * 0.85, ha, da)) * (1 - smooth(he * 0.85, he, Math.abs(e - e0))); };
+  const px = (a, e) => {
+    if (hd.m === 'sky') {
+      const up = e > 0 ? [0.55 + 0.35 * (1 - e), 0.72 + 0.2 * (1 - e), 1.05] : [0.42, 0.4, 0.37], d = Math.acos(Math.min(1, Math.sin(e) * Math.sin(0.75) + Math.cos(e) * Math.cos(0.75) * Math.cos(a + 0.9))), s = 170 * (1 - smooth(0.05, 0.085, d)) + 0.9 * Math.exp(-d * 3);
+      return [up[0] * 0.75 + s, up[1] * 0.75 + s * 0.95, up[2] * 0.75 + s * 0.86];
+    }
+    if (hd.m === 'room') {
+      const w = 15 * win(a, e, -1.25, 0.35, 0.42, 0.42) * (Math.abs(Math.sin((a + 1.25) * 7.5)) < 0.06 ? 0.1 : 1), v = e > 0.9 ? 0.85 : e < -0.5 ? 0.35 : 0.55;
+      return [v * 1.02 + w * 0.95, v + w, v * 0.94 + w * 1.05];
+    }
+    const w = 7 * win(a, e, -0.95, 0.5, 0.45, 0.4) + 3 * win(a, e, 1.2, 0.35, 0.35, 0.5) + 5 * win(a, e, Math.PI, 0.7, 0.8, 0.14), v = 0.42 + 0.3 * smooth(-0.6, 1.2, e);
+    return [v + w, v + w, v + w];
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    // three: u = atan2(z, x) / 2π + 0.5; строка 0 в памяти — низ
+    const a = ((x + 0.5) / W - 0.5) * 2 * Math.PI, e = ((y + 0.5) / H - 0.5) * Math.PI, o = (y * W + x) * 4; let c;
+    if (own) { const u = (((a - rot) / (2 * Math.PI) + 0.5) % 1 + 1) % 1, k = ((H - 1 - y) * W + Math.min(W - 1, Math.floor(u * W))) * 3; c = [own.d[k], own.d[k + 1], own.d[k + 2]]; } else c = px(rot - a, e);
+    out[o] = c[0] * tone.r; out[o + 1] = c[1] * tone.g; out[o + 2] = c[2] * tone.b; out[o + 3] = 1;
+  }
+  const t = new THREE.DataTexture(out, W, H, THREE.RGBAFormat, THREE.FloatType);
+  t.mapping = THREE.EquirectangularReflectionMapping; t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
+
 // Сцена для трассировки: видимые детали (без контурных линий, размеров, подсказок), пол, стены-угол, свет.
-function buildScene(v, GradientEquirectTexture, cam, L, tone, spot) {
+function buildScene(v, GradientEquirectTexture, cam, L, tone, spot, hd) {
   const scene = new THREE.Scene();
   v.scene.updateMatrixWorld(true);
   const box = new THREE.Box3();
@@ -164,7 +237,8 @@ function buildScene(v, GradientEquirectTexture, cam, L, tone, spot) {
   key.color.multiply(tone);
   key.radius = span * L.r;
   key.position.copy(c).addScaledVector(dir, D * L.d).addScaledVector(side, D * L.s).setY(y0 + D * L.h);
-  scene.add(key);
+  if (hd && hd.on) { scene.environment = hdrTexture(hd, Math.atan2(dir.z, dir.x), tone); scene.environmentIntensity = 0.62 * hd.i; floor.material.emissiveIntensity = 0.2 * hd.i; }   // вместо лампы — карта HDRI
+  else scene.add(key);
   // п.10 «Спот»: пятно света туда, куда пользователь поставил значок на кадре; конус с углом a, своя температура.
   // Прожектор висит над камерой и чуть сбоку, светит в выбранную точку изделия.
   if (spot && spot.on) {
@@ -216,7 +290,7 @@ function finish(src, r, scene, cam, bg, tone, L) {
   let ref = 255;
   if (n > 200) { let k = n * 0.12; ref = 255; while (ref > 1 && (k -= hist[ref]) > 0) ref--; }
   const big = Math.max(tone.r, tone.g, tone.b) / (0.2126 * tone.r + 0.7152 * tone.g + 0.0722 * tone.b);   // чтобы цветной свет не «выгорал»
-  const f = L.dark || n <= 200 || ref < 120 ? 1 : Math.max(1, Math.min(255 / ref / Math.sqrt(big), 1.6));
+  const f = L.dark || L.hdri || n <= 200 || ref < 120 ? 1 : Math.max(1, Math.min(255 / ref / Math.sqrt(big), 1.6));
   const hex = new THREE.Color(bg).getHex(THREE.SRGBColorSpace);
   // Фон чуть подкрашен светом; вечером белый фон гасим.
   const t = [tone.r, tone.g, tone.b].map(v => v / Math.max(tone.r, tone.g, tone.b)), dim = L.dark ? 0.2 : 1;
@@ -314,12 +388,13 @@ export async function photoRender(v, opts = {}) {
   r.setPixelRatio(1); r.setSize(W, H, false);
   r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.05;   // белое остаётся белым
   r.outputColorSpace = THREE.SRGBColorSpace;
-  const L = lightOf(opts.light, opts.lp), tone = kelvin(opts.kelvin);
+  const hd = opts.hdri && opts.hdri.on && (opts.hdri.m !== 'file' || hdrFile) ? opts.hdri : null;
+  const L = hd ? { ...LIGHTS.studio, hdri: true } : lightOf(opts.light, opts.lp), tone = kelvin(opts.kelvin);
   const cam = photoCam(v, opts.view, W / H, opts.pose); cam.near = Math.max(cam.near, 2); cam.updateProjectionMatrix();
   const glow = L.dark && !v.glow && v.setGlow;                // вечером светильники изделия горят всегда
   if (glow) v.setGlow(true);
   let scene;
-  try { scene = buildScene(v, GradientEquirectTexture, cam, L, tone, opts.spot); } finally { if (glow) v.setGlow(false); }
+  try { scene = buildScene(v, GradientEquirectTexture, cam, L, tone, opts.spot, hd); } finally { if (glow) v.setGlow(false); }
   if (opts.onCanvas) opts.onCanvas(canvas);
   const pt = new WebGLPathTracer(r);
   pt.tiles.set(...(maxW > 3000 ? [5, 5] : [3, 3]));                    // считаем по частям — страница не «замерзает»

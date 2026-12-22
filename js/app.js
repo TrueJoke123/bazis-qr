@@ -3978,7 +3978,7 @@ async function openPhotoRender() {
   document.body.appendChild(m);
   let PH;
   try { PH = await import('./photo.js'); } catch { m.remove(); toast('Рендер не загрузился — проверьте интернет', 3000); return; }
-  const { LIGHTS, VIEWS, photoRender, photoPreview, poseOf } = PH;
+  const { LIGHTS, VIEWS, HDRIS, photoRender, photoPreview, poseOf, okAdj, adjOn, adjTables, adjImage, okHd } = PH;
   const orbitPose = PH.orbitPose;
   let q = store.get('bqr-photo-q', 'good'); if (!PHOTO_Q[q]) q = 'good';
   let dn = store.get('bqr-photo-dn', true) !== false;
@@ -3988,7 +3988,7 @@ async function openPhotoRender() {
   const okSp = p => { p = p && typeof p === 'object' ? p : {}; return { on: !!p.on, x: isFinite(p.x) ? Math.min(1, Math.max(0, +p.x)) : 0.5, y: isFinite(p.y) ? Math.min(1, Math.max(0, +p.y)) : 0.45,
     a: Math.min(80, Math.max(8, +p.a || 30)), k: Math.min(6500, Math.max(2700, +p.k || 3500)), i: Math.min(3, Math.max(0.2, +p.i || 1)) }; };
   const okLp = p => p && isFinite(p.x) && isFinite(p.y) ? { x: Math.min(1, Math.max(0, +p.x)), y: Math.min(1, Math.max(0, +p.y)), i: Math.min(2.5, Math.max(0.3, +p.i || 1)) } : { x: 0.3, y: 0.15, i: 1 };
-  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); s.lp = okLp(s.lp); s.sp = okSp(s.sp); return s; });
+  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); s.lp = okLp(s.lp); s.sp = okSp(s.sp); s.adj = okAdj(s.adj); s.hd = okHd(s.hd); if (s.hd.m === 'file' && !PH.hdrReady()) s.hd.m = 'studio'; return s; });
   const keep = () => store.set('bqr-photo-sc', { four, sc });
   if (!photoPoses.has(v)) photoPoses.set(v, []);
   const poses = photoPoses.get(v);
@@ -4009,10 +4009,21 @@ async function openPhotoRender() {
       <label class="ph-spo" hidden><span>Угол</span><input type="range" class="ph-sa" min="8" max="80" step="1"><b class="ph-sav"></b></label>
       <label class="ph-spo" hidden><span>Темп. спота</span><input type="range" class="ph-sk" min="2700" max="6500" step="100"><b class="ph-skv"></b></label>
       <label class="ph-spo" hidden><span>Сила спота</span><input type="range" class="ph-si" min="0.2" max="3" step="0.1"><b class="ph-siv"></b></label>
+      <label class="ph-hdl" title="Освещение по карте HDRI: свет со всех сторон, как в настоящей студии или комнате"><input type="checkbox" class="ph-hd"><span>HDRI</span></label>
+      <label class="ph-hdo" hidden><span>Карта</span><select class="ph-hm">${opt(HDRIS)}</select><input type="file" class="ph-hf" accept=".hdr" hidden></label>
+      <label class="ph-hdo" hidden><span>Сила HDRI</span><input type="range" class="ph-hi" min="0.2" max="3" step="0.1"><b class="ph-hiv"></b></label>
+      <label class="ph-hdo" hidden><span>Поворот</span><input type="range" class="ph-hr" min="-180" max="180" step="5"><b class="ph-hrv"></b></label>
       <label><span>Вид</span><select class="ph-v">${opt(VIEWS)}</select></label>
       <button class="ph-take" title="Запомнить для выбранной сцены вид, который сейчас на экране">Взять вид с экрана</button>
       <label class="ph-dnl" title="После расчёта картинка автоматически очищается от зерна (шума)"><input type="checkbox" class="ph-dn"><span>Убирать шум</span></label>
     </div>
+    <div class="ph-set ph-adj" title="Меняет картинку сразу — и до рендера, и после. Считать заново не нужно">
+      <label><span>Экспозиция</span><input type="range" class="ph-ae" min="-2" max="2" step="0.1"><b class="ph-aev"></b></label>
+      <label><span>Контраст</span><input type="range" class="ph-ac" min="-100" max="100" step="5"><b class="ph-acv"></b></label>
+      <label><span>Баланс белого</span><input type="range" class="ph-aw" min="-100" max="100" step="5"><b class="ph-awv"></b></label>
+      <button class="ph-a0">Сбросить</button>
+    </div>
+    <svg class="ph-flt" width="0" height="0" aria-hidden="true"></svg>
     <div class="ph-view"></div>
     <div class="ph-foot"><div class="ph-bar"><i></i></div><span class="ph-st"></span><span class="sp"></span>
       <button class="ph-go primary">Начать</button><button class="ph-stop" hidden>Готово сейчас</button>
@@ -4074,7 +4085,7 @@ async function openPhotoRender() {
   const lbShow = () => {
     const ids = lbList(); if (!ids.length) return lbClose();
     const i = ids[Math.max(0, ids.indexOf(lbI))]; lbI = i;
-    lb.querySelector('img').src = got[i];
+    lb.querySelector('img').src = got[i]; lb.querySelector('img').style.filter = adjOn(sc[i].adj) ? `url(#phadj${i})` : '';
     lb.querySelector('.ph-lbn').textContent = ids.length > 1 ? `Сцена ${i + 1} · ${ids.indexOf(i) + 1} из ${ids.length}` : '';
     lb.querySelectorAll('.ph-lbp,.ph-lbf').forEach(b => b.hidden = ids.length < 2);
   };
@@ -4096,9 +4107,15 @@ async function openPhotoRender() {
   const lbClose = () => { if (lb) { lb.remove(); lb = null; } };
 
   const list = () => four ? [0, 1, 2, 3] : [0];
+  // Коррекция: на экране — SVG-фильтр с теми же таблицами, что и при сохранении; raw — картинка без коррекции
+  const adjShow = () => {
+    el('.ph-flt').innerHTML = sc.map((s, i) => { const T = adjTables(s.adj, 65).map(t => t.map(v => v.toFixed(4)).join(' ')); return `<filter id="phadj${i}" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"><feComponentTransfer>${['R', 'G', 'B'].map((c, k) => `<feFunc${c} type="table" tableValues="${T[k]}"/>`).join('')}</feComponentTransfer></filter>`; }).join('');
+    list().forEach(i => { const p = view.querySelector(`.ph-cell[data-i="${i}"] .ph-pic`) || view.querySelector('.ph-pic'); if (p) p.querySelectorAll('.ph-img').forEach(x => { x.style.filter = adjOn(sc[i].adj) ? `url(#phadj${i})` : ''; }); });
+  };
+  const finals = () => Promise.all(list().filter(i => got[i]).map(i => adjImage(got[i], sc[i].adj)));
   const cell = i => view.querySelector(`.ph-cell[data-i="${i}"]`);
-  const cap = i => `${four ? `<b>${i + 1}</b> ` : ''}<span>${VIEWS[sc[i].view].name}</span> · <span>${sc[i].light === 'custom' ? 'Свой свет' : LIGHTS[sc[i].light].name}</span> · ${sc[i].k} К`;
-  const put = (i, node) => { const b = cell(i).querySelector('.ph-pic'); b.innerHTML = ''; b.appendChild(node); placeSun(i); placeSpot(i); };
+  const cap = i => `${four ? `<b>${i + 1}</b> ` : ''}<span>${VIEWS[sc[i].view].name}</span> · <span>${sc[i].hd.on ? 'HDRI: ' + (sc[i].hd.m === 'file' ? 'свой файл' : HDRIS[sc[i].hd.m].name) : sc[i].light === 'custom' ? 'Свой свет' : LIGHTS[sc[i].light].name}</span> · ${sc[i].k} К`;
+  const put = (i, node) => { const b = cell(i).querySelector('.ph-pic'); b.innerHTML = ''; b.appendChild(node); placeSun(i); placeSpot(i); adjShow(); };
   const preview = i => {
     try { const c = photoPreview(v, sc[i].view, poseFor(i), four ? 640 : 1100); c.className = 'ph-img ph-pre'; put(i, c); } catch (x) { console.warn(x); }
     cell(i).querySelector('.ph-cap').innerHTML = cap(i);
@@ -4107,7 +4124,7 @@ async function openPhotoRender() {
   const placeSun = i => {
     const c = cell(i); if (!c) return;
     const sun = c.querySelector('.ph-sun'), gl = c.querySelector('.ph-glow'), img = c.querySelector('.ph-pic .ph-img');
-    const on = sc[i].light === 'custom' && !got[i] && !!img;
+    const on = sc[i].light === 'custom' && !sc[i].hd.on && !got[i] && !!img;
     sun.hidden = gl.hidden = !on;
     if (!on) return;
     const r = img.getBoundingClientRect(), cr = c.getBoundingClientRect(), lp = sc[i].lp;
@@ -4135,11 +4152,17 @@ async function openPhotoRender() {
     el('.ph-sp').checked = s.sp.on; m.querySelectorAll('.ph-spo').forEach(x => { x.hidden = !s.sp.on; });
     el('.ph-sa').value = s.sp.a; el('.ph-sav').textContent = s.sp.a + '°'; el('.ph-sk').value = s.sp.k; el('.ph-skv').textContent = s.sp.k + ' К';
     el('.ph-si').value = s.sp.i; el('.ph-siv').textContent = '×' + (+s.sp.i).toFixed(1);
+    el('.ph-hd').checked = s.hd.on; m.querySelectorAll('.ph-hdo').forEach(x => { x.hidden = !s.hd.on; });
+    el('.ph-hm').value = s.hd.m; el('.ph-hi').value = s.hd.i; el('.ph-hiv').textContent = '×' + s.hd.i.toFixed(1); el('.ph-hr').value = s.hd.r; el('.ph-hrv').textContent = s.hd.r + '°';
+    el('.ph-light').disabled = s.hd.on; el('.ph-lil').hidden = s.light !== 'custom' || s.hd.on;
+    const sg = (v, d) => (v > 0 ? '+' : '') + (d ? v.toFixed(1) : v);
+    el('.ph-ae').value = s.adj.ev; el('.ph-aev').textContent = sg(s.adj.ev, 1); el('.ph-ac').value = s.adj.c; el('.ph-acv').textContent = sg(s.adj.c); el('.ph-aw').value = s.adj.w;
+    el('.ph-awv').textContent = s.adj.w ? (s.adj.w > 0 ? 'теплее ' : 'холоднее ') + Math.abs(s.adj.w) : '0';
     m.querySelectorAll('.ph-n button').forEach(b => b.classList.toggle('on', (b.dataset.n === '4') === four));
     view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('on', four && +c.dataset.i === cur));
   };
   const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + 'Вид крутите мышкой или пальцем, колёсико или ± — приближение, правая кнопка мыши, Shift или стрелки — сдвиг'
-    + (list().some(i => sc[i].light === 'custom') ? ', «солнце» — откуда свет' : '');
+    + (list().some(i => sc[i].light === 'custom' && !sc[i].hd.on) ? ', «солнце» — откуда свет' : '');
   const reset = () => { urls = []; got = []; view.classList.remove('res'); st.textContent = hint(); bar.style.width = '0%'; show('.ph-go'); placeAll(); };
   const build = () => {
     if (!four) cur = 0;
@@ -4222,6 +4245,16 @@ async function openPhotoRender() {
   el('.ph-sa').oninput = e => { sc[cur].sp.a = +e.target.value; el('.ph-sav').textContent = e.target.value + '°'; keep(); placeAll(); };
   el('.ph-sk').oninput = e => { sc[cur].sp.k = +e.target.value; el('.ph-skv').textContent = e.target.value + ' К'; keep(); };
   el('.ph-si').oninput = e => { sc[cur].sp.i = +e.target.value; el('.ph-siv').textContent = '×' + (+e.target.value).toFixed(1); keep(); };
+  el('.ph-hd').onchange = e => { sc[cur].hd.on = e.target.checked; changed(); sync(); placeAll(); };
+  el('.ph-hm').onchange = e => { if (e.target.value === 'file') { el('.ph-hf').value = ''; el('.ph-hf').click(); if (!PH.hdrReady()) { e.target.value = sc[cur].hd.m; return; } } sc[cur].hd.m = e.target.value; changed(); };
+  el('.ph-hf').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return; const i = cur;
+    try { await PH.loadHdr(f); sc[i].hd.m = 'file'; changed(); sync(); toast('✓ Карта «' + esc(f.name) + '» загружена', 2600); } catch (x) { toast('Файл не открылся: ' + (x.message || x), 4000); }
+  };
+  el('.ph-hi').oninput = e => { sc[cur].hd.i = +e.target.value; el('.ph-hiv').textContent = '×' + (+e.target.value).toFixed(1); keep(); };
+  el('.ph-hr').oninput = e => { sc[cur].hd.r = +e.target.value; el('.ph-hrv').textContent = e.target.value + '°'; keep(); };
+  for (const [c, k] of [['.ph-ae', 'ev'], ['.ph-ac', 'c'], ['.ph-aw', 'w']]) el(c).oninput = e => { sc[cur].adj[k] = +e.target.value; keep(); sync(); adjShow(); };
+  el('.ph-a0').onclick = () => { sc[cur].adj = okAdj(); keep(); sync(); adjShow(); };
   el('.ph-v').onchange = e => { sc[cur].view = e.target.value; changed(true); };
   el('.ph-take').onclick = () => { poses[cur] = poseOf(v); sc[cur].view = 'cur'; changed(true); };
 
@@ -4232,7 +4265,7 @@ async function openPhotoRender() {
   // Общая картинка: одна сцена как есть, четыре — сеткой 2×2 (не шире 3840).
   const save = async ext => {
     try {
-      const ims = await Promise.all(urls.map(load)), n = ims.length > 1 ? 2 : 1, gap = n > 1 ? 12 : 0;
+      const ims = await Promise.all((await finals()).map(load)), n = ims.length > 1 ? 2 : 1, gap = n > 1 ? 12 : 0;
       const w = n > 1 ? Math.min(ims[0].width, (3840 - gap) / 2) : ims[0].width, h = Math.round(w * ims[0].height / ims[0].width);
       const c = document.createElement('canvas'); c.width = w * n + gap; c.height = h * n + gap;
       const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
@@ -4243,7 +4276,7 @@ async function openPhotoRender() {
   };
   el('.ph-png').onclick = () => save('png');
   el('.ph-jpg').onclick = () => save('jpg');
-  el('.ph-one').onclick = async () => { for (let i = 0; i < urls.length; i++) { down(urls[i], `${base} ${i + 1}.png`); await new Promise(r => setTimeout(r, 350)); } toast('✓ Рендер сохранён', 2400); };
+  el('.ph-one').onclick = async () => { const U = await finals(); for (let i = 0; i < U.length; i++) { down(U[i], `${base} ${i + 1}.png`); await new Promise(r => setTimeout(r, 350)); } toast('✓ Рендер сохранён', 2400); };
   el('.ph-stop').onclick = () => { if (sig && sig.one) { sig.one.stop = sig.stop = true; st.textContent = 'Заканчиваю…'; } };
   const start = async () => {
     const o = PHOTO_Q[q], ids = list(), all = sig = { }; urls = []; got = [];
@@ -4257,7 +4290,7 @@ async function openPhotoRender() {
         st.textContent = pre + 'Подготовка сцены…';
         if (four) view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('now', +c.dataset.i === i));
         const s = sc[i];
-        const res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, kelvin: s.k, view: s.view, pose: poseFor(i), denoise: dn,
+        const res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, hdri: s.hd, kelvin: s.k, view: s.view, pose: poseFor(i), denoise: dn,
           onCanvas: cv => { cv.className = 'ph-img'; put(i, cv); },
           onProgress: (k, n, _pt, phase) => {
             bar.style.width = ((j + k) / ids.length * 100).toFixed(1) + '%';
@@ -4288,7 +4321,7 @@ async function openPhotoRender() {
   el('.ph-go').onclick = start;
   el('.ph-asm').onclick = async () => {
     const src = got[cur] || urls[0]; if (!src) return;
-    try { await putRender(src); if (current === 'assembly') showTab('assembly'); } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }
+    try { await putRender(await adjImage(src, sc[got[cur] ? cur : 0].adj)); if (current === 'assembly') showTab('assembly'); } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }
   };
   el('.ph-again').onclick = () => { list().forEach(preview); reset(); };
   build();

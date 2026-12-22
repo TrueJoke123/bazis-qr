@@ -168,7 +168,7 @@ function partInfo(p, qty, nums, glue, asm) {
 // Листы одной детали: массив функций (номер листа, всего) → html. meta: { doc, date, logo, qr, parts, glue, partUrl }.
 export function partSheets(p, meta) {
   const parts = meta.parts || [p], nums = parts.map(x => meta.num ? meta.num(x) : x.n).filter((n, i, a) => n != null && a.indexOf(n) === i), glue = meta.glue;
-  const name = `№${nums.length > 3 ? nums.slice(0, 3).join(', ') + '…' : nums.join(', ')} ${title1(p)}`;
+  const name = `${nums.length ? '№' : ''}${nums.length > 3 ? nums.slice(0, 3).join(', ') + '…' : nums.join(', ')} ${title1(p)}`.trim();
   const sub = `${esc(p.mat || '')} · ${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)} · ${parts.length} шт.${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''}${p.bend ? ' · на чертеже развёртка' : ''}`;
   const cols = flow(partInfo(p, parts.length, nums, glue, meta.doc === 'Сборочный чертёж'));
   const qr = meta.qr !== false && meta.partUrl ? meta.partUrl(p) : '';
@@ -266,8 +266,11 @@ const KIND = {
   mirror: { title: 'Бланк зеркал', one: 'зеркало', none: 'В модели нет зеркал. Строки можно добавить вручную.' },
 };
 export function kindOf(model, p) {
-  if (p.k !== 'p') return '';
   const i = (model.mats || {})[p.mat] || {}, n = p.mat || '';
+  if (!p.outer || p.outer.length < 3) return '';
+  // Полка телом выдавливания и стекло внутри фасада-изделия — тоже в бланк, но только по названию материала.
+  // Акриловые короба покупных ящиков стекольщик не режет.
+  if (p.buy || p.k !== 'p') return /акрил|орг\.?\s?стекл|плекс/i.test(n) ? '' : /зеркал/i.test(n) ? 'mirror' : /стекло|стёкла|стекла/i.test(n) ? 'glass' : '';
   if (/зеркал/i.test(n)) return 'mirror';
   if (/стекл/i.test(n)) return 'glass';
   if (i.mir >= 0.3 && !(i.tr > 0)) return 'mirror';
@@ -295,7 +298,7 @@ function holesText(p) {
 // ctx: { get() → все правки бланков, save(правки), date, logo, partUrl, editNote }
 export function renderBlank(root, model, kind, ctx) {
   const K = KIND[kind], all = ctx.get() || {}, st = { f: {}, r: {}, del: [], add: [], ...(all[kind] || {}) };
-  const groups = groupSame(model.own.filter(p => kindOf(model, p) === kind && !isRoom(p)));
+  const groups = groupSame(model.parts.filter(p => kindOf(model, p) === kind && !isRoom(p)));
   const put = () => {
     const next = { ...(ctx.get() || {}) };
     const empty = !Object.keys(st.f).length && !Object.keys(st.r).length && !st.del.length && !st.add.length;
@@ -304,7 +307,7 @@ export function renderBlank(root, model, kind, ctx) {
   };
   const rows = groups.map(g => {
     const p = g.p, [h, w] = hw(p), id = hash(g.key);
-    return { id, g, d: { pos: g.parts.map(x => '№' + x.n).join(', '), name: title1(p), mat: p.mat || '', h: mm1(h), w: mm1(w), t: mm1(p.t), q: String(g.parts.length),
+    return { id, g, d: { pos: g.parts.map(x => x.n != null ? '№' + x.n : '').filter(Boolean).join(', ') || (p.buy ? 'в изделии' : ''), name: title1(p), mat: p.mat || '', h: mm1(h), w: mm1(w), t: mm1(p.t), q: String(g.parts.length),
       edge: edgeLegend(p).map(e => e.mat).join('; '), holes: holesText(p), note: [isCurved(p) ? 'криволинейное, см. эскиз' : '', p.bend ? `гнутое R${mm1(p.bend.R)}` : ''].filter(Boolean).join('; ') },
       area: areaOf(p) };
   }).filter(r => !st.del.includes(r.id)).concat(st.add.map(a => ({ id: a, d: { q: '1' }, area: 0, own: true })));
@@ -316,15 +319,15 @@ export function renderBlank(root, model, kind, ctx) {
   const fv = k => (st.f[k] !== undefined ? st.f[k] : fd[k] || '');
   const ed = 'contenteditable="plaintext-only" spellcheck="false"';
 
-  // Эскизы: прямые — по четыре на лист, криволинейные и гнутые — полным листом со всеми размерами.
+  // Криволинейные и гнутые — сразу за бланком, каждое полным листом со всеми размерами и отверстиями; прямые — эскизами по четыре на лист.
   const shown = rows.filter(r => r.g), plain = shown.filter(r => !isCurved(r.g.p) && !r.g.p.bend), full = shown.filter(r => !plain.includes(r));
   const m1 = { ...ctx, doc: K.title, date: fv('date') || today() }, sheets = [];
+  for (const r of full) sheets.push(...partSheets(r.g.p, { ...m1, parts: r.g.parts }));
   for (let i = 0; i < plain.length; i += 4) sheets.push((n, total) => `<section class="sheet sc-sheet">${headHtml(n, total, 'Эскизы', esc(fv('order')), m1, '', '')}
     <div class="sc-body sk4">${plain.slice(i, i + 4).map(r => `<div class="sk"><b>${esc(val(r, 'pos'))} · ${esc(val(r, 'name'))}</b>
       <small>${esc(val(r, 'h'))} × ${esc(val(r, 'w'))} × ${esc(val(r, 't'))} мм · ${esc(val(r, 'q'))} шт.</small>
       ${changed(r, 'h') || changed(r, 'w') ? '<small class="warn">Размер в бланке изменён вручную, на эскизе — размер из модели</small>' : ''}<div class="skd">${drawingSVG(r.g.p)}</div></div>`).join('')}</div>
     <div class="sc-foot">${n} / ${total}</div></section>`);
-  for (const r of full) sheets.push(...partSheets(r.g.p, { ...m1, parts: r.g.parts }));
   const total = sheets.length + 1, s0 = sum();
 
   root.innerHTML = `<div class="dochead noprint"><h1>${K.title}</h1><span class="muted">${esc(model.name || '')} · ${rows.length} поз.</span>

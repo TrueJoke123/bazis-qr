@@ -1848,3 +1848,6 @@ html.kapp .szoom { width: auto; flex-direction: row; }
 .fhid { position: relative; display: inline-block; } .fhid summary { cursor: pointer; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 11px; } .fhid summary::-webkit-details-marker { display: none; }
 .fhid > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 45; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 10px 12px; width: 320px; max-width: 80vw; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; text-align: left; }
 table.sct.pd { display: table; }
+.photo-dlg .ph-adj { padding-top: 6px; padding-bottom: 6px; }
+.photo-dlg .ph-adj b { min-width: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.photo-dlg .ph-flt { position: absolute; }
