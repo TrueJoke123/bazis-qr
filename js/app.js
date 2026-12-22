@@ -941,6 +941,7 @@ function landing() {
       <a class="btn ghost big" href="kromka.html" title="Онлайн-сервис: сколько метров кромки осталось в бухте">${ICON.cab}<span>Калькулятор кромки</span></a>
       <a class="btn ghost big" href="./?cut=1" title="Список деталей или файл Excel — карты раскроя">${ICON.cut}<span>Раскрой листового материала</span></a>
       <a class="btn ghost big" href="./?room=1" title="План комнаты, проёмы, развёртки стен, DXF Leica DISTO">${ICON.room}<span>Замеры помещения</span></a></p>
+    <p class="hint"><a href="prosmotr-bazis.html">Онлайн-просмотрщик для Базис-Мебельщика: как это работает</a></p>
     <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
       <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт KONTUR в Базисе после выгрузки.</p></div>
     <div class="feats">
