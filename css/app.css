@@ -1811,3 +1811,40 @@ svg.cutplan .dt { fill: #1864ab; font-size: 2.6px; }
 .szoom { position: fixed; left: 14px; top: 72px; z-index: 40; margin: 0; flex-direction: column; align-items: stretch; width: 74px; border-radius: 11px; opacity: 1; }
 .szoom button { width: 100%; }
 html.kapp .szoom { width: auto; flex-direction: row; }
+
+/* Печать всегда светлая, даже при тёмной теме и неоне: бумага белая, текст чёрный */
+@media print {
+  html:root:root:root { --bg: #fff; --bg2: #fff; --pg: #fff; --panel: #fff; --ink: #111; --muted: #555; --line: #bbb; --glass: #fff; --glass-line: #bbb; --shadow: none; --glow: none; --top: #fff; --top-ink: #111; color-scheme: light; background: #fff !important; }
+  html body { background: #fff !important; color: #111; text-shadow: none !important; }
+  h1, h2, h3, .dochead h1 { text-shadow: none !important; }
+  .modal:not(#modal), #scrollends, .tip, #toast { display: none !important; }
+  /* печать окна (чертёж детали, присадка): только само окно, без шапки, кнопок и других окон */
+  body.print-modal > *:not(#modal) { display: none !important; }
+  body.print-modal .mhead { display: none !important; }
+  body.print-modal #modal, body.print-modal #modal .mbox, body.print-modal #modal .mbody { background: #fff !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; margin: 0 !important; width: 100% !important; max-width: none !important; height: auto !important; border-radius: 0 !important; overflow: visible !important; animation: none !important; }
+  body.print-modal .dwrap { border: 0; border-radius: 0; background: #fff; }
+  body.print-modal .drw { width: 100% !important; height: auto; max-height: 150mm !important; }
+  body.print-modal .dhead { margin-bottom: 4mm; } body.print-modal .dhq { width: 24mm; height: 24mm; padding: 0; }
+  body.print-modal .tbl { font-size: 10px; width: 100%; background: #fff; }
+  body.print-modal .tbl th, body.print-modal .tbl td { padding: 1.2mm 2mm; background: #fff !important; color: #111 !important; border-bottom: .2mm solid #bbb; }
+  body.print-modal .tbl tr { break-inside: avoid; } body.print-modal .tbl thead { display: table-header-group; }
+  body.print-modal h3 { break-after: avoid; }
+  body.print-modal .drill { display: block; } body.print-modal .drill > * { margin-bottom: 4mm; }
+  body.print-modal .drill .drv { break-inside: avoid; padding: 0; }
+  body.print-modal .drill .drleg ~ .drv .drw { max-height: 165mm !important; }
+  body.print-modal .drill .drleg + .drv .drw { max-height: 118mm !important; }
+  body.print-modal .drg { height: 4.4mm; min-width: 5mm; font-size: 10px; }
+}
+
+/* Сборочный: титульный лист, выбор выносок фурнитуры */
+.sc-title { display: flex; flex-direction: column; }
+.tt-top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #222; padding-bottom: 4mm; font-size: 18px; }
+.tt-top .sc-logo { transform: scale(1.35); transform-origin: left center; }
+.tt-main { flex: 1; display: grid; grid-template-columns: 105mm 1fr; gap: 8mm; align-items: center; min-height: 0; }
+.tt-main small { font-size: 15px; color: #555; } .tt-main h1 { font-size: 34px; line-height: 1.1; margin: 2mm 0 8mm; color: #111; text-shadow: none; text-align: left; overflow-wrap: anywhere; }
+.tt-main .sct { font-size: 14px; } .tt-main .sct td { padding: 1.6mm 2mm; }
+.tt-qr { margin-top: 8mm; text-align: left; } .tt-pic { height: 140mm; display: grid; place-items: center; min-width: 0; } .tt-pic img { max-width: 100%; max-height: 140mm; object-fit: contain; }
+.ttf { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 12px; margin: 6px 0 10px; } .ttf label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); } .ttf input { width: 100%; }
+.fhid { position: relative; display: inline-block; } .fhid summary { cursor: pointer; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 11px; } .fhid summary::-webkit-details-marker { display: none; }
+.fhid > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 45; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 10px 12px; width: 320px; max-width: 80vw; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+table.sct.pd { display: table; }

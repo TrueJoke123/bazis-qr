@@ -112,7 +112,7 @@ function measure(html) {
   ruler.innerHTML = '';
   return res;
 }
-function flow(html) {
+export function flow(html) {
   const cols = []; let cur = [], left = FULL;
   const next = () => { cols.push(cur.join('')); cur = []; left = FULL; };
   const bl = measure(html); let head = '';
@@ -167,7 +167,7 @@ function partInfo(p, qty, nums, glue, asm) {
 
 // Листы одной детали: массив функций (номер листа, всего) → html. meta: { doc, date, logo, qr, parts, glue, partUrl }.
 export function partSheets(p, meta) {
-  const parts = meta.parts || [p], nums = parts.map(x => x.n).filter(n => n != null), glue = meta.glue;
+  const parts = meta.parts || [p], nums = parts.map(x => meta.num ? meta.num(x) : x.n).filter((n, i, a) => n != null && a.indexOf(n) === i), glue = meta.glue;
   const name = `№${nums.length > 3 ? nums.slice(0, 3).join(', ') + '…' : nums.join(', ')} ${title1(p)}`;
   const sub = `${esc(p.mat || '')} · ${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)} · ${parts.length} шт.${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''}${p.bend ? ' · на чертеже развёртка' : ''}`;
   const cols = flow(partInfo(p, parts.length, nums, glue, meta.doc === 'Сборочный чертёж'));

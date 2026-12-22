@@ -1792,9 +1792,9 @@ export class Viewer {
   // Куда смотрит шкаф: ось и знак нормали лицевой стороны (по фасадам; нет фасадов — вперёд, +Z).
   // Вид спереди блока для сборочного чертежа: контуры деталей (без фасадов) в плоскости лица шкафа
   // и цепочки просветов между полками в каждом отсеке. SVG в миллиметрах; null — у блока нет полок.
-  frontSvg(block) {
+  frontSvg(block, only) {   // only — Set деталей, если лист не всего блока
     const V = (x, y, z) => new THREE.Vector3(x, y, z), Y = V(0, 1, 0);
-    const its = (this.items || []).filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && (it.part.block || '—') === block);
+    const its = (this.items || []).filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && (only ? only.has(it.part) : (it.part.block || '—') === block));
     if (!its.length) return null;
     const fac = this.facadeSet(), drw = new Set();
     for (const mv of this.movers || []) if (mv.type === 'drawer') for (const it of mv.items) if (it.part) drw.add(it.part);
@@ -2345,7 +2345,7 @@ export class Viewer {
         // по месту: центр опоры строго под этим блоком, без захода на соседний.
         const owner = legOwner.get(id), known = owner && ownBlocks.has(owner);
         const ob = grp && !grp.drawer ? grp.block : b;
-        const leg = !(grp && grp.drawer) && legRe.test((it.part.name || '') + ' ' + (it.part.path || '')) && (!b || (known ? owner === ob
+        const leg = !(grp && (grp.drawer || grp.sub)) && legRe.test((it.part.name || '') + ' ' + (it.part.path || '')) && (!b || (known ? owner === ob
           // и доходит до низа блока сверху: под навесным шкафом ножки нижнего не рисуем
           : it.box.min.y <= box.min.y + 30 && it.box.max.y >= box.min.y - 40 && c.x >= box.min.x && c.x <= box.max.x && c.z >= box.min.z && c.z <= box.max.z));
         it.obj.visible = mineIt || leg;
@@ -2383,7 +2383,7 @@ export class Viewer {
       if (b) for (const it of own) marks.push({ n: it.part.n, ...pr(it.box.getCenter(new THREE.Vector3())) });
       else {
         const bx = new Map();
-        for (const it of own) { const k = it.part.block || '—'; if (!bx.has(k)) bx.set(k, new THREE.Box3()); bx.get(k).union(it.box); }
+        for (const it of own) { const k = opts.blockOf ? opts.blockOf(it.part) : it.part.block || '—'; if (!bx.has(k)) bx.set(k, new THREE.Box3()); bx.get(k).union(it.box); }
         for (const [k, bb] of bx) marks.push({ block: k, ...pr(bb.getCenter(new THREE.Vector3())) });
       }
       const fmarks = b && hw ? mine.map(u => ({ key: u.name, ...pr(new THREE.Vector3(...u.p)) })) : [];

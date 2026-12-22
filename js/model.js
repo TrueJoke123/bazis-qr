@@ -623,3 +623,15 @@ function boxOf(list) {
   for (const o of list) if (o.b) for (let k = 0; k < 3; k++) { w[k] = Math.min(w[k], o.b[k]); w[k + 3] = Math.max(w[k + 3], o.b[k + 3]); }
   return w;
 }
+
+// Иерархические позиции Базиса: «01.05», «T1-05» (сборочная единица . деталь). Берём обозначение детали, если оно
+// такого вида; иначе позиции всех сборок над деталью + своя (p.hp, скрипт с 4.28); иначе просто позиция из Базиса.
+const HIER = /^[\dA-Za-zА-Яа-яЁё]{1,6}(?:[.\-\/][\dA-Za-zА-Яа-яЁё]{1,5})+$/;
+export function hierPos(p) {
+  const d = String(p.des || '').trim(), pos = String(p.pos || '').trim();
+  if (HIER.test(d) && /\d/.test(d) && (!pos || d.replace(/^.*[.\-\/]/, '').replace(/^0+/, '') === pos.replace(/^0+/, ''))) return d;
+  return String(p.hp || '').trim() || pos;
+}
+// Есть ли в модели иерархия: у большинства деталей позиция составная.
+export const hasHier = parts => { const l = (parts || []).filter(p => /[.\-\/]/.test(hierPos(p))); return l.length > 0 && l.length >= parts.length * 0.6; };
+export const cmpPos = (a, b) => String(a).localeCompare(String(b), 'ru', { numeric: true });

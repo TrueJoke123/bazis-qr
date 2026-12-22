@@ -2040,6 +2040,15 @@ function pick(p, opts) {
 }
 
 // ------------------------------------------------------------ чертёж
+// Печать окна чертежа или присадки: A4 альбомный, на бумаге только само окно (правила print-modal в app.css).
+// Метку снимаем не сразу: на телефоне печать готовит страницу уже после возврата из print().
+function printModal() {
+  const st = document.createElement('style'); st.textContent = '@page { size: A4 landscape; margin: 8mm; }';
+  document.head.appendChild(st); document.body.classList.add('print-modal');
+  let done = false; const off = () => { if (done) return; done = true; st.remove(); document.body.classList.remove('print-modal'); };
+  addEventListener('afterprint', () => setTimeout(off, 300), { once: true }); setTimeout(off, 60000);
+  print();
+}
 function openDrawing(p, mirror = false) {
   $('#mTitle').textContent = `№${p.n} · ${p.label} · ${fmtL(p.L)}×${fmtL(p.W)}×${fmtL(p.t)}`;
   $('#mTools').innerHTML = `<button id="mZo" title="Мельче">－</button><button id="mZi" title="Крупнее">＋</button><button id="mMir">${mirror ? 'Сторона A' : 'Сторона B'}</button>${hasDrill(p) ? '<button id="mDrill">Присадка</button>' : ''}<button id="mPrint">Печать</button>`;
@@ -2055,7 +2064,7 @@ function openDrawing(p, mirror = false) {
     zi = zoom(zi ? 0 : 2); dw.scrollLeft = fx * dw.scrollWidth - r.width / 2; dw.scrollTop = fy * dw.scrollHeight - r.height / 2; };
   $('#mMir').onclick = () => openDrawing(p, !mirror);
   if ($('#mDrill')) $('#mDrill').onclick = () => openDrill(p);
-  $('#mPrint').onclick = () => { document.body.classList.add('print-modal'); print(); document.body.classList.remove('print-modal'); };
+  $('#mPrint').onclick = printModal;
 }
 // «Показать присадку»: деталь в режиме чертежа — пласти, торцы, обозначения крепежа, ординаты всех отверстий.
 function openDrill(p) {
@@ -2074,7 +2083,7 @@ function openDrill(p) {
   $('#mZi').onclick = () => { zi = zoom(zi + 1); };
   $('#mZo').onclick = () => { zi = zoom(zi - 1); };
   $('#mDraw').onclick = () => openDrawing(p);
-  $('#mPrint').onclick = () => { document.body.classList.add('print-modal'); print(); document.body.classList.remove('print-modal'); };
+  $('#mPrint').onclick = printModal;
 }
 // Лист чертежа детали: шапка с индивидуальным QR, чертёж, для фигурных — контур, радиусы, углы, вырезы.
 function partSheet(p, mirror = false) {
