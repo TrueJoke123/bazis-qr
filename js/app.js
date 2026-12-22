@@ -980,7 +980,7 @@ function landing() {
       <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт KONTUR в Базисе после выгрузки.</p></div>
     <div class="appcard glass"><img src="icons/icon-192.png" alt="" width="64" height="64">
       <div><b>Приложение KONTUR для телефона</b>
-        <p>Модели в 3D, смета, детали и сканер QR — в кармане.</p>
+        <p>Модели в 3D, чертежи, детали и сканер QR — в кармане.</p>
         <p class="acb"><a class="btn grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать для Android</span></a></p>
         <small><b>Android:</b> откройте скачанный файл и разрешите установку. <b>iPhone:</b> откройте этот сайт в Safari → «Поделиться» → «На экран „Домой“».</small></div></div>
     <div class="feats">
