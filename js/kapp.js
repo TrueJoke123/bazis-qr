@@ -389,6 +389,7 @@ function profile() {
     ${me ? `<button data-p="file">${I.up}<span>Загрузить файл модели (.json KONTUR, .dae, .obj, .glb)</span></button>
     <button data-p="b3dup">${I.doc}<span>Загрузить файл Базиса (.b3d)</span></button>` : ''}
     <button data-p="acc">${I.user}<span>${me ? 'Аккаунт: имя, логотип, выход' : 'Войти или зарегистрироваться'}</span></button>
+    ${me ? `<button data-p="dev">${I.refresh}<span>Устройства, где выполнен вход</span></button>` : ''}
     <button data-p="b3d">${I.doc}<span>Как загрузить модель из Базиса</span></button>
     ${NATIVE ? `<button data-p="upd">${I.refresh}<span>Проверить обновление приложения</span></button>` : ''}
     ${NATIVE ? `<p class="muted kver">Приложение KONTUR ${esc(NATIVE.version ? NATIVE.version() : '')}</p>` : ''}`, box => {
@@ -398,6 +399,7 @@ function profile() {
       if (k === 'style') openStyle();
       if (k === 'file') H.fileDialog();
       if (k === 'acc') click('#accBtn');
+      if (k === 'dev') H.devicesDialog();
       if (k === 'b3d') b3dHelp();
       if (k === 'b3dup') pickB3d();
       if (k === 'upd') checkUpdate(true);

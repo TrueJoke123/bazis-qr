@@ -1928,3 +1928,4 @@ table.sct.pd { display: table; }
 .pp label { display: grid; grid-template-columns: 118px 1fr 36px; gap: 8px; align-items: center; font-size: 13px; padding: 5px 0; } .pp label b { text-align: right; } .pp input[type=range] { width: 100%; accent-color: var(--accent); }
 .pp small { display: block; color: var(--muted); margin: 4px 0; }
 @media (max-width: 760px) { .pp { flex-direction: column; } .pp-p { width: auto; height: 52%; border-left: 0; border-top: 1px solid var(--line); } .pp-h { padding: 6px 12px; } }
+.dev { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } .dev i { font-style: normal; font-size: 24px; } .dev div { flex: 1; min-width: 0; } .dev small { display: block; color: var(--muted); } .dev.cur small { color: var(--accent); } .devs [data-all] { width: 100%; justify-content: center; margin-top: 8px; }

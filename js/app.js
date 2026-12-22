@@ -180,6 +180,7 @@ addEventListener('keydown', e => {
 // Профиль хранится в бэкенде; здесь — тонкая обёртка над js/backend.js.
 async function refreshMe() {
   try { me = await api.myProfile(); } catch { me = null; }
+  if (me) api.sessionAlive().then(ok => { if (!ok) { me = null; updateAcc(); toast('На этом устройстве выполнен выход из аккаунта', 5000); } }).catch(() => {});
   if (me) try { api.joinPresence(me); } catch { /* realtime недоступен */ }
   updateAcc();
   { const br = $('#bRender'); if (br) br.hidden = !(viewer && viewer.setRender); }
@@ -269,6 +270,36 @@ function bindAuth(root, onDone) {
   };
 }
 
+// Устройства, где выполнен вход: сколько их, какие, выход на любом из них
+const deviceName = ua => {
+  ua = ua || '';
+  if (/KONTUR-PRO100/i.test(ua)) return ['🧩', 'PRO100 на компьютере'];
+  if (/^(KONTUR|PROFI3D)/i.test(ua)) return ['🪚', 'Базис-Мебельщик на компьютере'];
+  if (/KONTURApp/i.test(ua)) { const m = /Android [\d.]+; ([^;)]+?)(?: Build|;|\))/.exec(ua); return ['📱', 'Приложение KONTUR' + (m && m[1].length > 1 ? ' · ' + m[1] : ' · Android')]; }
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  const br = /YaBrowser/.test(ua) ? 'Яндекс Браузер' : /Edg/.test(ua) ? 'Edge' : /OPR|Opera/.test(ua) ? 'Opera' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  return [/iPhone|iPad|Android/.test(os) ? '📱' : '💻', [br, os].filter(Boolean).join(' · ') || 'Другая программа'];
+};
+async function devicesDialog() {
+  dialog('<h2>Устройства</h2><div class="devs"><p class="muted">Загружаю…</p></div>', async box => {
+    const el = box.querySelector('.devs'), when = t => new Date(t).toLocaleString('ru', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const draw = async () => {
+      let l; try { l = await api.mySessions(); } catch (e) { el.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+      el.innerHTML = `<p>Вход выполнен: <b>${l.length}</b></p>${l.map(s => { const [ic, n] = deviceName(s.ua); return `<div class="dev${s.cur ? ' cur' : ''}"><i>${ic}</i><div><b>${esc(n)}</b><small>${s.cur ? 'Это устройство' : 'Последний раз ' + when(s.used)}<br>Вход ${when(s.created_at)}</small></div>${s.cur ? '' : `<button data-end="${esc(s.id)}">Выйти</button>`}</div>`; }).join('')}
+        ${l.length > 1 ? '<button class="btn big" data-all>Выйти на всех остальных</button>' : ''}
+        <p class="muted">Каждая строка — отдельный вход: браузер, приложение, Базис. На отключённом устройстве работа закроется при следующем открытии сайта, самое позднее через час.</p>`;
+    };
+    el.onclick = async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Точно выйти?'; return; }   // второе нажатие — подтверждение
+      b.disabled = true;
+      try { if (b.dataset.end) await api.endSession(b.dataset.end); else await api.endOthers(); toast('Готово: выход выполнен'); } catch (x) { toast('Не получилось: ' + x.message, 4000); }
+      draw();
+    };
+    draw();
+  });
+}
+
 // Диалог аккаунта: кабинет (вошёл) или вход/регистрация.
 function accDialog() {
   if (me) {
@@ -281,11 +312,14 @@ function accDialog() {
         <button class="btn big" id="brandBtn">${ICON.user}<span>Профиль и бренд</span></button>
         <button class="btn big" id="pwBtn">${ICON.key}<span>Сменить пароль</span></button>
         <button class="btn big" id="emailBtn">${ICON.qr}<span>${me.hasRealEmail ? 'Почта: ' + esc(me.email || '') : 'Добавить почту для сброса'}</span></button>
+        <button class="btn big" id="devBtn">${ICON.key}<span>Устройства и выход</span><em class="plusn" id="devN"></em></button>
         <button class="btn big" id="logout">${ICON.out}<span>Выйти</span></button>
       </div>`, box => {
         if (adm) admNews().then(n => { const e = box.querySelector('#admPlus'); if (e && n && (n.u || n.m)) e.textContent = [n.u ? `+${n.u} польз.` : '', n.m ? `+${n.m} мод.` : ''].filter(Boolean).join(' '); });
         box.querySelector('#emailBtn').onclick = () => emailDialog();
         box.querySelector('#brandBtn').onclick = () => brandDialog();
+        box.querySelector('#devBtn').onclick = () => devicesDialog();
+        api.mySessions().then(l => { const e = box.querySelector('#devN'); if (e && l.length) e.textContent = l.length; }).catch(() => {});
         box.querySelector('#pwBtn').onclick = () => passwordDialog();
         box.querySelector('#logout').onclick = async () => { try { await api.signOut(); } catch {} me = null; closeDialog(); updateAcc(); location.href = './'; };
       });
@@ -3937,7 +3971,7 @@ if (KAPP) {
   document.documentElement.classList.add('kapp');
   import('./kapp.js').then(m => m.start({
     get model() { return model; }, get viewer() { return viewer; }, get me() { return me; }, get tab() { return current; }, get client() { return CLIENT; },
-    showTab, saveAnyFile, fileDialog, toast, store, dialog, closeDialog, isAdmin, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
+    showTab, saveAnyFile, fileDialog, devicesDialog, toast, store, dialog, closeDialog, isAdmin, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
   })).catch(e => console.warn('kapp', e));
 }
 (async function init() {

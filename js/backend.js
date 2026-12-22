@@ -67,7 +67,25 @@ export async function signIn(login, password) {
   return data;
 }
 
-export async function signOut() { await sb.auth.signOut(); }
+// Выход только на этом устройстве (по умолчанию Supabase выходит сразу везде — и в Базисе, и в телефоне).
+export async function signOut() { await sb.auth.signOut({ scope: 'local' }); }
+
+// ---- Устройства, где выполнен вход (schema14.sql)
+export async function mySessions() {
+  const { data, error } = await sb.rpc('my_sessions');
+  if (error) throw new Error(/my_sessions|schema cache/i.test(error.message) ? 'Список устройств ещё не включён на сервере' : error.message);
+  return data || [];
+}
+export async function endSession(id) { const { error } = await sb.rpc('end_session', { p_id: id }); if (error) throw new Error(error.message); }
+export async function endOthers() { const { error } = await sb.auth.signOut({ scope: 'others' }); if (error) throw new Error(error.message); }
+// Вход на этом устройстве завершили удалённо? Тогда выходим и здесь. Нет сети — считаем, что всё в порядке.
+export async function sessionAlive() {
+  if (!await session()) return true;
+  const { error } = await sb.auth.getUser();
+  if (!error || !/session_not_found|user_not_found/.test(error.code || '') && error.name !== 'AuthSessionMissingError') return true;
+  try { await signOut(); } catch { /* вход уже удалён */ }
+  return false;
+}
 
 export async function session() {
   const { data } = await sb.auth.getSession();
