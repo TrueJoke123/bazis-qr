@@ -1,6 +1,6 @@
 /* Мобильный вид Android-приложения KONTUR (js/kapp.js). Всё под .kapp — на обычный сайт не влияет.
    Цвета, шрифт, неон — переменные из app.css (тема и неон меняются в «Профиль → Оформление»). */
-#kTop, #kTabs, #kSide, #kAx, #kInfo, #kBar, #kFoot, #kNav, .pchk { display: none; }
+#kTop, #kTabs, #kSide, #kInfo, #kBar, #kFoot, #kNav, .pchk { display: none; }
 .kapp { --kt: calc(58px + env(safe-area-inset-top)); --kb: calc(70px + env(safe-area-inset-bottom)); --kacc: var(--neon); }
 .kapp[data-neon="off"] { --kacc: var(--accent); }
 .kapp header.top, .kapp #tabs, .kapp #tabMenu, .kapp .wabtn, .kapp #wabtn, .kapp #tgbtn, .kapp #maxbtn { display: none !important; }
@@ -32,7 +32,7 @@
 
 /* 3D: справа круглые кнопки, оси, строка модели, нижняя панель */
 .kapp.k-3d #app { position: fixed; inset: var(--kt) 0 0 0; }
-.kapp.k-3d .view3d .dock, .kapp.k-3d #tlBox, .kapp.k-3d .matlegend { display: none !important; }
+.kapp.k-3d .view3d .dock, .kapp.k-3d #tlBox, .kapp.k-3d .navtg { display: none !important; }
 .kapp.k-3d.k-more .view3d .dock { display: flex !important; position: fixed; left: 8px; right: 8px; bottom: calc(var(--kb) + 46px); top: auto; transform: none;
   flex-wrap: wrap; justify-content: center; max-height: 45vh; overflow: auto; z-index: 58; }
 .kapp.k-3d .card { bottom: calc(var(--kb) + 50px) !important; }
@@ -42,12 +42,6 @@
 .kapp .kside button svg { width: 24px; height: 24px; }
 .kapp .kside button i { position: absolute; right: 5px; bottom: 3px; font: 700 10px/1 var(--gost); font-style: normal; }
 .kapp .kside button.on, .kapp .kbar button.on { color: var(--kacc); border-color: color-mix(in srgb, var(--kacc) 60%, transparent); box-shadow: var(--glow, none); }
-.kapp.k-3d #kAx { display: flex; align-items: center; gap: 4px; position: fixed; z-index: 57; left: 12px; bottom: calc(var(--kb) + 58px);
-  padding: 6px 10px; border-radius: 10px; background: var(--glass); border: 1px solid var(--glass-line); font: 700 17px/1 var(--gost); }
-.kapp .kax button { background: none; border: 0; padding: 2px 4px 4px; cursor: pointer; }
-.kapp .kax button[data-a="side"] { color: #f87171; } .kapp .kax button[data-a="top"] { color: var(--kacc); } .kapp .kax button[data-a="front"] { color: #60a5fa; }
-.kapp .kax button.on { border-bottom: 2px solid currentColor; }
-.kapp .kax i { color: var(--muted); font-style: normal; font-size: 12px; }
 .kapp.k-3d #kInfo { display: block; position: fixed; z-index: 56; left: 12px; right: 12px; bottom: calc(var(--kb) + 18px); text-align: center; color: var(--muted);
   font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .kapp .kinfo b { color: var(--ink); font-weight: 600; }
@@ -138,7 +132,7 @@
   padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow); }
 .kapp .kgrab { align-self: center; width: 44px; height: 4px; border-radius: 4px; background: var(--line); margin-bottom: 4px; }
 .kapp .ksheet h3 { margin: 4px 0 6px; }
-.kapp .ksheet > button, .kapp .klist > button, .kapp .kshacts > * { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 14px; border-radius: 13px; border: 1px solid var(--line);
+.kapp .ksheet > button, .kapp .ksheet > a, .kapp .klist > button, .kapp .kshacts > * { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 14px; border-radius: 13px; border: 1px solid var(--line);
   background: var(--bg2); color: var(--ink); font: 15px/1.2 var(--gost); text-align: left; text-decoration: none; cursor: pointer; }
 .kapp .kshacts { display: flex; flex-direction: column; gap: 8px; }
 .kapp .klist { display: flex; flex-direction: column; gap: 8px; }
@@ -167,5 +161,55 @@
 .kapp.k-home:not(.k-works) .knav a.khome span { color: var(--kacc); }
 .kapp .kload { position: fixed; inset: 0; z-index: 500; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg) 70%, transparent); animation: fadeIn .15s both; }
 /* Сборочный и другие документы: панели сайта, прибитые под шапку (top: 64px), уходили под вкладки приложения */
-.kapp.k-docs .szoom { top: 4px; }   /* прокручивается сама вкладка (#tab-…), отступ — от её края */
+.kapp.k-docs .szoom { top: calc(var(--kt) + 52px); left: 8px; }
 .kapp.k-docs .annbar { top: calc(var(--kt) + 52px) !important; }
+
+/* 2026-12-22: шапка (☰, бегущая строка, группы), нижний ряд, панели 3D по одной, сканер QR */
+.kapp #kTick { flex: 1 1 60px; min-width: 0; display: none; }
+.kapp.k-tick #kTick { display: block; } .kapp.k-tick #kTop > .ksp { display: none; }
+.kapp #kTick .ticker { min-width: 0; max-width: none; width: 100%; margin: 0; font-size: 15px; }
+.kapp.k-tick #kTop .brand .bname, .kapp.k-tick #kTop .brand .bt { display: none; }
+.kapp.k-tick #kTtl { display: none; }
+.kapp.k-3d #kPill { display: none; }
+.kapp.k-docs #kTtl { left: 90px; right: 104px; }
+.kapp #kTop { gap: 6px; padding-left: 8px; padding-right: 8px; }
+.kapp #kTop > * { flex-shrink: 0; } .kapp #kTop > #kTick { flex-shrink: 1; }
+.kapp .ksoc { display: flex; gap: 6px; } .kapp .ksoc[hidden] { display: none; }
+.kapp .ksoc button { width: 32px; height: 32px; padding: 7px; border: 0; border-radius: 50%; color: #fff; display: grid; place-items: center; }
+.kapp .ksoc svg { width: 18px; height: 18px; }
+.kapp .knav a { min-width: 0; } .kapp .knav a span { font-size: 12px; white-space: nowrap; }
+.kapp .kbdg { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: #ef4444; color: #fff; font: 700 11px/17px var(--gost); text-align: center; }
+.kapp .kbdg[hidden] { display: none; }
+.kapp .ksheet > button.on { border-color: var(--kacc); color: var(--kacc); }
+.kapp .ksheet > a svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; flex: none; }
+.kapp .modal { z-index: 150; }
+.kapp .toast { z-index: 260; }
+/* 3D */
+.kapp.k-3d #canvas .matlegend { left: 12px; right: auto; top: auto; bottom: calc(var(--kb) + 46px); font-size: 13px; padding: 6px 11px; }
+.kapp.k-panel #kSide, .kapp.k-panel #canvas .matlegend, .kapp.k-panel #kInfo { display: none !important; }
+.kapp.k-full #kSide, .kapp.k-full #kBar, .kapp.k-full #kInfo, .kapp.k-full #canvas .matlegend { display: none !important; }
+.kapp.k-3d #objPanel, .kapp.k-3d #dimPanel, .kapp.k-3d #card { left: 8px !important; right: 8px !important; top: auto !important; width: auto !important; max-width: none;
+  bottom: calc(var(--kb) + 14px) !important; max-height: min(58vh, calc(100vh - var(--kt) - var(--kb) - 110px)) !important; overflow: auto; box-sizing: border-box; }
+.kapp.k-3d.k-more .view3d .dock { bottom: calc(var(--kb) + 14px); max-width: none; box-sizing: border-box; max-height: min(62vh, calc(100vh - var(--kt) - var(--kb) - 30px)); padding: 8px; align-content: flex-start; }
+.kapp.k-3d .dock #bMore { display: none !important; }
+.kapp.k-3d .dock .dl { display: none !important; }
+.kapp.k-3d .dock.open > * { flex: 1 1 calc(50% - 6px); justify-content: flex-start; min-height: 42px; box-sizing: border-box; white-space: normal; }
+.kapp.k-3d .dock.open > [hidden] { display: none !important; }
+.kapp.k-3d .dock.open > #modeSeg, .kapp.k-3d .dock.open > .expl, .kapp.k-3d .dock.open > .grp { flex-basis: 100%; }
+.kapp.k-3d .dock .seg button { flex: 1; }
+.kapp.k-3d .dock .expl input { flex: 1; }
+/* подменю «Вид» и «Ещё» раскрываются внутри панели на всю ширину, а не обрезаются её краем */
+.kapp.k-3d .dock .grp { flex-direction: column; align-items: stretch; }
+.kapp.k-3d .dock .grp > .gbtn { justify-content: flex-start; min-height: 42px; }
+.kapp.k-3d .dock .grp .pop { position: static; transform: none; min-width: 0; width: 100%; box-sizing: border-box; box-shadow: none; animation: none; }
+.kapp.k-3d .bnpop { position: fixed !important; left: 8px !important; right: 8px !important; top: auto !important; bottom: calc(var(--kb) + 14px) !important; transform: none !important; max-height: 58vh; overflow: auto; z-index: 59; }
+.kapp.k-3d #navPad { bottom: calc(var(--kb) + 14px) !important; }
+/* сканер */
+.kscan { position: fixed; inset: 0; z-index: 400; background: #000; color: #fff; }
+.kscan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.kscan .kfr { position: absolute; left: 50%; top: 42%; width: min(66vw, 300px); aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid #fff; border-radius: 22px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.45); }
+.kscan.nocam .kfr { display: none; }
+.kscan p { position: absolute; left: 24px; right: 24px; bottom: 120px; text-align: center; font-size: 16px; }
+.kscan.nocam p { bottom: 45%; }
+.kscan .kscb { position: absolute; left: 20px; right: 20px; bottom: calc(34px + env(safe-area-inset-bottom)); display: flex; gap: 12px; }
+.kscan .kscb button { flex: 1; height: 50px; border-radius: 14px; border: 1px solid rgba(255,255,255,.4); background: rgba(20,20,24,.75); color: #fff; font: 600 16px/1 var(--gost); }

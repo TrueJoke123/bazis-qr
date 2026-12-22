@@ -3,6 +3,9 @@
 // Сайт не перестраивается: этот модуль добавляет свои панели и нажимает существующие кнопки сайта,
 // цвета и шрифт — переменные из css/app.css (тема, неон). Стили — css/kapp.css (всё под .kapp).
 import * as api from './backend.js';
+import { getLang, setLang, LANGS } from './i18n.js';
+import { redrawTicker } from './ticker.js';
+import { openScanner } from './qrscan.js';
 const $ = s => document.querySelector(s);
 const root = document.documentElement;
 const SVG = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
@@ -29,6 +32,11 @@ const I = {
   star: SVG('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>'),
   box: SVG('<path d="M3 7h18v4H3zM5 11v9h14v-9M10 15h4"/>'),
   palette: SVG('<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.8 2-1.8 0-1.3-1.2-1.6-1.2-2.7 0-.9.8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>'),
+  menu: SVG('<path d="M4 6h16M4 12h16M4 18h16"/>'),
+  bell: SVG('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+  help: SVG('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'),
+  globe: SVG('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'),
+  qr: SVG('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M8 8h3v3H8zM13 13h3v3h-3zM14 8h2v2M8 14h2v2"/>'),
   up: SVG('<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>'),
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,6 +47,7 @@ const LS = {
 const click = sel => { const b = typeof sel === 'string' ? $(sel) : sel; if (b) b.click(); return !!b; };
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return n + ' ' + (m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c); };
 const NATIVE = window.KonturAndroid || null;     // мост из Android-приложения (MainActivity.java)
+const LANG_NAMES = { ru: 'Русский', kk: 'Қазақша', kz: 'Қазақша', en: 'English', uz: 'O‘zbekcha', tr: 'Türkçe', ky: 'Кыргызча' };
 let H = null;
 
 export function start(hooks) {
@@ -57,16 +66,17 @@ export function start(hooks) {
 function build() {
   const top = document.createElement('div'); top.id = 'kTop'; top.className = 'ktop';
   top.innerHTML = `<button class="kb kback" id="kBack" aria-label="Назад">${I.back}</button>
-    <a class="klogo" href="./?my=1"><b>KONTUR</b></a><span class="kpill" id="kPill" hidden></span>
+    <button class="kb kback" id="kMenu" aria-label="Навигация">${I.menu}</button>
+    <a class="klogo" href="./"><b>KONTUR</b></a><span class="kpill" id="kPill" hidden></span>
     <div class="kttl" id="kTtl" hidden><small>KONTUR</small><b>Смета и Детали</b><span id="kSub"></span></div>
-    <span class="ksp"></span>
-    <button class="kb kpb" id="kSmeta">${I.doc}<span>Смета</span></button>
+    <span class="ksp"></span><div id="kTick"></div>
+    <button class="kb ksq" id="kSmeta" aria-label="Смета и детали">${I.doc}</button>
     <button class="kb ksq" id="kShare" aria-label="Поделиться">${I.share}</button>
     <button class="kb ksq" id="kSearch" aria-label="Поиск">${I.search}</button>
-    <button class="kb ksq kacc" id="kPlus" aria-label="Загрузить файл">${I.plus}</button>`;
+    <span class="ksoc" id="kSoc"></span>`;
   document.body.appendChild(top);
   const brand = document.querySelector('header.top .brand');   // тот же узел, что на сайте: анимация orb.js и свой логотип (applyBrand)
-  if (brand) { brand.classList.add('klogo'); brand.setAttribute('href', './?my=1'); top.querySelector('a.klogo').replaceWith(brand); }
+  if (brand) { brand.classList.add('klogo'); brand.setAttribute('href', './'); top.querySelector('a.klogo').replaceWith(brand); }
   $('#kBack').onclick = () => {
     if (inDocs()) return H.showTab('3d');
     const same = document.referrer && new URL(document.referrer).origin === location.origin;
@@ -74,11 +84,8 @@ function build() {
   };
   $('#kSmeta').onclick = () => H.showTab(H.isAdmin() ? 'smeta' : 'parts');
   $('#kShare').onclick = () => click('#shareBtn');
-  $('#kPlus').onclick = () => sheet(`<h3>Загрузить</h3>
-    <button data-p="file">${I.up}<span>Файл модели (.json KONTUR, .dae, .obj, .glb)</span></button>
-    <button data-p="b3d">${I.doc}<span>Файл Базиса (.b3d) — приложить к модели</span></button>`, box => {
-    box.onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; closeSheet(); if (b.dataset.p === 'file') H.fileDialog(); else pickB3d(); };
-  });
+  $('#kMenu').onclick = navMenu;
+  redrawTicker();
   $('#kSearch').onclick = () => {
     const s = inDocs() ? $('#pSearch') : $('#mSearch');
     if (inDocs() && H.tab !== 'parts') H.showTab('parts');
@@ -99,16 +106,11 @@ function build() {
   side.onclick = e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
     const k = b.dataset.k;
-    if (k === 'iso') { setAx(''); click('#navPad [data-view="iso"]'); click('#bFit') || 0; }
+    if (k === 'iso') { click('#navPad [data-view="iso"]'); click('#bFit') || 0; }
     if (k === 'ruler') { click('#bRuler'); H.toast(H.viewer && H.viewer.measuring ? 'Линейка: нажмите две точки на модели' : 'Линейка выключена'); }
     if (k === 'layers') click('#bObj');
     if (k === 'style') openStyle();
   };
-
-  const ax = document.createElement('div'); ax.id = 'kAx'; ax.className = 'kax';
-  ax.innerHTML = '<button data-a="side" title="Вид справа (по оси X)">X</button><i>•</i><button data-a="top" title="Вид сверху (по оси Y)">Y</button><i>•</i><button data-a="front" title="Вид спереди (по оси Z)">Z</button>';
-  document.body.appendChild(ax);
-  ax.onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const on = !b.classList.contains('on'); setAx(on ? b.dataset.a : ''); click(`#navPad [data-view="${on ? b.dataset.a : 'iso'}"]`); };
 
   const info = document.createElement('div'); info.id = 'kInfo'; info.className = 'kinfo';
   document.body.appendChild(info);
@@ -127,7 +129,10 @@ function build() {
     if (k === 'dims') click('#bDims');
     if (k === 'xray') { const x = $('#modeSeg [data-mode="xray"]'); click(x && x.classList.contains('on') ? '#modeSeg [data-mode="color"]' : x); }
     if (k === 'view') click('#bNav');
-    if (k === 'more') root.classList.toggle('k-more');
+    if (k === 'more') {
+      const on = root.classList.toggle('k-more'), dock = $('#tab-3d .dock');
+      if (on && dock && !dock.classList.contains('open')) click('#bMore');   // сразу весь список, без второго «⋮»
+    }
   };
 
   const foot = document.createElement('div'); foot.id = 'kFoot'; foot.className = 'kfoot';
@@ -136,28 +141,88 @@ function build() {
   $('#kOpen3d').onclick = () => H.showTab('3d');
 
   const nav = document.createElement('nav'); nav.id = 'kNav'; nav.className = 'knav';
-  nav.innerHTML = `<a data-n="works" href="./?my=1">${I.folder}<span>Работы</span></a>
-    <a data-n="3d" href="#">${I.cube}<span>3D</span></a>
+  nav.innerHTML = `<a data-n="bell" href="#">${I.bell}<i class="kbdg" id="kBdg" hidden></i><span>Уведомления</span></a>
+    <a data-n="help" href="#">${I.help}<span>Поддержка</span></a>
     <a data-n="home" class="khome" href="./">${I.home}<span>Домой</span></a>
-    <a data-n="smeta" href="#">${I.list}<span>Смета</span></a>
+    <a data-n="lang" href="#">${I.globe}<span id="kLang">Язык</span></a>
     <a data-n="prof" href="#">${I.user}<span>Профиль</span></a>`;
   document.body.appendChild(nav);
   nav.onclick = e => {
     const a = e.target.closest('[data-n]'); if (!a) return;
-    const n = a.dataset.n, last = LS.get('bqr-app-last', null);
-    if (n === 'works' || n === 'home') return;
+    const n = a.dataset.n;
+    if (n === 'home') return;
     e.preventDefault();
     if (n === 'prof') return profile();
-    if (!last) return H.toast('Сначала откройте модель из «Моих работ»');
-    location.href = `./?id=${encodeURIComponent(last.id)}${n === 'smeta' ? '&tab=parts' : ''}`;
+    if (n === 'help') return void click('#supBtn');
+    if (n === 'lang') return langSheet();
+    if (n === 'bell') { if (H.me) click('#bellBtn'); else { H.toast('Войдите, чтобы видеть уведомления'); click('#accBtn'); } }
   };
+}
+
+// Навигация: кнопка ☰ рядом с логотипом
+function navMenu() {
+  const last = LS.get('bqr-app-last', null);
+  sheet(`<h3>Навигация</h3>
+    <a href="./">${I.home}<span>Главная</span></a>
+    <a href="./?my=1">${I.folder}<span>Мои работы</span></a>
+    ${last ? `<a href="./?id=${encodeURIComponent(last.id)}">${I.cube}<span>Последняя модель в 3D${last.name ? ': ' + esc(last.name) : ''}</span></a>
+    <a href="./?id=${encodeURIComponent(last.id)}&tab=parts">${I.list}<span>Смета и детали последней модели</span></a>` : ''}
+    <button data-m="qr">${I.qr}<span>Сканер QR-кода</span></button>
+    <button data-m="style">${I.palette}<span>Оформление</span></button>
+    <button data-m="prof">${I.user}<span>Профиль</span></button>`, box => {
+    box.onclick = e => {
+      const b = e.target.closest('[data-m]'); if (!b) return;
+      const k = b.dataset.m; closeSheet();
+      if (k === 'qr') openScanner(H);
+      if (k === 'style') openStyle();
+      if (k === 'prof') profile();
+    };
+  });
+}
+function langSheet() {
+  const cur = getLang();
+  sheet(`<h3>Язык интерфейса</h3>${LANGS.map(l => `<button data-l="${l}" class="${l === cur ? 'on' : ''}">${I.globe}<span>${LANG_NAMES[l] || l.toUpperCase()}</span></button>`).join('')}`, box => {
+    box.onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; closeSheet(); setLang(b.dataset.l); };
+  });
+}
+
+// В 3D открыта одна панель: новая закрывает прежнюю, иначе на телефоне они ложатся друг на друга.
+const PANELS = {
+  more: { on: () => root.classList.contains('k-more'), off: () => root.classList.remove('k-more') },
+  view: { on: () => { const p = $('#navPad'); return !!p && getComputedStyle(p).display !== 'none'; }, off: () => click('#bNav') },
+  obj: { on: () => visible($('#objPanel')), off: () => click('#objClose') },
+  dim: { on: () => visible($('#dimPanel')), off: () => click('#dimClose') },
+  card: { on: () => visible($('#card')), off: () => click('#card .x') },
+};
+let wasOpen = [];
+function onePanel() {
+  let open = Object.keys(PANELS).filter(k => PANELS[k].on());
+  if (open.length > 1) {
+    const fresh = open.filter(k => !wasOpen.includes(k)), keep = fresh[fresh.length - 1] || open[open.length - 1];
+    for (const k of open) if (k !== keep) PANELS[k].off();
+    open = Object.keys(PANELS).filter(k => PANELS[k].on());
+  }
+  wasOpen = open;
+  root.classList.toggle('k-panel', open.length > 0);
+  // Режимы на весь экран: обзор, 3D-сборка, экскурсия, рендер — свои кнопки приложения прячем
+  root.classList.toggle('k-full', !!document.querySelector('#canvas .b3d, #tab-3d .rvw, .view3d.touring') || !!document.querySelector('.photo-dlg:not([hidden]):not(.min)'));
+}
+function syncTop() {
+  const soc = $('#kSoc');
+  if (!soc.children.length) for (const id of ['wabtn', 'tgbtn', 'maxbtn']) {
+    const b = document.getElementById(id); if (!b) break;
+    const c = document.createElement('button'); c.innerHTML = b.innerHTML; c.style.background = b.style.background; c.setAttribute('aria-label', b.getAttribute('aria-label') || ''); c.onclick = () => b.click(); soc.append(c);
+  }
+  root.classList.toggle('k-tick', !!$('#kTick .ticker'));
+  const n = $('#bellCnt'), d = $('#kBdg'), l = getLang().toUpperCase();
+  d.hidden = !n || n.hidden; if (n && d.textContent !== n.textContent) d.textContent = n.textContent;
+  if ($('#kLang').dataset.l !== l) { $('#kLang').dataset.l = l; $('#kLang').textContent = 'Язык · ' + l; }
 }
 
 // Какой экран сейчас: 3D модели, документы модели (смета, детали…), главная / «Мои работы».
 const visible = el => el && !el.hidden;
 const in3d = () => !!H.model && visible($('#tab-3d'));
 const inDocs = () => !!H.model && !in3d() && !visible($('#home'));
-function setAx(a) { document.querySelectorAll('#kAx [data-a]').forEach(b => b.classList.toggle('on', b.dataset.a === a)); }
 
 let lastModel = null, lastTabs = '';
 function sync() {
@@ -166,14 +231,15 @@ function sync() {
   root.classList.toggle('k-docs', docs);
   root.classList.toggle('k-home', home);
   root.classList.toggle('k-works', works);
-  if (!d3) root.classList.remove('k-more');
+  if (d3) onePanel(); else { root.classList.remove('k-more', 'k-panel', 'k-full'); wasOpen = []; }
   $('#kSmeta').hidden = !d3 || H.client;   // ссылка для клиента — только 3D
   $('#kShare').hidden = !(d3 || docs) || !visible($('#shareBtn'));
   $('#kSearch').hidden = !(works || (docs && H.tab === 'parts'));
-  $('#kPlus').hidden = !home || !H.me;
+  $('#kSoc').hidden = !home;
+  syncTop();
   $('#kBack').hidden = home;
   $('#kTtl').hidden = !docs;
-  document.querySelector('#kTop .klogo').hidden = docs;
+  document.querySelector('#kTop .klogo').hidden = docs && !root.classList.contains('k-tick');
   if (m && m !== lastModel) {
     lastModel = m;
     const id = new URLSearchParams(location.search).get('id');
@@ -316,6 +382,7 @@ function openStyle() { closeSheet(); const p = $('#stylePop'); if (p && p.hidden
 function profile() {
   const me = H.me;
   sheet(`<h3>${me ? esc(me.login || 'Профиль') : 'Профиль'}</h3>
+    <a href="./?my=1">${I.folder}<span>Мои работы</span></a>
     <button data-p="style">${I.palette}<span>Оформление: тема, неон, цвета</span></button>
     ${me ? `<button data-p="file">${I.up}<span>Загрузить файл модели (.json KONTUR, .dae, .obj, .glb)</span></button>
     <button data-p="b3dup">${I.doc}<span>Загрузить файл Базиса (.b3d)</span></button>` : ''}

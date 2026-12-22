@@ -330,7 +330,7 @@ const D = {
   'Максимум': ['Максимум', 'Maximum'],
   'Как пользоваться': ['Қалай пайдалану керек', 'How to use'],
 };
-const LANGS = ['ru', 'kk', 'en'];
+export const LANGS = ['ru', 'kk', 'en'];
 const LABEL = { ru: 'RU', kk: 'KZ', en: 'EN' };
 let lang = 'ru';
 try { lang = localStorage.getItem('profi3d-lang') || 'ru'; } catch { /* ok */ }

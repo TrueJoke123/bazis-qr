@@ -192,6 +192,19 @@ export async function modelByShare(code) {
   return data; // { name, ord, data } или null
 }
 
+// «Таймер» ссылки (backend/schema13.sql): до какого времени модель открывается по ссылке; null — без срока.
+// Возвращает undefined, если колонки ещё нет на сервере или нет прав, — тогда таймер не показываем.
+export async function getShareUntil(ref) {
+  const q = sb.from('models').select('id,share_until');
+  const { data, error } = await (ref.id ? q.eq('id', ref.id) : q.eq('share_code', ref.code)).maybeSingle();
+  return error || !data ? undefined : { id: data.id, until: data.share_until };
+}
+export async function setShareUntil(id, until) {
+  const { data, error } = await sb.from('models').update({ share_until: until }).eq('id', id).select('id');
+  if (error) throw new Error(error.message);
+  if (!data || !data.length) throw new Error('нет прав на эту модель');
+}
+
 // Сохранить/обновить модель владельца (upsert по slug).
 export async function saveModel(m) {
   const s = await session();

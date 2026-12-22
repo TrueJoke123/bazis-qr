@@ -479,6 +479,43 @@ async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; }
   catch { const i = document.createElement('textarea'); i.value = t; document.body.appendChild(i); i.select(); const ok = document.execCommand('copy'); i.remove(); return ok; }
 }
+// Кнопки «в начало / в конец» справа внизу на длинных страницах (документы модели, «Управление»).
+function scrollEnds() {
+  if (!window.__scrollEnds) { window.__scrollEnds = true;
+    const box = document.createElement('div');
+    box.id = 'scrollends'; box.className = 'noprint'; box.hidden = true;
+    box.innerHTML = '<button data-se="top" title="В начало" aria-label="В начало"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button data-se="bot" title="В конец" aria-label="В конец"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>';
+    document.body.appendChild(box);
+    const pane = () => { const p = document.querySelector('.page:not([hidden])'); return p && p.id !== 'tab-3d' && p.scrollHeight - p.clientHeight > 600 ? p : null; };
+    const upd = () => { const p = pane(); box.hidden = !p; if (p) { box.classList.toggle('at-top', p.scrollTop < 40); box.classList.toggle('at-bot', p.scrollTop + p.clientHeight > p.scrollHeight - 40); } };
+    box.onclick = e => { const b = e.target.closest('[data-se]'); if (!b) return; const p = document.querySelector('.page:not([hidden])'); if (!p) return; p.scrollTo({ top: b.dataset.se === 'top' ? 0 : p.scrollHeight, behavior: 'smooth' }); };
+    document.addEventListener('scroll', upd, true);
+    addEventListener('resize', upd);
+    setInterval(upd, 1500);   // содержимое страницы могло вырасти (вкладки «Управления»)
+    window.__seUpd = upd;
+  }
+}
+// «Таймер»: через сколько ссылка (клиенту и цеху сразу) перестанет открываться. Видит только владелец или админ.
+async function shareTimer(el, ref) {
+  if (!el || !me || (!ref.id && !ref.code)) return;
+  let r; try { r = await api.getShareUntil(ref); } catch { return; }
+  if (!r || !el.isConnected) return;
+  const show = () => {
+    const t = r.until ? new Date(r.until) : null, over = t && t <= new Date();
+    el.hidden = false;
+    el.innerHTML = `<b>⏱ Таймер ссылки</b><div class="shtb">${[[0, 'Без срока'], [1, '1 день'], [3, '3 дня'], [7, '7 дней'], [30, '30 дней']].map(([d, n]) => `<button type="button" class="btn sm${!d && !t ? ' on' : ''}" data-d="${d}">${n}</button>`).join('')}</div>
+      <small class="${over ? 'err' : 'muted'}">${!t ? 'Ссылка открывается всегда.' : over ? 'Срок вышел ' + fmtWhen(t) + ': по ссылке модель не открывается. Выберите новый срок.' : 'Ссылка для клиента и цеха откроется до ' + fmtWhen(t) + '. Сама модель останется у вас.'}</small>`;
+  };
+  show();
+  el.onclick = async e => {
+    const b = e.target.closest('[data-d]'); if (!b) return;
+    const d = +b.dataset.d, until = d ? new Date(Date.now() + d * 864e5).toISOString() : null;
+    el.querySelectorAll('button').forEach(x => { x.disabled = true; });
+    try { await api.setShareUntil(r.id, until); r.until = until; toast(d ? '✓ Таймер включён' : '✓ Ссылка без срока'); }
+    catch (x) { toast('Ошибка: ' + (x.message || x)); }
+    show();
+  };
+}
 function shareDialog(src) {
   let client = true;
   const name = src ? src.name : model.name;
@@ -501,8 +538,10 @@ function shareDialog(src) {
       <button class="btn big" id="shPng">${ICON.down}<span>Скачать QR</span></button>
       <button class="btn grad big" id="shSend">${ICON.share}<span>Отправить</span></button>
     </div>
+    <div class="shtm" id="shTm" hidden></div>
     <p class="hint" id="shHint"></p>`, box => {
     draw(box);
+    shareTimer(box.querySelector('#shTm'), src ? { id: src.id, code: src.code } : { id: model.supaId, code: model.supaShare });
     box.querySelectorAll('.sw button').forEach(b => { b.onclick = () => { client = b.dataset.k === 'c'; draw(box); }; });
     box.querySelector('#shLink').onclick = e => e.target.select();
     box.querySelector('#shCopy').onclick = async () => { toast(await copyText(link(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
@@ -796,7 +835,7 @@ function coopEdit() {
 // ---------------------------------------------------------------- «Скачать программы»: добавляют админы, скачивают все (schema7.sql)
 const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
 // Приложение для Android (исходник — «Desktop\\Клод\\Проекты\\KONTUR Android», файл кладёт его build.py).
-const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0</span><span class="sp"></span></div>
+const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.1</span><span class="sp"></span></div>
   <p>Приложение для телефона: «Мои работы», 3D, смета и детали в мобильном виде; загрузка файлов моделей прямо с телефона (.json KONTUR, .dae, .obj, .glb), «Открыть с помощью» из Telegram и WhatsApp, сохранение PDF в «Загрузки». После скачивания откройте файл и разрешите установку из этого источника.</p>
   <div class="sacts"><a class="btn sm grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать .apk</span></a><span class="sp"></span></div></div>`;
 async function programsPage() {
@@ -2771,18 +2810,7 @@ async function openModel(id, opts = {}) {
   }
   document.querySelectorAll(TAB_BTNS).forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
   $('#tabMore').onclick = () => tabMenu($('#tabMenu').hidden);
-  if (!window.__scrollEnds) { window.__scrollEnds = true;
-    const box = document.createElement('div');
-    box.id = 'scrollends'; box.className = 'noprint'; box.hidden = true;
-    box.innerHTML = '<button data-se="top" title="В начало" aria-label="В начало"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button data-se="bot" title="В конец" aria-label="В конец"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>';
-    document.body.appendChild(box);
-    const pane = () => { const p = document.querySelector('.page:not([hidden])'); return p && p.id !== 'tab-3d' && p.scrollHeight - p.clientHeight > 600 ? p : null; };
-    const upd = () => { const p = pane(); box.hidden = !p; if (p) { box.classList.toggle('at-top', p.scrollTop < 40); box.classList.toggle('at-bot', p.scrollTop + p.clientHeight > p.scrollHeight - 40); } };
-    box.onclick = e => { const b = e.target.closest('[data-se]'); if (!b) return; const p = document.querySelector('.page:not([hidden])'); if (!p) return; p.scrollTo({ top: b.dataset.se === 'top' ? 0 : p.scrollHeight, behavior: 'smooth' }); };
-    document.addEventListener('scroll', upd, true);
-    addEventListener('resize', upd);
-    window.__seUpd = upd;
-  }
+  scrollEnds();
   if (!window.__tabOut) { window.__tabOut = true;
     document.addEventListener('pointerdown', e => { if (!e.target.closest('#tabMenu, #tabMore')) tabMenu(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') tabMenu(false); });
@@ -3093,7 +3121,7 @@ async function adminPage() {
     if (b.dataset.view === 'upd') drawUpd();
     $('#admMsg').hidden = b.dataset.view !== 'msg';
     if (b.dataset.view === 'msg') drawMsg($('#admMsg'));
-    $('#admErr').hidden = b.dataset.view !== 'err';
+    $('#admErr').hidden = b.dataset.view !== 'err'; scrollEnds(); if (window.__seUpd) window.__seUpd();
     if (b.dataset.view === 'err') anMod().then(A => A.drawAnalysis($('#admErr'), { api, users, models, me, esc, toast, popWin })).catch(x => toast('Ошибка: ' + (x.message || x)));
   });
   // п.8 Анализ ошибок: число моделей с ошибками на вкладке; раз в сутки — тихая проверка новых моделей.
@@ -3444,6 +3472,11 @@ async function openShared(code, full) {
   if (!sh) {
     hideLoading(); document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
     $('#home').innerHTML = `<div class="doc empty"><h1>Ссылка недействительна</h1><p><a href="./">← На главную</a></p></div>`;
+    return;
+  }
+  if (sh.expired) {
+    hideLoading(); document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
+    $('#home').innerHTML = `<div class="doc empty"><h1>Срок ссылки закончился</h1><p>Модель была открыта до ${fmtWhen(sh.until)}. Попросите новую ссылку у того, кто её прислал.</p><p><a href="./">← На главную</a></p></div>`;
     return;
   }
   rememberBrand(sh);

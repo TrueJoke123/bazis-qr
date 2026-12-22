@@ -27,7 +27,8 @@ export function tickerActive(t, now = Date.now()) {
 
 // Нарисовать (или убрать) строку в шапке. preview — показать даже выключенную (для админа).
 export function showTicker(t, preview = false) {
-  const top = document.querySelector('header.top'); if (!top) return;
+  const slot = document.getElementById('kTick');              // приложение: место в шапке между логотипом и кнопками
+  const top = slot || document.querySelector('header.top'); if (!top) return;
   let el = top.querySelector('.ticker');
   t = tickerNorm(t);
   if (!preview && !tickerActive(t)) { if (el) el.remove(); return; }
@@ -35,7 +36,7 @@ export function showTicker(t, preview = false) {
     el = document.createElement('div'); el.className = 'ticker'; el.setAttribute('role', 'marquee'); el.setAttribute('aria-live', 'off');
     el.innerHTML = '<span class="ticker-t"></span>';
     const after = top.querySelector('.title');
-    if (after) after.after(el); else top.insertBefore(el, top.querySelector('.actions'));
+    if (slot) slot.append(el); else if (after) after.after(el); else top.insertBefore(el, top.querySelector('.actions'));
   }
   const s = el.firstElementChild;
   const sig = JSON.stringify([t.text, t.spans, t.speed]);
@@ -70,6 +71,7 @@ export function tickerNodes(t) {
 }
 
 let last = null;
+export const redrawTicker = () => showTicker(last);
 async function load() {
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/site_settings?key=eq.ticker&select=value`, { headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY }, cache: 'no-store' });
