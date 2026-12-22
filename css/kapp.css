@@ -168,7 +168,7 @@
 .kapp #kTick { flex: 1 1 60px; min-width: 0; display: none; }
 .kapp.k-tick #kTick { display: block; } .kapp.k-tick #kTop > .ksp { display: none; }
 .kapp #kTick .ticker { min-width: 0; max-width: none; width: 100%; margin: 0; font-size: 15px; }
-.kapp.k-tick #kTop .brand .bname, .kapp.k-tick #kTop .brand .bt { display: none; }
+.kapp.k-tick #kTop .brand .bname { max-width: 84px; }
 .kapp.k-tick #kTtl { display: none; }
 .kapp.k-3d #kPill { display: none; }
 .kapp.k-docs #kTtl { left: 90px; right: 104px; }

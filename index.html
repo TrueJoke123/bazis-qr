@@ -23,8 +23,8 @@
 <meta name="theme-color" content="#08060f">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='none' stroke-width='2.6' stroke-linejoin='round'><path stroke='%23ec4899' d='M3 23L16 29L29 23L16 17Z'/><path stroke='%23a78bfa' d='M3 16L16 22L29 16L16 10Z'/><path stroke='%2322d3ee' d='M3 9L16 15L29 9L16 3Z'/></g></svg>">
 <link rel="preload" href="fonts/gost_a.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/app.css?v=202612221135">
-<link rel="stylesheet" href="css/kapp.css?v=202612221135">
+<link rel="stylesheet" href="css/app.css?v=202612221541">
+<link rel="stylesheet" href="css/kapp.css?v=202612221541">
 <script>try { var L = localStorage, t = L.getItem('bqr-theme'), n = L.getItem('bqr-neon'), d = document.documentElement;
   if (t !== 'light' && t !== 'dark') t = 'dark';
   if (n === '#ff9a1f') { L.removeItem('bqr-neon'); n = ''; }   // прежний цвет по умолчанию
@@ -36,42 +36,44 @@
   if (hex.test(n || '')) d.style.setProperty('--neon', n); } catch (e) {}</script>
 <script type="importmap">
 { "imports": {
-  "./js/app.js": "./js/app.js?v=202612221135",
-  "./js/kapp.js": "./js/kapp.js?v=202612221135",
-  "./js/sheets.js": "./js/sheets.js?v=202612221135",
-  "./js/assembly.js": "./js/assembly.js?v=202612221135",
-  "./js/review.js": "./js/review.js?v=202612221135",
-  "./js/orb.js": "./js/orb.js?v=202612221135",
-  "./js/callouts.js": "./js/callouts.js?v=202612221135",
-  "./js/annotate.js": "./js/annotate.js?v=202612221135",
-  "./js/sheetzoom.js": "./js/sheetzoom.js?v=202612221135",
-  "./js/declutter.js": "./js/declutter.js?v=202612221135",
-  "./js/tour.js": "./js/tour.js?v=202612221135",
-  "./js/build3d.js": "./js/build3d.js?v=202612221135",
-  "./js/backend.js": "./js/backend.js?v=202612221135",
-  "./js/drawing.js": "./js/drawing.js?v=202612221135",
-  "./js/drill.js": "./js/drill.js?v=202612221135",
-  "./js/sections.js": "./js/sections.js?v=202612221135",
-  "./js/dxf.js": "./js/dxf.js?v=202612221135",
-  "./js/i18n.js": "./js/i18n.js?v=202612221135",
-  "./js/geom.js": "./js/geom.js?v=202612221135",
-  "./js/labels.js": "./js/labels.js?v=202612221135",
-  "./js/layout.js": "./js/layout.js?v=202612221135",
-  "./js/model.js": "./js/model.js?v=202612221135",
-  "./js/smeta.js": "./js/smeta.js?v=202612221135",
-  "./js/photo.js": "./js/photo.js?v=202612221135",
-  "./js/supabase-config.js": "./js/supabase-config.js?v=202612221135",
-  "./js/ticker.js": "./js/ticker.js?v=202612221135",
-  "./js/qrscan.js": "./js/qrscan.js?v=202612221135",
-  "./js/cutting.js": "./js/cutting.js?v=202612221135",
-  "./js/cutlist.js": "./js/cutlist.js?v=202612221135",
-  "./js/room.js": "./js/room.js?v=202612221135",
-  "./js/dxfread.js": "./js/dxfread.js?v=202612221135",
-  "./js/analysis.js": "./js/analysis.js?v=202612221135",
-  "./js/pro100.js": "./js/pro100.js?v=202612221135",
-  "./js/sketchup.js": "./js/sketchup.js?v=202612221135",
-  "./js/viewcube.js": "./js/viewcube.js?v=202612221135",
-  "./js/viewer.js": "./js/viewer.js?v=202612221135",
+  "./js/app.js": "./js/app.js?v=202612221541",
+  "./js/kapp.js": "./js/kapp.js?v=202612221541",
+  "./js/sheets.js": "./js/sheets.js?v=202612221541",
+  "./js/assembly.js": "./js/assembly.js?v=202612221541",
+  "./js/review.js": "./js/review.js?v=202612221541",
+  "./js/orb.js": "./js/orb.js?v=202612221541",
+  "./js/callouts.js": "./js/callouts.js?v=202612221541",
+  "./js/annotate.js": "./js/annotate.js?v=202612221541",
+  "./js/sheetzoom.js": "./js/sheetzoom.js?v=202612221541",
+  "./js/declutter.js": "./js/declutter.js?v=202612221541",
+  "./js/tour.js": "./js/tour.js?v=202612221541",
+  "./js/build3d.js": "./js/build3d.js?v=202612221541",
+  "./js/backend.js": "./js/backend.js?v=202612221541",
+  "./js/drawing.js": "./js/drawing.js?v=202612221541",
+  "./js/drill.js": "./js/drill.js?v=202612221541",
+  "./js/sections.js": "./js/sections.js?v=202612221541",
+  "./js/dxf.js": "./js/dxf.js?v=202612221541",
+  "./js/i18n.js": "./js/i18n.js?v=202612221541",
+  "./js/geom.js": "./js/geom.js?v=202612221541",
+  "./js/fast3d.js": "./js/fast3d.js?v=202612221541",
+  "./js/labels.js": "./js/labels.js?v=202612221541",
+  "./js/layout.js": "./js/layout.js?v=202612221541",
+  "./js/model.js": "./js/model.js?v=202612221541",
+  "./js/smeta.js": "./js/smeta.js?v=202612221541",
+  "./js/photo.js": "./js/photo.js?v=202612221541",
+  "./js/post.js": "./js/post.js?v=202612221541",
+  "./js/supabase-config.js": "./js/supabase-config.js?v=202612221541",
+  "./js/ticker.js": "./js/ticker.js?v=202612221541",
+  "./js/qrscan.js": "./js/qrscan.js?v=202612221541",
+  "./js/cutting.js": "./js/cutting.js?v=202612221541",
+  "./js/cutlist.js": "./js/cutlist.js?v=202612221541",
+  "./js/room.js": "./js/room.js?v=202612221541",
+  "./js/dxfread.js": "./js/dxfread.js?v=202612221541",
+  "./js/analysis.js": "./js/analysis.js?v=202612221541",
+  "./js/pro100.js": "./js/pro100.js?v=202612221541",
+  "./js/sketchup.js": "./js/sketchup.js?v=202612221541",
+  "./js/viewcube.js": "./js/viewcube.js?v=202612221541",
+  "./js/viewer.js": "./js/viewer.js?v=202612221541",
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
@@ -148,7 +150,7 @@
       <div class="nr nz"><button data-nav="in" title="Приблизить">＋</button><button data-nav="out" title="Отдалить">－</button></div>
     </div>
     <div class="dock glass">
-      <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Обычный вид в цвете"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.8 2-1.8 0-1.3-1.2-1.6-1.2-2.7 0-.9.8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></svg></i><span class="tx">Цвет</span></button><button data-mode="xray" title="Рентген: детали прозрачные, контуры окрашены по материалам (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный), паз подсветки светится"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M12 7 7.5 9.5v5L12 17l4.5-2.5v-5z" stroke-dasharray="2 2"/></svg></i><span class="tx">Рентген</span></button></span>
+      <span class="seg" id="modeSeg"><i class="segind"></i><button data-mode="color" class="on" title="Текстуры: изделие в материалах и цвете"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.8 2-1.8 0-1.3-1.2-1.6-1.2-2.7 0-.9.8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></svg></i><span class="tx">Текстуры</span></button><button data-mode="edges" title="Рёбра: ровный цвет без текстур, чёткие контуры деталей"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg></i><span class="tx">Рёбра</span></button><button data-mode="wire" title="Каркас: только линии"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9M12 3v9M4 16.5l8-4.5 8 4.5"/></svg></i><span class="tx">Каркас</span></button><button data-mode="half" title="Полупрозрачно: текстуры видны, внутренности просвечивают"><i class="ic"><svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg></i><span class="tx">Полупрозрачно</span></button><button data-mode="xray" title="Рентген: детали прозрачные, контуры окрашены по материалам (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный), паз подсветки светится"><i class="ic"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M12 7 7.5 9.5v5L12 17l4.5-2.5v-5z" stroke-dasharray="2 2"/></svg></i><span class="tx">Рентген</span></button></span>
       <a class="dl" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скачать скрипт выгрузки моделей из Базиса на сайт"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg></i><span class="tx">Скрипт</span></a>
       <button id="bMore" class="tg more" title="Все инструменты: показать / спрятать" aria-label="Ещё инструменты">⋮</button>
       <button id="bOpen" class="tg" title="Открыть двери и выдвинуть ящики. Одну дверь или ящик — нажмите на неё колёсиком мыши или дважды щёлкните" hidden><i class="ic"><svg viewBox="0 0 24 24"><path d="M5 3h10v18H5z"/><path d="M15 5l4 1.5v11L15 19"/><circle cx="12" cy="12" r=".9"/></svg></i><span class="tx">Открыть</span></button>
@@ -263,6 +265,6 @@
 </div>
 <div id="tip" class="tip" hidden></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="js/app.js?v=202612221135"></script>
+<script type="module" src="js/app.js?v=202612221541"></script>
 </body>
 </html>

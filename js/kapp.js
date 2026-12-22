@@ -118,7 +118,7 @@ function build() {
   const bar = document.createElement('nav'); bar.id = 'kBar'; bar.className = 'kbar';
   bar.innerHTML = `<button data-b="expl">${I.expl}<span>Разнести</span></button>
     <button data-b="dims">${I.dims}<span>Размеры</span></button>
-    <button data-b="xray">${I.xray}<span>Рентген</span></button>
+    <button data-b="xray">${I.xray}<span>Стиль</span></button>
     <button data-b="view">${I.view}<span>Вид</span></button>
     <button data-b="more">${I.more}<span>Ещё</span></button>`;
   document.body.appendChild(bar);
@@ -127,7 +127,9 @@ function build() {
     const k = b.dataset.b;
     if (k === 'expl') { const r = $('#explode'); if (!r) return; r.value = +r.value > 0 ? 0 : 60; r.dispatchEvent(new Event('input', { bubbles: true })); }
     if (k === 'dims') click('#bDims');
-    if (k === 'xray') { const x = $('#modeSeg [data-mode="xray"]'); click(x && x.classList.contains('on') ? '#modeSeg [data-mode="color"]' : x); }
+    if (k === 'xray') sheet(`<h3>Вид изделия</h3>${[...document.querySelectorAll('#modeSeg button')].map(x => `<button data-m="${x.dataset.mode}" class="${x.classList.contains('on') ? 'on' : ''}">${x.querySelector('svg').outerHTML}<span>${x.querySelector('.tx').textContent}</span></button>`).join('')}`, box => {
+      box.onclick = q => { const z = q.target.closest('[data-m]'); if (z) { closeSheet(); click(`#modeSeg [data-mode="${z.dataset.m}"]`); } };
+    });
     if (k === 'view') click('#bNav');
     if (k === 'more') {
       const on = root.classList.toggle('k-more'), dock = $('#tab-3d .dock');
@@ -258,9 +260,9 @@ function sync() {
 }
 
 function syncBar() {
-  const r = $('#explode'), x = $('#modeSeg [data-mode="xray"]'), dm = $('#bDims'), np = $('#navPad');
+  const r = $('#explode'), x = $('#modeSeg button.on'), dm = $('#bDims'), np = $('#navPad');
   const set = (k, on) => { const b = document.querySelector(`#kBar [data-b="${k}"]`); if (b) b.classList.toggle('on', !!on); };
-  set('expl', r && +r.value > 0); set('xray', x && x.classList.contains('on')); set('dims', dm && dm.classList.contains('on'));
+  set('expl', r && +r.value > 0); set('xray', x && x.dataset.mode !== 'color'); set('dims', dm && dm.classList.contains('on'));
   set('view', np && !np.hidden && getComputedStyle(np).display !== 'none' && $('#bNav')?.classList.contains('on'));
   set('more', root.classList.contains('k-more'));
   const ru = document.querySelector('#kSide [data-k="ruler"]'); if (ru) ru.classList.toggle('on', !!(H.viewer && H.viewer.measuring));

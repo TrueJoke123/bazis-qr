@@ -1810,7 +1810,7 @@ function showTab(t) {
   if (t === 'spec') renderSpec();
   if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
   if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'KONTUR',
-    logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), tab: x => showTab(x),
+    logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), block: b => modelUrl(false) + '&block=' + encodeURIComponent(b), tab: x => showTab(x),
     render: getRender, renderUrl: modelUrl(false) + '&render=1', photo: () => openPhotoRender() });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
@@ -1874,7 +1874,8 @@ function partCard(p) {
       else { viewer.toggleMover(viewer.moverOf(p)); setTimeout(() => partCard(p), 50); }
     }
     if (a === 'mside') { viewer.setManual(p, { side: e.target.dataset.v }); animChanged(); partCard(p); }
-    if (a === 'mdeg') { viewer.setManual(p, { deg: +e.target.dataset.v, open: true }); animChanged(); partCard(p); }
+    if (a === 'msign') { viewer.setManual(p, { deg: Math.abs(viewer.manualInfo(p).deg) * +e.target.dataset.v, open: true }); animChanged(); partCard(p); }
+    if (a === 'mdeg') { viewer.setManual(p, { deg: +e.target.dataset.v * (viewer.manualInfo(p).deg < 0 ? -1 : 1), open: true }); animChanged(); partCard(p); }
     if (a === 'mreset') { viewer.clearManual(p); animChanged(); partCard(p); }
     if (a === 'dpct') { viewer.setDrawer(p, { pct: +e.target.dataset.v, play: true }); animChanged(); partCard(p); }
     if (a === 'dspd') { viewer.setDrawer(p, { spd: +e.target.dataset.v, play: true }); animChanged(); partCard(p); }
@@ -1882,6 +1883,8 @@ function partCard(p) {
     if (a === 'dflip') { if (!!viewer.drawerInfo(p).rev !== (e.target.dataset.v === '1')) viewer.setDrawer(p, { flip: true }); viewer.setDrawer(p, { play: true }); animChanged(); partCard(p); }
     if (a === 'dreset') { viewer.setDrawer(p, { reset: true }); animChanged(); partCard(p); }
   };
+  const md = card.querySelector('[data-mdeg]');
+  if (md) md.onchange = () => { const d = Math.max(-180, Math.min(180, Math.round(+md.value) || 0)); if (d) { viewer.setManual(p, { deg: d, open: true }); animChanged(); partCard(p); } };
   const op = card.querySelector('[data-op]');
   if (op) op.oninput = () => { viewer.setSee(p, op.value / 100); op.nextElementSibling.textContent = op.value + '%'; seeChanged(); };
 }
@@ -1912,7 +1915,9 @@ function manualBox(p) {
   if (!mi || !(mi.front || mi.moved)) return '';
   const b = (act, v, t, on) => `<button data-act="${act}" data-v="${v}"${on ? ' class="on" aria-pressed="true"' : ''}>${t}</button>`;
   return `<div class="mo"><span>Петли</span><div class="seg2">${M_SIDES.map(([v, t]) => b('mside', v, t, mi.side === v)).join('')}</div>
-    <span>Угол</span><div class="seg2 mdeg">${M_DEG.map(v => b('mdeg', v, v + '°', mi.moved && mi.deg === v)).join('')}</div>
+    <span>Угол</span><div class="seg2 mdeg">${M_DEG.map(v => b('mdeg', v, v + '°', mi.moved && Math.abs(mi.deg) === v)).join('')}</div>
+    <span>Куда</span><div class="seg2">${b('msign', 1, 'Наружу (+)', !mi.moved || mi.deg > 0)}${b('msign', -1, 'Внутрь (−)', mi.moved && mi.deg < 0)}</div>
+    <span>Свой угол</span><label class="mownd"><input type="number" min="-180" max="180" step="1" value="${mi.moved ? mi.deg : ''}" placeholder="−90" data-mdeg>°</label>
     ${mi.saved ? `<span></span><div class="seg2">${b('mreset', 1, 'Сбросить')}</div>` : ''}</div>`;
 }
 // Прозрачность выбранной детали (у фасада и ящика — вместе со всем, что едет с ним).
@@ -2508,7 +2513,7 @@ async function openModel(id, opts = {}) {
   $('#bAll').addEventListener('click', () => setTimeout(blkMark, 0));
   // «3D-сборка»: кнопка и ссылка ...&build=<блок> (QR на листе сборочного чертежа); клиенту — нет
   { const bb = $('#bBuild'); bb.hidden = CLIENT;
-    const go = blk => import('./build3d.js').then(m => m.openBuild3D(viewer, model, { block: blk, toast }));
+    const go = blk => import('./build3d.js').then(m => m.openBuild3D(viewer, model, { block: blk, toast, order: buildOrder() }));
     bb.onclick = () => { const pop = bb.closest('.pop'); if (pop) pop.classList.remove('open'); go($('#blockSel').value || ''); };
     if (params.has('build') && !CLIENT) setTimeout(() => go(params.get('build') || ''), 900);
   }
@@ -2519,6 +2524,8 @@ async function openModel(id, opts = {}) {
     br.onclick = () => openPhotoRender();
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
+  // ссылка ...&block=<блок> (QR на листе сборочного чертежа): в 3D сразу один этот блок
+  if (params.get('block') && !params.has('build')) setTimeout(() => { const s = $('#blockSel'), o = [...s.options].find(x => x.value === params.get('block')); if (o && o.value) { s.value = o.value; s.dispatchEvent(new Event('change')); } }, 900);
   $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.select(null); partCard(null); viewer.setExplode(0, true); $('#explode').value = 0; viewer.setBlock(''); };
   $('#bHoles').onclick = e => { e.target.classList.toggle('on'); viewer.toggleHoles(e.target.classList.contains('on')); };
   $('#bFurn').onclick = e => { e.target.classList.toggle('on'); viewer.toggleFurn(e.target.classList.contains('on')); };
@@ -2639,7 +2646,7 @@ async function openModel(id, opts = {}) {
   };
   document.querySelectorAll('#modeSeg button').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
   const savedMode = store.get('bqr-mode', 'color');
-  setMode(savedMode === 'xray' || savedMode === 'mats' ? 'xray' : 'color');
+  setMode(savedMode === 'mats' ? 'xray' : ['edges', 'wire', 'half', 'xray'].includes(savedMode) ? savedMode : 'color');
   $('#bShadow').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setShadows(e.currentTarget.classList.contains('on')); };
   { const r = $('#bRaw'); if (r) { r.classList.toggle('on', LS.get('bqr-raw') === '1'); r.onclick = () => { LS.set('bqr-raw', LS.get('bqr-raw') === '1' ? '0' : '1'); location.reload(); }; } }
   $('#bGrid').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setGrid(e.currentTarget.classList.contains('on')); };
@@ -3445,6 +3452,12 @@ function showRenderLink() {
   lb.onclick = () => lb.remove();
   document.body.appendChild(lb);
 }
+// Свой порядок этапов 3D-сборки: владелец и админ — в модель (виден и по QR), остальные — в свой браузер.
+function buildOrder() {
+  const R0 = REV, own = R0.edit && R0.id, key = 'bqr-b3d-order:' + (model.id || model.name || ''), inM = () => R0.build || (R0.data && R0.data.build) || {};
+  return { get: () => own ? inM() : store.get(key, null) || inM(),
+    set: v => { if (own) { R0.build = v; saveLater('build', () => R0.build, '✓ Порядок сборки сохранён в модели'); } else store.set(key, v); } };
+}
 // Правки бланков: владелец и админ пишут в модель, остальные — только в свой браузер.
 function blankCtx() {
   const own = REV.edit && REV.id, R0 = REV, key = 'bqr-blank:' + (model.id || model.name || '');
@@ -3989,7 +4002,7 @@ async function openPhotoRender() {
   document.body.appendChild(m);
   let PH;
   try { PH = await import('./photo.js'); } catch { m.remove(); toast('Рендер не загрузился — проверьте интернет', 3000); return; }
-  const { LIGHTS, VIEWS, HDRIS, photoRender, photoPreview, poseOf, okAdj, adjOn, adjTables, adjImage, okHd } = PH;
+  const { LIGHTS, VIEWS, HDRIS, photoRender, photoPreview, poseOf, okAdj, adjOn, adjTables, adjImage, okHd, photoNormals } = PH;
   const orbitPose = PH.orbitPose;
   let q = store.get('bqr-photo-q', 'good'); if (!PHOTO_Q[q]) q = 'good';
   let dn = store.get('bqr-photo-dn', true) !== false;
@@ -4007,6 +4020,7 @@ async function openPhotoRender() {
   if (!four || !poses[0]) poses[0] = now;                     // одна сцена — всегда вид, который сейчас на экране
   const poseFor = i => poses[i] || (poses[i] = now);
   let sig = null, urls = [], got = [];
+  const raw = [], nrms = [], posts = [];                       // обработка: исходный рендер, карта поверхностей, настройки
   const opt = o => Object.entries(o).map(([k, x]) => `<option value="${k}">${x.name}</option>`).join('');
   m.innerHTML = `<div class="mbox">
     <div class="mhead"><b>Рендер</b><span class="ph-q">${Object.entries(PHOTO_Q).map(([k, o]) => `<button data-q="${k}" title="${o.w} px — ${o.hint}">${o.name}</button>`).join('')}</span>
@@ -4038,7 +4052,7 @@ async function openPhotoRender() {
     <div class="ph-view"></div>
     <div class="ph-foot"><div class="ph-bar"><i></i></div><span class="ph-st"></span><span class="sp"></span>
       <button class="ph-go primary">Начать</button><button class="ph-stop" hidden>Готово сейчас</button>
-      <button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-one" hidden>4 файла</button><button class="ph-again" hidden>Ещё раз</button><button class="ph-asm" hidden title="Поставить эту картинку на лист «Рендер» сборочного чертежа">В сборочный чертёж</button></div>
+      <button class="ph-post primary" hidden title="Свет, лампы, цвет, резкость, свечение, кадр — на готовой картинке, без нового расчёта">✦ Обработка</button><button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-one" hidden>4 файла</button><button class="ph-again" hidden>Ещё раз</button><button class="ph-asm" hidden title="Поставить эту картинку на лист «Рендер» сборочного чертежа">В сборочный чертёж</button></div>
   </div>`;
   const el = s => m.querySelector(s), view = el('.ph-view'), bar = el('.ph-bar i'), st = el('.ph-st');
   const setQ = k => { q = k; store.set('bqr-photo-q', k); m.querySelectorAll('.ph-q button').forEach(b => b.classList.toggle('on', b.dataset.q === k)); };
@@ -4172,9 +4186,9 @@ async function openPhotoRender() {
     m.querySelectorAll('.ph-n button').forEach(b => b.classList.toggle('on', (b.dataset.n === '4') === four));
     view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('on', four && +c.dataset.i === cur));
   };
-  const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + 'Вид крутите мышкой или пальцем, колёсико или ± — приближение, правая кнопка мыши, Shift или стрелки — сдвиг'
+  const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + (matchMedia('(pointer: coarse)').matches ? 'Один палец — вращение, два — масштаб, поворот и сдвиг' : 'Вид крутите мышкой или пальцем, колёсико или ± — приближение, правая кнопка мыши, Shift или стрелки — сдвиг')
     + (list().some(i => sc[i].light === 'custom' && !sc[i].hd.on) ? ', «солнце» — откуда свет' : '');
-  const reset = () => { urls = []; got = []; view.classList.remove('res'); st.textContent = hint(); bar.style.width = '0%'; show('.ph-go'); placeAll(); };
+  const reset = () => { urls = []; got = []; raw.length = nrms.length = posts.length = 0; view.classList.remove('res'); st.textContent = hint(); bar.style.width = '0%'; show('.ph-go'); placeAll(); };
   const build = () => {
     if (!four) cur = 0;
     view.classList.toggle('four', four);
@@ -4197,16 +4211,27 @@ async function openPhotoRender() {
   const back = () => { if (urls.length || got.length) { list().forEach(preview); reset(); } };
   function setupCell(c) {
     const i = +c.dataset.i, pic = c.querySelector('.ph-pic'), sun = c.querySelector('.ph-sun');
-    let drag = null, moved = false;
+    let drag = null, moved = false, two = null;
+    const fing = new Map();                                  // пальцы на экране: один — вращение, два — масштаб, поворот и сдвиг
+    const pair = () => { const [a, b] = [...fing.values()]; return { d: Math.hypot(b.x - a.x, b.y - a.y) || 1, a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
     pic.addEventListener('pointerdown', e => {
       if (sig) return;
       if (four && cur !== i) { cur = i; sync(); }
-      moved = false;
+      if (!fing.size) moved = false;
       if (got[i]) return;                                   // готовая картинка — по клику откроется на весь экран
       // левая кнопка — вращение; правая, средняя или Shift — сдвиг вида в любую сторону
       drag = { x: e.clientX, y: e.clientY, id: e.pointerId, pan: e.button > 0 || e.shiftKey }; pic.setPointerCapture(e.pointerId); pic.classList.add('grab');
+      if (e.pointerType !== 'mouse') { fing.set(e.pointerId, { x: e.clientX, y: e.clientY }); two = fing.size === 2 ? pair() : null; if (two) moved = true; }
     });
     pic.addEventListener('pointermove', e => {
+      if (fing.has(e.pointerId)) {
+        fing.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (fing.size > 1) {
+          if (!two || fing.size !== 2) return;
+          const n = pair(), h = pic.getBoundingClientRect().height || 300; let t = n.a - two.a; if (t > Math.PI) t -= 2 * Math.PI; if (t < -Math.PI) t += 2 * Math.PI;
+          orbit(i, -t, 0, Math.min(1.5, Math.max(0.67, two.d / n.d)), [(n.x - two.x) / h, (n.y - two.y) / h]); two = n; return;
+        }
+      }
       if (!drag || e.pointerId !== drag.id) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!moved && Math.hypot(dx, dy) < 4) return;
@@ -4215,7 +4240,8 @@ async function openPhotoRender() {
       else orbit(i, dx * 0.009, dy * 0.009, 1);
     });
     pic.addEventListener('contextmenu', e => { if (!got[i]) e.preventDefault(); });
-    const up = () => { drag = null; pic.classList.remove('grab'); };
+    // убрали один палец из двух — второй продолжает вращать с того места, где он сейчас
+    const up = e => { fing.delete(e.pointerId); two = null; const f = [...fing][0]; drag = f ? { ...f[1], id: f[0], pan: false } : null; if (!f) pic.classList.remove('grab'); };
     pic.addEventListener('pointerup', up); pic.addEventListener('pointercancel', up);
     pic.addEventListener('click', () => { if (!moved && got[i]) lbOpen(i); });
     pic.addEventListener('wheel', e => { if (sig || got[i]) return; e.preventDefault(); orbit(i, 0, 0, e.deltaY > 0 ? 1.1 : 0.91); }, { passive: false });
@@ -4301,6 +4327,7 @@ async function openPhotoRender() {
         st.textContent = pre + 'Подготовка сцены…';
         if (four) view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('now', +c.dataset.i === i));
         const s = sc[i];
+        try { nrms[i] = photoNormals(v, s.view, poseFor(i)); } catch (x) { console.warn('normals', x); }
         const res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, hdri: s.hd, kelvin: s.k, view: s.view, pose: poseFor(i), denoise: dn,
           onCanvas: cv => { cv.className = 'ph-img'; put(i, cv); },
           onProgress: (k, n, _pt, phase) => {
@@ -4314,14 +4341,14 @@ async function openPhotoRender() {
             st.textContent = `${pre}Проход ${n} из ${o.s} · осталось ≈ ${left > 90 ? Math.ceil(left / 60) + ' мин' : Math.max(1, Math.ceil(left)) + ' с'}`;
           } });
         if (!res || all.cancel) return;
-        out.push(res); got[i] = res;
+        out.push(res); got[i] = raw[i] = res;
         const im = new Image(); im.src = res; im.className = 'ph-img'; im.alt = 'Рендер'; put(i, im);
       }
       urls = out;
       view.classList.add('res');
       bar.style.width = '100%';
       st.textContent = `Готово за ${Math.round((performance.now() - t0) / 1000)} с · нажмите на картинку, чтобы открыть во весь экран`;
-      show('.ph-png', '.ph-jpg', '.ph-again', '.ph-asm', ...(four ? ['.ph-one'] : []));
+      show('.ph-post', '.ph-png', '.ph-jpg', '.ph-again', '.ph-asm', ...(four ? ['.ph-one'] : []));
       if (m.classList.contains('mini')) toast('✓ Рендер готов — нажмите «Рендер» внизу экрана', 4000);
     } catch (x) {
       if (all.cancel) return;
@@ -4333,6 +4360,14 @@ async function openPhotoRender() {
   el('.ph-asm').onclick = async () => {
     const src = got[cur] || urls[0]; if (!src) return;
     try { await putRender(await adjImage(src, sc[got[cur] ? cur : 0].adj)); if (current === 'assembly') showTab('assembly'); } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }
+  };
+  el('.ph-post').onclick = async () => {
+    const i = got[cur] ? cur : list().find(k => got[k]); if (i == null || sig) return;
+    try {
+      const { openPost } = await import('./post.js');
+      await openPost(m, { url: raw[i], nrm: nrms[i], saved: posts[i], filter: adjOn(sc[i].adj) ? `url(#phadj${i})` : '',
+        onApply: (u, p) => { posts[i] = p; const j = urls.indexOf(got[i]); if (j >= 0) urls[j] = u; got[i] = u; const im = new Image(); im.src = u; im.className = 'ph-img'; im.alt = 'Рендер'; put(i, im); } });
+    } catch (x) { toast('Обработка не открылась: ' + (x.message || x), 4000); }
   };
   el('.ph-again').onclick = () => { list().forEach(preview); reset(); };
   build();

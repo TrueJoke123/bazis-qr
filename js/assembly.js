@@ -234,14 +234,14 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   const logo = meta.logo || 'base';                 // свой логотип мастера или базовый знак KONTUR
   const head = (n, title, sub, qrUrl, qrCap) => `
     <div class="sc-head sc-asm"><div class="sc-l">${cfg.logo ? logoHtml(logo) : ''}</div><h1>${esc(title)}</h1><div class="sc-r"><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Сборочный чертёж</div>
-      ${qrUrl && cfg.qr ? `<div class="sc-qr" title="${esc(qrUrl)}">${qrSvg(qrUrl)}<small>${esc(qrCap)}</small></div>` : ''}</div></div>
+      ${cfg.qr ? (Array.isArray(qrUrl) ? qrUrl : [[qrUrl, qrCap]]).filter(q => q[0]).map(([u, c]) => `<div class="sc-qr" title="${esc(u)}">${qrSvg(u)}<small>${esc(c)}</small></div>`).join('') : ''}</div></div>
     <div class="sc-sub">${sub}</div>`;
   const foot = n => `<div class="sc-foot">${n} / ${total}</div>`;
 
   const out = [`<div class="dochead noprint"><h1>Сборочный чертёж</h1>
     <span class="muted">${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · <span id="asmN"></span> лист(ов)</span>
     <button class="primary" id="asmPrint">🖨 Печать в PDF</button></div>
-    <p class="muted noprint">Лист 1 — общий вид и сводные таблицы, дальше — по листу на блок. QR на листе блока открывает 3D-сборку этого блока. Печать: «Альбомная», поля минимальные.</p>
+    <p class="muted noprint">Лист 1 — общий вид и сводные таблицы, дальше — по листу на блок. QR на листе блока: первый открывает сам блок в 3D, второй — его 3D-сборку. Печать: «Альбомная», поля минимальные.</p>
     <details class="asmset noprint"${load('bqr-asm').open ? ' open' : ''}><summary>⚙ Вид чертежей</summary>
       <div class="row"><label>Ракурс <select data-k="view">${opts(VIEWS, cfg.view)}</select></label><label>Стиль <select data-k="mode">${opts(MODES, cfg.mode)}</select></label></div>
       <div class="row"><label>Номера деталей <select data-k="num">${opts([['auto', 'Как в Базисе, если есть иерархия'], ['b', 'Позиции из Базиса (01.05)'], ['n', 'Сквозные (1, 2, 3…)']], cfg.num)}</select></label>
@@ -346,29 +346,29 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const partTbl = (rs, cap) => rs.length ? `<h3>Спецификация деталей${cap || ''}</h3><table class="sct pt">${PART_HEAD}<tbody>${rs.join('')}</tbody></table>` : '';
     const label = title, sub = () => `${sub0()} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`;
     const hid = new Set(per.hideF[key] || []), fl = cfg.furn && cfg.fCall ? fall : null;
-    const qr = meta.build ? meta.build(rb(b)) : '', view = viewBox(shotOf(key), cfg.pCall ? m => labN(m.n) : null,
+    const qr = [[meta.block ? meta.block(rb(b)) : '', 'Блок в 3D'], [meta.build ? meta.build(rb(b)) : '', '3D-сборка блока']], view = viewBox(shotOf(key), cfg.pCall ? m => labN(m.n) : null,
       cfg.furn && cfg.fCall ? m => { const o = fm.get(m.key); return o && !hid.has(o.nk) ? o.pos : null; } : null, cfg.fMode === 'each');
     const fLines = frows.reduce((a, o) => a + (o.kits ? Math.min(6, o.kits.size) : 0), frows.length);
     const lines = rows.length + (frows.length ? fLines + 3 : 0) + (gset.length ? gset.length + 3 : 0) + 2;   // сколько строк займут таблицы
     const first = 'v:' + key;
     if (lines <= 2) {                                  // таблицы выключены — вид на весь лист
-      sheets.push({ id: first, title: label, rot: key, fl, f: nn => `<section class="sheet sc-sheet">${head(nn, label, sub(), qr, '3D-сборка блока')}
+      sheets.push({ id: first, title: label, rot: key, fl, f: nn => `<section class="sheet sc-sheet">${head(nn, label, sub(), qr)}
         <div class="sc-body solo">${view}</div>${foot(nn)}</section>` });
     } else if (lines <= 30) {
       sheets.push({ id: first, title: label, rot: key, fl, f: nn => `<section class="sheet sc-sheet">
-        ${head(nn, label, sub(), qr, '3D-сборка блока')}
+        ${head(nn, label, sub(), qr)}
         <div class="sc-body"><div class="sc-tabs">${partTbl(rows)}${glueTbl}${furnTbl}</div>${view}</div>
         ${foot(nn)}</section>` });
     } else {
       sheets.push({ id: first, title: `${label} — общий вид`, rot: key, fl, f: nn => `<section class="sheet sc-sheet">
-        ${head(nn, `${label} — общий вид`, sub(), qr, '3D-сборка блока')}
+        ${head(nn, `${label} — общий вид`, sub(), qr)}
         <div class="sc-body solo">${view}</div>
         ${foot(nn)}</section>` });
       // спецификация: левая колонка — до ~40 строк деталей, остальное и фурнитура — справа
       const L = rows.length + (frows.length ? fLines + 3 : 0) + (gset.length ? gset.length + 3 : 0), cut = L > 38 ? Math.min(rows.length, Math.ceil(L / 2)) : rows.length;
       const left = rows.slice(0, Math.min(cut, rows.length)), right = rows.slice(left.length);
       sheets.push({ id: 't:' + key, title: `${label} — спецификация`, f: nn => `<section class="sheet sc-sheet">
-        ${head(nn, `${label} — спецификация`, sub(), qr, '3D-сборка блока')}
+        ${head(nn, `${label} — спецификация`, sub(), qr)}
         <div class="sc-body cols2"><div class="sc-tabs">${partTbl(left)}</div>
           <div class="sc-tabs">${partTbl(right, ' (продолжение)')}${glueTbl}${furnTbl}</div></div>
         ${foot(nn)}</section>` });
@@ -377,7 +377,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     if (cfg.front && key === b && viewer && viewer.frontSvg) {
       let fv = null; try { fv = viewer.frontSvg(b, groups.has(b) ? new Set(own.filter(p => bk(p) === b)) : null); } catch (e) { console.warn('front view', e); }
       if (fv) sheets.push({ id: 'f:' + key, title: `${label} — вид спереди`, f: nn => `<section class="sheet sc-sheet">
-        ${head(nn, `${label} — вид спереди`, sub() + ' · без фасадов, размеры — просветы между полками, мм', qr, '3D-сборка блока')}
+        ${head(nn, `${label} — вид спереди`, sub() + ' · без фасадов, размеры — просветы между полками, мм', qr)}
         <div class="sc-body solo"><div class="sc-front">${fv.svg}</div></div>${foot(nn)}</section>` });
     }
     // разрезы фрезеровок, пазов и выборок деталей блока (по 3D-сетке детали) — отдельными листами
@@ -396,7 +396,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       for (const c of cards) { if (c.h > left && col.length) flush(); col.push(c.html); left -= c.h; }
       flush(); if (cols.length) pages.push(cols);
       pages.forEach((pc, i) => sheets.push({ id: `r:${key}:${i}`, title: `${label} — разрезы фрезеровок${pages.length > 1 ? ' ' + (i + 1) : ''}`, f: nn => `<section class="sheet sc-sheet">
-        ${head(nn, `${label} — разрезы фрезеровок${i ? ' (продолжение)' : ''}`, sub(), qr, '3D-сборка блока')}
+        ${head(nn, `${label} — разрезы фрезеровок${i ? ' (продолжение)' : ''}`, sub(), qr)}
         <div class="sc-body cuts3">${pc.map(h => `<div class="cutcol">${h}</div>`).join('')}</div>${foot(nn)}</section>` }));
     }
     // криволинейные и гнутые детали блока — полными листами: чертёж, контур, радиусы, отверстия

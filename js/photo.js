@@ -94,11 +94,28 @@ export function photoPreview(v, view, pose, w = 640) {
   const src = v.renderer.domElement, ar = src.width / src.height || 1.6;
   const c = document.createElement('canvas'); c.width = Math.round(ar >= 1 ? w : w * ar); c.height = Math.round(c.width / ar);
   const ng = v.nameGroup, nv = ng && ng.visible; if (ng) ng.visible = false;   // надписи блоков — не в кадр
-  v.renderer.render(v.scene, photoCam(v, view, ar, pose));
+  inColor(v, () => { if (ng) ng.visible = false; v.renderer.render(v.scene, photoCam(v, view, ar, pose)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); });
   if (ng) ng.visible = nv;
-  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
   v.render();
   return c;
+}
+
+// Рендер всегда в обычных материалах, даже если на экране «Рёбра», «Каркас» и т.п.
+const inColor = (v, f) => { const m = v.colorMode; if (!v.setMode || m === 'color') return f(); v.setMode('color'); try { return f(); } finally { v.setMode(m); } };
+// Карта поверхностей того же кадра (куда смотрит каждая грань, прозрачно — фон): нужна обработке, чтобы переставлять свет.
+export function photoNormals(v, view, pose, w = 1600) {
+  if (v.endIntro) v.endIntro();
+  const src = v.renderer.domElement, ar = (v.el.clientWidth || 1600) / (v.el.clientHeight || 1000), W = Math.round(ar >= 1 ? w : w * ar), H = Math.round(W / ar);
+  const s = new THREE.Scene(), mat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+  v.scene.updateMatrixWorld(true);
+  for (const it of v.items) if (shown(it.mesh) && it.mesh.material.opacity >= 0.05) { const m = new THREE.Mesh(it.mesh.geometry, mat); m.matrixAutoUpdate = false; m.matrix.copy(it.mesh.matrixWorld); s.add(m); }
+  const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 }), r = v.renderer, px = new Uint8Array(W * H * 4);
+  const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
+  r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); r.render(s, photoCam(v, view, W / H, pose));
+  r.readRenderTargetPixels(rt, 0, 0, W, H, px); r.setRenderTarget(null); r.setClearColor(cc, ca); rt.dispose(); mat.dispose(); v.render();
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), d = x.createImageData(W, H);
+  for (let y = 0; y < H; y++) d.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
+  x.putImageData(d, 0, 0); return c;
 }
 
 // ---- Коррекция готовой картинки: ev — экспозиция (ступени), c — контраст (−100…100), w — баланс белого (−100 холоднее … 100 теплее).
@@ -394,7 +411,7 @@ export async function photoRender(v, opts = {}) {
   const glow = L.dark && !v.glow && v.setGlow;                // вечером светильники изделия горят всегда
   if (glow) v.setGlow(true);
   let scene;
-  try { scene = buildScene(v, GradientEquirectTexture, cam, L, tone, opts.spot, hd); } finally { if (glow) v.setGlow(false); }
+  try { scene = inColor(v, () => buildScene(v, GradientEquirectTexture, cam, L, tone, opts.spot, hd)); } finally { if (glow) v.setGlow(false); }
   if (opts.onCanvas) opts.onCanvas(canvas);
   const pt = new WebGLPathTracer(r);
   pt.tiles.set(...(maxW > 3000 ? [5, 5] : [3, 3]));                    // считаем по частям — страница не «замерзает»

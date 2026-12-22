@@ -219,30 +219,49 @@ function pickZ(part, bb) {
 // сегмент это ТИП (на кухне все фасады лежат в одном «Фасад», все дна в «Дно»), а шкаф — уровень
 // сразу под общим «стволом» пути. Ствол = цепочка сегментов, в которой лежит подавляющее
 // большинство деталей (≥85%). p.group — прежний «тип» (последний сегмент) для подписи детали.
-function assignBlocks(parts) {
-  const segs = parts.map(p => (p.path || '').split(' / ').map(s => s.trim()).filter(Boolean));
-  let depth = 0, idx = segs.map((_, i) => i);
-  for (;;) {
-    const cnt = new Map();
-    for (const i of idx) if (segs[i].length > depth) cnt.set(segs[i][depth], (cnt.get(segs[i][depth]) || 0) + 1);
-    let top = null, n = 0;
-    for (const [k, c] of cnt) if (c > n) { top = k; n = c; }
-    // п.2, п.26 блоки — как в структуре Базиса: спускаемся, только пока ВСЕ детали лежат в одной папке
-    if (top == null || n < idx.length) break;
-    idx = idx.filter(i => segs[i][depth] === top); depth++;
+// Слой Базиса («Мебель», «Стена») — не блок: блоки берём уже внутри слоя. Скрипт с 4.29 присылает список слоёв
+// (model.layers — пути), в старых выгрузках слой узнаём по имени или по тому, что в папке лежат целые шкафы.
+const LAYER_NAME = /^(мебель|стен[аы]|помещени\S*|комната|замер\S*|сло[йи]([\s\d:].*)?|layer.*|размеры.*|техника|аксессуары|фурнитура|декор|потолок|пол|м|с)$/i;
+const TYPE_NAME = /корпус|ящик|фасад|двер|направл|направ\.|опор|нож|профил|комплект|секци|антресол|бок|дно|крыш|полк|стойк|щит|подсвет|петл|ручк|цокол/i;
+const CAB_NAME = /^(шк|т|t|н|n|в|b|м|m|нм|вм|п|p|ш|блок|модуль)?[\s.-]*\d+[а-яa-z]?(\s|$)|шкаф|тумб|комод|стол|пенал|гардероб|стеллаж|остров|кухн/i;
+function layerPaths(model, segs, parts) {
+  if (Array.isArray(model.layers)) return new Set(model.layers);
+  const tops = new Map();
+  segs.forEach((s, i) => { if (s.length && !parts[i].buy) { if (!tops.has(s[0])) tops.set(s[0], []); tops.get(s[0]).push(s); } });
+  const all = [...tops.keys()], out = new Set();
+  for (const [name, list] of tops) {
+    if (LAYER_NAME.test(name)) { out.add(name); continue; }
+    if (all.length < 2 || CAB_NAME.test(name)) continue;      // единственная папка — и так общий ствол
+    const kids = new Map(); for (const s of list) if (s.length > 1) kids.set(s[1], (kids.get(s[1]) || 0) + 1);
+    const cabs = [...kids].filter(([k, n]) => n >= 3 && (CAB_NAME.test(k) || !TYPE_NAME.test(k)));
+    if (cabs.length > 1 && cabs.reduce((a, c) => a + c[1], 0) >= list.length * 0.5) out.add(name);
   }
-  const trunk = new Set(idx);
-  parts.forEach((p, i) => {
-    const s = segs[i];
-    p.group = s.length ? s[s.length - 1] : '';
-    const m = /(ШК-\d+[А-Яа-яA-Za-z]?)\s*$/.exec(p.name || '');
-    if (m) { p.block = m[1]; return; }
-    if (!s.length) { p.block = '—'; return; }
-    // В стволе: шкаф — сегмент под стволом (деталь прямо в корне ствола — его имя).
-    // Вне ствола (редкие одиночки): их собственный сегмент на той же глубине.
-    p.block = s[Math.min(depth, s.length - 1)];
-    if (!trunk.has(i)) p.block = s[Math.min(depth, s.length) - 1] || s[0];
+  return out;
+}
+function assignBlocks(parts, model) {
+  const segs = parts.map(p => (p.path || '').split(' / ').map(s => s.trim()).filter(Boolean));
+  const layers = layerPaths(model, segs, parts), byLayer = new Map();
+  segs.forEach((s, i) => {                                    // слои бывают вложенными — снимаем все сверху
+    let n = 0; while (n < s.length && layers.has(s.slice(0, n + 1).join(' / '))) n++;
+    const key = s.slice(0, n).join(' / ');
+    parts[i].layer = key; parts[i].group = s.length ? s[s.length - 1] : '';
+    segs[i] = s.slice(n);
+    if (!byLayer.has(key)) byLayer.set(key, []); byLayer.get(key).push(i);
   });
+  model.layerNames = [...byLayer.keys()].filter(Boolean);
+  for (const [layer, all] of byLayer) {
+    let depth = 0;
+    for (;;) {   // п.2, п.26 блоки — как в структуре Базиса: спускаемся, только пока ВСЕ детали лежат в одной папке
+      const top = segs[all[0]][depth];
+      if (top == null || all.some(i => segs[i][depth] !== top)) break;
+      depth++;
+    }
+    for (const i of all) {
+      const p = parts[i], s = segs[i], m = /(ШК-\d+[А-Яа-яA-Za-z]?)\s*$/.exec(p.name || '');
+      // Деталь лежит прямо в слое — вне блоков; прямо в корне ствола — его имя.
+      p.block = m ? m[1] : s.length ? s[Math.min(depth, s.length - 1)] : '—';
+    }
+  }
 }
 
 const r1 = v => Math.round(v * 10) / 10;
@@ -364,7 +383,7 @@ export function prepare(model) {
     p.holes = [];
     p.label = p.des || p.name || ('Деталь ' + (p.n || ''));
   }
-  assignBlocks(model.parts);
+  assignBlocks(model.parts, model);
   assignHoles(model);
   model.own = model.parts.filter(p => !p.buy).sort((a, b) => a.n - b.n);
   model.byN = new Map(model.own.map(p => [p.n, p]));
@@ -373,35 +392,41 @@ export function prepare(model) {
 }
 
 // Каждое отверстие крепежа относим к детали, в которую оно сверлится.
+// hi — номер отверстия в model.holes. Если устье не на самой детали, а на теле фурнитуры перед ней (площадка петли
+// поднята на 1–3 мм), отверстие относим к детали, в которую оно реально входит, с глубиной внутри детали.
 function assignHoles(model) {
   const own = model.parts.filter(p => !p.buy && p.outer.length > 2);
-  for (const h of model.holes || []) {
+  (model.holes || []).forEach((h, hi) => {
+    let far = null;
     for (const p of own) {
-      const q = toLocal(p.m, h.p), d = dirLocal(p.m, h.d);
-      const z0 = p.z0, z1 = p.z0 + p.t;
-      if (q[2] < z0 - 1 || q[2] > z1 + 1) continue;
-      if (q[0] < p.bb.x0 - 1 || q[0] > p.bb.x1 + 1 || q[1] < p.bb.y0 - 1 || q[1] > p.bb.y1 + 1) continue;
-      let side = null;
+      const q0 = toLocal(p.m, h.p), d = dirLocal(p.m, h.d);
+      const z0 = p.z0, z1 = p.z0 + p.t, R = 1 + (h.dep || 0), B = p.bb;
+      if (q0[2] < z0 - R || q0[2] > z1 + R || q0[0] < B.x0 - R || q0[0] > B.x1 + R || q0[1] < B.y0 - R || q0[1] > B.y1 + R) continue;
+      let side = null, gap = 0, q = q0;
       if (Math.abs(d[2]) > 0.9) {
-        const atTop = Math.abs(q[2] - z1) < 1.2 && d[2] < 0;
-        const atBot = Math.abs(q[2] - z0) < 1.2 && d[2] > 0;
-        if (!atTop && !atBot) continue;
+        side = d[2] < 0 ? 'A' : 'B'; gap = ((side === 'A' ? z1 : z0) - q0[2]) / d[2];
+        if (gap <= -1.2 || (gap >= 1.2 && gap > h.dep - 0.4)) continue;
+        if (gap >= 1.2) q = q0.map((v, k) => v + d[k] * gap); else gap = 0;
         if (!inPoly(q[0], q[1], p.outer)) continue;
-        side = atTop ? 'A' : 'B';
       } else if (Math.abs(d[2]) < 0.15) {
-        if (distPoly(q[0], q[1], p.outer) > 1.5) continue;
-        if (!inPoly(q[0] + d[0] * 3, q[1] + d[1] * 3, p.outer)) continue;
         side = 'E';
+        const hit = s => { const x = q0[0] + d[0] * s, y = q0[1] + d[1] * s, z = q0[2] + d[2] * s;
+          return z >= z0 - 1 && z <= z1 + 1 && distPoly(x, y, p.outer) <= 1.5 && inPoly(x + d[0] * 3, y + d[1] * 3, p.outer); };
+        while (!hit(gap)) { gap += 0.5; if (gap > h.dep - 0.4) { gap = -1; break; } }
+        if (gap < 0) continue;
+        if (gap) q = q0.map((v, k) => v + d[k] * gap);
       } else continue;
-      p.holes.push({
-        side, x: q[0] - p.bb.x0, y: q[1] - p.bb.y0, z: side === 'E' ? q[2] - z0 : 0,
+      if (gap && far && far.gap <= gap) continue;
+      const rec = { p, gap, h: {
+        side, x: q[0] - B.x0, y: q[1] - B.y0, z: side === 'E' ? q[2] - z0 : 0,
         lx: q[0], ly: q[1], dx: d[0], dy: d[1],
-        dia: h.dia, dep: h.dep, through: side !== 'E' && h.dep >= p.t - 0.2,
-        f: h.f >= 0 && model.fasteners[h.f] ? model.fasteners[h.f].name : '', fi: h.f
-      });
-      break;
+        dia: h.dia, dep: gap ? Math.round((h.dep - gap) * 10) / 10 : h.dep, through: side !== 'E' && h.dep - gap >= p.t - 0.2,
+        f: h.f >= 0 && model.fasteners[h.f] ? model.fasteners[h.f].name : '', fi: h.f, hi
+      } };
+      far = rec; if (!gap) break;
     }
-  }
+    if (far) far.p.holes.push(far.h);
+  });
   for (const p of own) p.holes.sort((a, b) => (a.side + a.x.toFixed(1).padStart(8) + a.y.toFixed(1).padStart(8))
     .localeCompare(b.side + b.x.toFixed(1).padStart(8) + b.y.toFixed(1).padStart(8)));
 }

@@ -1895,3 +1895,36 @@ table.sct.pd { display: table; }
 @media print { .rm-sheets { overflow: visible; } }
 .cl .btn > span, .rm .btn > span { display: inline !important; }
 @media (max-width: 860px) { #home .doc.cl { padding-top: 58px; } }
+
+/* 3D-сборка: скорость, свой порядок этапов */
+.b3d-sp { align-items: center; margin-bottom: 8px; font-size: 13px; }
+.b3d-sp .seg2 { flex: 1; display: flex; } .b3d-sp .seg2 button { flex: 1; padding: 5px 2px; }
+.b3d-row .btn.on { background: #f59e0b; border-color: transparent; color: #fff; }
+.b3d-r .b3d-row { flex-wrap: wrap; } .b3d-r .b3d-row .btn { flex: 1 1 auto; justify-content: center; text-align: center; }
+.b3d-ord { position: absolute; left: 14px; top: 14px; bottom: 14px; width: 340px; max-width: calc(100% - 20px); display: flex; flex-direction: column; padding: 12px; border-radius: 16px; z-index: 8; }
+.b3d-ord[hidden] { display: none; }
+.b3d-oh { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; } .b3d-oh b { flex: 1; }
+.b3d-ord ol { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+.b3d-ord li { display: flex; align-items: center; gap: 6px; padding: 6px 4px; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); cursor: pointer; }
+.b3d-ord li.drag { background: color-mix(in srgb, #f59e0b 25%, transparent); border-radius: 8px; }
+.b3d-ord li span { flex: 1; min-width: 0; } .b3d-ord li b { display: block; font-size: 14px; }
+.b3d-ord li small { display: block; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b3d-ord li button { width: 32px; height: 32px; padding: 0; border-radius: 8px; } .b3d-ord li button:disabled { opacity: .3; }
+.b3d-grip { font-style: normal; font-size: 20px; padding: 4px 6px; cursor: grab; touch-action: none; user-select: none; }
+@media (max-width: 760px) { .b3d-ord { left: 10px; right: 10px; width: auto; max-width: none; top: auto; height: 55%; bottom: 10px; } }
+.mownd { display: inline-flex; align-items: center; gap: 4px; } .mownd input { width: 78px; }
+
+/* Обработка готового рендера */
+.pp { position: absolute; inset: 0; z-index: 40; display: flex; background: var(--panel); color: var(--ink); }
+.pp-v { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, #808080 22%, var(--panel)); }
+.pp-c { position: relative; touch-action: none; } .pp-c canvas { width: 100%; height: 100%; display: block; }
+.pp-lamp { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; color: #3b2a00; background: #ffd866cc; border: 2px solid #fff; box-shadow: 0 0 16px #ffcf4a; cursor: move; touch-action: none; }
+.pp-lamp.on { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pp-p { width: 330px; display: flex; flex-direction: column; border-left: 1px solid var(--line); min-height: 0; }
+.pp-h, .pp-b { display: flex; gap: 8px; align-items: center; padding: 10px 14px; } .pp-h b { flex: 1; font-size: 17px; } .pp-b { border-top: 1px solid var(--line); } .pp-b button { flex: 1; }
+.pp-s { flex: 1; overflow: auto; padding: 0 14px 10px; min-height: 0; }
+.pp-pre { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; } .pp-pre button { padding: 6px 10px; font-size: 13px; }
+.pp details { border-top: 1px solid var(--line); padding: 8px 0; } .pp summary { cursor: pointer; font-weight: 700; }
+.pp label { display: grid; grid-template-columns: 118px 1fr 36px; gap: 8px; align-items: center; font-size: 13px; padding: 5px 0; } .pp label b { text-align: right; } .pp input[type=range] { width: 100%; accent-color: var(--accent); }
+.pp small { display: block; color: var(--muted); margin: 4px 0; }
+@media (max-width: 760px) { .pp { flex-direction: column; } .pp-p { width: auto; height: 52%; border-left: 0; border-top: 1px solid var(--line); } .pp-h { padding: 6px 12px; } }

@@ -3,7 +3,7 @@
 // Порядок: по блокам; в блоке — дно, боковины, крыша, перегородки, задняя стенка, полки, планки/цоколь,
 // ящики, двери, покупная фурнитура. Открывается кнопкой «3D-сборка» или ссылкой ...&build=<блок> (QR на листе).
 import * as THREE from 'three';
-import { esc } from './model.js';
+import { esc, hardware } from './model.js';
 
 const KIND = {
   bottom: 'Дно', legs: 'Опоры', sideL: 'Стойка левая', sideR: 'Стойка правая', side: 'Боковина', top: 'Крыша', part: 'Перегородка',
@@ -17,13 +17,18 @@ const HARD = /конфирм|евровинт|эксцентр|минификс|
 const isRoom = it => it.cat === 'room';     // как в 3D: первый сегмент пути («Гардероб.Комната №-4») не считается
 
 // Этапы сборки для блоков (block = '' — вся модель по блокам).
-export function buildSteps(v, model, block) {
+// order — свой порядок этапов: { '<блок>' или '' (вся модель): [ключи этапов] }.
+export function buildSteps(v, model, block, order = {}) {
+  const units = hardware(model), ub = new Map(units.filter(u => u.kind === 'furn').map(u => [u.fi, u.block || '—']));
+  const blockOf = it => it.part.buy ? (ub.get(it.part.fi) || it.part.block || '—') : (it.part.block || '—');
+  const boxes = ((v.furnBoxes && v.furnBoxes.children) || []).filter(g => ub.has(g.userData.fi));
+  const stepOf = new Map(), idx = new Map(v.items.map((it, i) => [it, i]));
   const all = v.items.filter(it => !isRoom(it));
-  const blocks = block ? [block] : [...new Set((model.blocks || []).filter(b => b && b !== '—'))].concat(all.some(it => (it.part.block || '—') === '—') ? ['—'] : []);
+  const blocks = block ? [block] : [...new Set((model.blocks || []).filter(b => b && b !== '—'))].concat(all.some(it => blockOf(it) === '—') ? ['—'] : []);
   const steps = [];
   const fac = v.facadeSet ? v.facadeSet() : new Set();
   for (const b of blocks) {
-    const its = all.filter(it => (it.part.block || '—') === b);
+    const its = all.filter(it => blockOf(it) === b);
     const own = its.filter(it => !it.part.buy && it.box);
     if (!own.length) continue;
     const box = new THREE.Box3(); own.forEach(it => box.union(it.box));
@@ -85,33 +90,73 @@ export function buildSteps(v, model, block) {
     const legs = buy.filter(it => LEG.test(it.part.name || ''));
     if (legs.length) push('legs', legs, new THREE.Vector3(0, -span * 0.35, 0));
     const rest = buy.filter(it => !legs.includes(it));
-    if (rest.length) push('furn', rest, new THREE.Vector3(0, span * 0.35, 0));
+    const bx = boxes.filter(g => ub.get(g.userData.fi) === b);
+    if (rest.length || bx.length) { push('furn', rest, new THREE.Vector3(0, span * 0.35, 0)); bySt.get('furn')[0].boxes = bx; }
     // внутри вида: снизу вверх, слева направо
     const key = st => { const bb = new THREE.Box3(); st.items.forEach(it => it.box && bb.union(it.box)); const c = bb.getCenter(new THREE.Vector3()); return c.y * 10 + (lat === 'x' ? c.x : c.z) * 0.001; };
     for (const k of ORDER) for (const st of (bySt.get(k) || []).sort((a, b) => key(a) - key(b))) steps.push(st);
   }
-  // крепёж этапа: отверстия деталей этапа, каждый экземпляр крепежа — один раз (на первом этапе, где встретился)
-  const seen = new Set();
-  for (const st of steps) {
+  // покупное, которое не попало ни в один блок (нет своих деталей рядом) — отдельным этапом в конце
+  if (!block) {
+    const inSt = new Set(steps.flatMap(st => st.items)), bxs = new Set(steps.flatMap(st => st.boxes || []));
+    const lost = all.filter(it => it.part.buy && !inSt.has(it)), lostB = boxes.filter(g => !bxs.has(g));
+    if (lost.length || lostB.length) steps.push({ kind: 'furn', items: lost, boxes: lostB, from: new THREE.Vector3(0, 300, 0), block: '—', label: 'Фурнитура вне блоков' });
+  }
+  for (const st of steps) st.key = st.block + '|' + st.kind + '|' + (st.items.length ? idx.get(st.items[0]) : 'x');
+  // свой порядок; у всей модели без своего порядка — порядки её блоков
+  let out = steps;
+  if (order[block]) out = applyOrder(steps, order[block]);
+  else if (block && order['']) out = applyOrder(steps, order['']);
+  else if (!block) out = blocks.concat('').flatMap(k => { const g = steps.filter(st => k ? st.block === k : !blocks.includes(st.block)); return order[k] ? applyOrder(g, order[k]) : g; });
+  // крепёж: ставится на последнем этапе из тех, чьи детали он соединяет (раньше некуда), каждый — один раз
+  out.forEach((st, i) => { st.fis = new Set(); st.items.forEach(it => stepOf.set(it, i)); });
+  const at = new Map(), fs = model.fasteners || [];
+  (model.holes || []).forEach((h, hi) => {
+    if (!(h.f >= 0) || !fs[h.f]) return;
+    const s = stepOf.get(v.fast.owner[hi]); if (s != null) at.set(h.f, Math.max(s, at.get(h.f) ?? -1));
+  });
+  // без отверстий (уголок, кронштейн): этап фурнитуры своего блока, иначе последний этап блока
+  for (const u of units) if (u.kind === 'fast' && !at.has(u.fi)) {
+    let s = out.findIndex(st => st.block === u.block && st.kind === 'furn');
+    if (s < 0) out.forEach((st, i) => { if (st.block === u.block) s = i; });
+    if (s < 0 && !block) s = out.length - 1;
+    if (s >= 0) at.set(u.fi, s);
+  }
+  const twin = new Set(units.map(u => u.fsi).filter(x => x != null));   // это же изделие уже есть в списке деталей этапа
+  for (const [fi, s] of at) out[s].fis.add(fi);
+  for (const st of out) {
     const f = new Map();
-    for (const it of st.items) for (const h of it.part.holes || []) {
-      if (!h.f || h.fi == null || h.fi < 0 || seen.has(h.fi)) continue;
-      seen.add(h.fi); f.set(h.f, (f.get(h.f) || 0) + 1);
-    }
+    for (const fi of st.fis) if (!twin.has(fi)) { const n = String(fs[fi].name || 'Крепёж').split(/\r\n?|\n/)[0]; f.set(n, (f.get(n) || 0) + 1); }
     st.fast = [...f].sort((a, b) => b[1] - a[1]);
   }
-  return steps;
+  return out;
+}
+// Этапы по списку ключей; новые (которых в списке нет) остаются сразу за своим обычным предыдущим.
+function applyOrder(steps, keys) {
+  const by = new Map(steps.map(st => [st.key, st])), res = [];
+  for (const k of keys) if (by.has(k) && !res.includes(by.get(k))) res.push(by.get(k));
+  steps.forEach((st, i) => { if (!res.includes(st)) res.splice(i ? res.indexOf(steps[i - 1]) + 1 : 0, 0, st); });
+  return res;
 }
 
-export function openBuild3D(v, model, { block = '', toast } = {}) {
+const SPEEDS = [0.5, 1, 1.5, 2, 3];
+const ls = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, x) => { try { localStorage.setItem(k, x); } catch { /* нет места */ } } };
+
+// order: { get(), set(v) } — хранение своего порядка этапов
+export function openBuild3D(v, model, { block = '', toast, order } = {}) {
+  // ссылка со старого чертежа: такого блока больше нет (раньше блоком считался слой) — показываем всё изделие
+  if (block && !v.items.some(it => (it.part.block || '—') === block)) block = '';
+  let ord = { ...((order && order.get()) || {}) };
   const host = v.el;
   const old = host.querySelector('.b3d'); if (old) old.remove();
-  const steps = buildSteps(v, model, block);
+  let steps = buildSteps(v, model, block, ord);
   if (!steps.length) { if (toast) toast('Нечего собирать: в ' + (block ? 'блоке нет деталей' : 'модели нет деталей')); return; }
   const scope = new Set(steps.flatMap(st => st.items));
   const totalParts = [...scope].filter(it => !it.part.buy).length;
   const totalFast = steps.reduce((a, st) => a + st.fast.reduce((x, f) => x + f[1], 0), 0);
-  const saved = { block: v.block, hidden: new Set(v.hidden), explode: v.explode, glow: v.glow };
+  const saved = { block: v.block, hidden: new Set(v.hidden), explode: v.explode, glow: v.glow, holes: v.holeGroup.visible, see: v.buildSee };
+  let speed = +ls.get('bqr-b3d-speed', 1); if (!SPEEDS.includes(speed)) speed = 1;
+  v.buildSee = ls.get('bqr-b3d-see', '1') !== '0'; v.holeGroup.visible = true;
   if (v.explode) { v.explode = 0; for (const it of v.items) v.placeItem(it); }
   if (v.resetManual) v.resetManual();
   for (const m of v.movers || []) if (m.k) { m.k = 0; for (const it of m.items) v.placeItem(it); }
@@ -132,8 +177,10 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
         <div class="b3d-t"><b id="b3dTitle">Что собираем</b><small id="b3dSub"></small></div>
         <button class="b3d-b go" id="b3dPlay" title="Авто-сборка (пробел)">▶</button><button class="b3d-b" id="b3dNext" title="Дальше (→)">›</button></div>
       <input type="range" id="b3dRange" min="0" max="${steps.length}" value="0">
-      <div class="b3d-row"><button class="btn sm" id="b3dFit" title="Показать всё">В центр</button><button class="btn sm" id="b3dClose">✕ Закрыть сборку</button></div>
+      <div class="b3d-row b3d-sp"><span>Скорость</span><div class="seg2" id="b3dSpeed">${SPEEDS.map(s => `<button data-s="${s}"${s === speed ? ' class="on"' : ''}>${String(s).replace('.', ',')}×</button>`).join('')}</div></div>
+      <div class="b3d-row"><button class="btn sm" id="b3dSee" title="Детали полупрозрачные: видно отверстия и крепёж внутри">Насквозь</button><button class="btn sm" id="b3dOrd" title="Свой порядок этапов сборки">Порядок</button><button class="btn sm" id="b3dFit" title="Показать всё">В центр</button><button class="btn sm" id="b3dClose">✕ Закрыть</button></div>
     </div>
+    <div class="b3d-ord glass" id="b3dOrder" hidden></div>
     <div class="b3d-tags" id="b3dTags"></div>
     <div class="b3d-loupe" id="b3dLoupe" hidden><div class="b3d-lc"><img alt=""><svg viewBox="0 0 100 100"><defs><marker id="b3dAr" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0L6 3L0 6z" fill="#ffd43b"/></marker></defs><line x1="50" y1="50" x2="50" y2="50" marker-end="url(#b3dAr)"/></svg></div><small></small></div>`;
   host.appendChild(ui);
@@ -145,18 +192,27 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
     for (const it of st.items) { const p = it.part, k = (p.name || p.label || 'деталь') + (p.buy ? '' : ` · ${Math.round(p.L)}×${Math.round(p.W)}`); g.set(k, (g.get(k) || 0) + 1); }
     return [...g].map(([k, n]) => `<li><b>×${n}</b> ${esc(k)}</li>`).join('');
   };
+  // до первого этапа показываем готовое изделие целиком, со всей присадкой и фурнитурой
+  const stateOf = (k, i) => !i || k < i - 1 ? 'done' : k === i - 1 ? 'cur' : 'ghost';
   const show = (i, anim = true) => {
     i = Math.max(0, Math.min(steps.length, i));
     const back = i < cur; cur = i;
     const st = steps[i - 1];
     const state = new Map();
-    steps.forEach((s, k) => s.items.forEach(it => state.set(it.part, k < i - 1 ? 'done' : k === i - 1 ? 'cur' : 'ghost')));
+    steps.forEach((s, k) => s.items.forEach(it => state.set(it.part, stateOf(k, i))));
+    steps.forEach((s, k) => (s.boxes || []).forEach(g => state.set(g, stateOf(k, i))));
     v.buildState = state;
+    const fst = new Map();
+    steps.forEach((s, k) => { const q = stateOf(k, i); if (q !== 'ghost') s.fis.forEach(fi => fst.set(fi, q)); });
+    v.tweens = v.tweens.filter(t => t.key !== 'b3d');
     for (const it of v.items) if (it.bOff) { it.bOff = null; v.placeItem(it); }
-    if (st && anim && !back) {
+    const fly = st && anim && !back;
+    v.fast.setBuild(fst, fly && st.fis.size ? 90 : 0);
+    if (fly && st.fis.size) v.tweens.push({ key: 'b3d', t0: performance.now() + (st.items.length ? 700 : 0) / speed, dur: 450 / speed, ease: k => k * (2 - k), step: k => { v.fast.lift = 90 * (1 - k); v.fast.dirty = true; } });
+    if (fly) {
       for (const it of st.items) {
         it.bOff = st.from.clone(); v.placeItem(it);
-        v.tweens.push({ t0: performance.now(), dur: 750, ease: k => 1 - Math.pow(1 - k, 3), step: k => { it.bOff = k >= 1 ? null : st.from.clone().multiplyScalar(1 - k); v.placeItem(it); } });
+        v.tweens.push({ key: 'b3d', t0: performance.now(), dur: 750 / speed, ease: k => 1 - Math.pow(1 - k, 3), step: k => { it.bOff = k >= 1 ? null : st.from.clone().multiplyScalar(1 - k); v.placeItem(it); } });
       }
     }
     v.applyVisibility();
@@ -183,11 +239,7 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
     const el = $('#b3dLoupe'); el.hidden = true;
     if (!st || !st.fast.length) return;
     let hp = null;
-    for (const it of st.items) for (const h of it.part.holes || []) {
-      if (hp || !h.f || h.fi == null || h.fi < 0) continue;
-      const w = holesW.find(x => x.f === h.fi && x.p);
-      if (w) hp = { w, name: h.f };
-    }
+    for (const w of holesW) if (w.p && w.f >= 0 && st.fis.has(w.f)) { hp = { w, name: String((fs[w.f] || {}).name || '').split(/\r\n?|\n/)[0] }; break; }
     if (!hp) return;
     lt = setTimeout(() => {
       try {
@@ -218,7 +270,7 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
         el.querySelector('small').textContent = `${hp.name} — заходит по стрелке`;
         el.hidden = false;
       } catch (e) { console.warn('loupe', e); }
-    }, 900);
+    }, 300 + 1200 / speed);
   };
   // подписи деталей текущего этапа (следуют за моделью)
   let tagList = [];
@@ -241,7 +293,12 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
   };
   loop();
 
-  const stopPlay = () => { clearInterval(play); play = 0; $('#b3dPlay').textContent = '▶'; };
+  const tick = () => {
+    if (cur >= steps.length) return stopPlay();
+    show(cur + 1);
+    play = setTimeout(tick, (steps[cur - 1] && steps[cur - 1].fis.size ? 1900 : 1500) / speed);
+  };
+  const stopPlay = () => { clearTimeout(play); play = 0; $('#b3dPlay').textContent = '▶'; };
   $('#b3dPrev').onclick = () => { stopPlay(); show(cur - 1); };
   $('#b3dNext').onclick = () => { stopPlay(); show(cur + 1); };
   $('#b3dRange').oninput = e => { stopPlay(); show(+e.target.value, false); };
@@ -249,7 +306,49 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
     if (play) return stopPlay();
     if (cur >= steps.length) show(0, false);
     $('#b3dPlay').textContent = '❚❚';
-    play = setInterval(() => { if (cur >= steps.length) return stopPlay(); show(cur + 1); }, 1500);
+    tick();
+  };
+  $('#b3dSpeed').onclick = e => {
+    const s = +e.target.dataset.s; if (!s) return;
+    speed = s; ls.set('bqr-b3d-speed', s);
+    $('#b3dSpeed').querySelectorAll('button').forEach(x => x.classList.toggle('on', +x.dataset.s === s));
+  };
+  const seeBtn = $('#b3dSee'); seeBtn.classList.toggle('on', v.buildSee);
+  seeBtn.onclick = () => { v.buildSee = !v.buildSee; ls.set('bqr-b3d-see', v.buildSee ? '1' : '0'); seeBtn.classList.toggle('on', v.buildSee); v.applyVisibility(); };
+  // Свой порядок этапов: перетаскивание за ⠿ или стрелки
+  const ordEl = $('#b3dOrder');
+  const stName = st => { const n = [...new Set(st.items.map(it => it.part.name).filter(Boolean))]; return n.slice(0, 2).join(', ') + (n.length > 2 ? '…' : '') || (st.boxes && st.boxes.length ? 'покупные изделия' : ''); };
+  const setOrder = keys => {
+    if (keys) ord[block] = keys; else { delete ord[block]; if (!block) ord = {}; }
+    const curKey = cur > 0 && steps[cur - 1] ? steps[cur - 1].key : '';
+    if (order) order.set(ord);
+    steps = buildSteps(v, model, block, ord);
+    drawOrder(); show(curKey ? steps.findIndex(st => st.key === curKey) + 1 : 0, false);
+  };
+  const drawOrder = () => {
+    const top = ordEl.querySelector('ol') ? ordEl.querySelector('ol').scrollTop : 0;
+    ordEl.innerHTML = `<div class="b3d-oh"><b>Порядок сборки</b><button class="btn sm" data-o="reset"${ord[block] || (!block && Object.keys(ord).length) ? '' : ' disabled'}>Как было</button><button class="btn sm" data-o="close">Готово</button></div>
+      <ol>${steps.map((st, i) => `<li data-k="${esc(st.key)}"><i class="b3d-grip" title="Перетащите">⠿</i><span><b>${i + 1}. ${KIND[st.kind]}</b><small>${esc((block ? '' : st.label + ' · ') + stName(st))}</small></span><button data-o="up" title="Раньше"${i ? '' : ' disabled'}>↑</button><button data-o="down" title="Позже"${i < steps.length - 1 ? '' : ' disabled'}>↓</button></li>`).join('')}</ol>`;
+    ordEl.querySelector('ol').scrollTop = top;
+  };
+  const keysNow = () => [...ordEl.querySelectorAll('li')].map(li => li.dataset.k);
+  $('#b3dOrd').onclick = () => { stopPlay(); ordEl.hidden = !ordEl.hidden; $('#b3dOrd').classList.toggle('on', !ordEl.hidden); if (!ordEl.hidden) drawOrder(); };
+  ordEl.onclick = e => {
+    const o = e.target.dataset.o, li = e.target.closest('li');
+    if (o === 'close') $('#b3dOrd').click();
+    else if (o === 'reset') setOrder(null);
+    else if (o && li) { const k = keysNow(), i = k.indexOf(li.dataset.k), j = i + (o === 'up' ? -1 : 1); if (j < 0 || j >= k.length) return; [k[i], k[j]] = [k[j], k[i]]; setOrder(k); }
+    else if (li && !e.target.closest('.b3d-grip')) show(keysNow().indexOf(li.dataset.k) + 1, false);
+  };
+  ordEl.onpointerdown = e => {
+    const g = e.target.closest('.b3d-grip'); if (!g) return;
+    e.preventDefault(); const li = g.closest('li'), ol = li.parentNode; li.classList.add('drag'); g.setPointerCapture(e.pointerId);
+    g.onpointermove = m => {
+      const r = ol.getBoundingClientRect();
+      if (m.clientY < r.top + 24) ol.scrollTop -= 12; else if (m.clientY > r.bottom - 24) ol.scrollTop += 12;
+      for (const x of ol.children) { if (x === li) continue; const q = x.getBoundingClientRect(); if (m.clientY > q.top && m.clientY < q.bottom) { ol.insertBefore(li, m.clientY < q.top + q.height / 2 ? x : x.nextSibling); break; } }
+    };
+    g.onpointerup = g.onpointercancel = () => { g.onpointermove = g.onpointerup = g.onpointercancel = null; li.classList.remove('drag'); setOrder(keysNow()); };
   };
   $('#b3dFit').onclick = () => v.fit('iso', scopeBox);
   const key = e => {
@@ -261,6 +360,7 @@ export function openBuild3D(v, model, { block = '', toast } = {}) {
   const close = () => {
     stopPlay(); cancelAnimationFrame(raf); removeEventListener('keydown', key); clearTimeout(lt);
     for (const it of v.items) if (it.bOff) { it.bOff = null; v.placeItem(it); }
+    v.tweens = v.tweens.filter(t => t.key !== 'b3d'); v.fast.setBuild(null); v.holeGroup.visible = saved.holes; v.buildSee = saved.see;
     v.buildState = null; v.block = saved.block; v.hidden = saved.hidden;
     if (saved.explode) { v.explode = saved.explode; for (const it of v.items) v.placeItem(it); }
     v.applyVisibility(); ui.remove(); host.classList.remove('b3d-on');

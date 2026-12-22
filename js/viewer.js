@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { matColor, rL, hardware } from './model.js';
 import { ViewCube } from './viewcube.js';
 import { prepareSurface } from './geom.js';
+import { Fast3D } from './fast3d.js';
 
 // Раскраска по материалам (режим «Рентген»).
 const MATCOLORS = { ldsp: 0x2f6bff, mdf: 0x8b5cf6, hdf: 0x1faa5a, room: 0x16181d, other: 0x9aa0a8 };
@@ -75,7 +76,6 @@ export class Viewer {
     this.realistic = false; this._rx = null;
 
     this.root = new THREE.Group(); this.scene.add(this.root);
-    this.holeGroup = new THREE.Group(); this.holeGroup.visible = false; this.scene.add(this.holeGroup);
     this.items = [];
     this.selected = null; this.ghost = false; this.explode = 0; this.block = ''; this.showFurn = true;
     this.hidden = new Set(); this.movers = []; this.manual = []; this.opened = false;
@@ -138,9 +138,16 @@ export class Viewer {
       it.lift = lift;
       this.placeItem(it);
       const t0 = performance.now() + dl;
-      this.tweens.push({ t0, dur: 650, ease: easeOutBack, step: k => { it.lift = lift * (1 - k); this.placeItem(it); } });
+      this.tweens.push({ key: 'intro', t0, dur: 650, ease: easeOutBack, step: k => { it.lift = lift * (1 - k); this.placeItem(it); } });
     }
     this.render();
+  }
+
+  // Снимок, чертёж или рендер, пока детали ещё «слетаются», — сразу ставим их на место.
+  endIntro() {
+    if (!this.items.some(it => it.lift)) return;
+    this.tweens = this.tweens.filter(t => t.key !== 'intro');
+    for (const it of this.items) if (it.lift) { it.lift = 0; this.placeItem(it); }
   }
 
   placeItem(it) {
@@ -154,6 +161,7 @@ export class Viewer {
         o.position.add(m.pivot).sub(m.pivot.clone().applyQuaternion(o.quaternion));
       } else { o.quaternion.identity(); o.position.addScaledVector(m.dir, m.dist * m.k); }
     } else o.quaternion.identity();
+    if (this.fast) this.fast.dirty = true;
   }
 
   // Медленное вращение (для клиента) — до первого касания.
@@ -277,43 +285,6 @@ export class Viewer {
       mesh.position.set(f.gab[0] + s[0] / 2, f.gab[1] + s[1] / 2, f.gab[2] + s[2] / 2);
       mesh.userData.fi = i; this.furnBoxes.add(mesh);
     });
-    // Крепёж (конфирматы, евровинты, эксцентрики и стяжки Minifix, полкодержатели, петли):
-    // своей формы в выгрузке нет — рисуем металлом по его отверстиям (тело = отверстие),
-    // одним InstancedMesh. Ножки/опоры пропускаем — у них настоящая форма в фурнитуре.
-    {
-      const fs = this.model.fasteners || [];
-      const list = (this.model.holes || []).filter(h => h.f >= 0 && fs[h.f] && !/нож|опор|колес|колёс|подпят|ролик/i.test(fs[h.f].name || ''));
-      if (list.length) {
-        const geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
-        const mat = new THREE.MeshStandardMaterial({ color: 0xb4bac2, metalness: 0.65, roughness: 0.35 });
-        const im = new THREE.InstancedMesh(geo, mat, list.length);
-        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), sc = new THREE.Vector3();
-        this.fastBase = [];
-        list.forEach((h, i) => {
-          const d = new THREE.Vector3(...h.d).normalize(), len = Math.max(h.dep, 2) * 0.97, r = h.dia * 0.9;
-          q.setFromUnitVectors(up, d);
-          pos.set(...h.p).addScaledVector(d, len / 2 + 0.3);
-          m4.compose(pos, q, sc.set(r, len, r));
-          im.setMatrixAt(i, m4);
-          this.fastBase.push(m4.clone());
-        });
-        this.fastHoles = list;
-        im.instanceMatrix.needsUpdate = true;
-        im.computeBoundingSphere();
-        this.fastMesh = im; this.fastCount = list.length;
-        this.scene.add(im);
-      }
-    }
-    // Отверстия
-    const hm = new THREE.MeshBasicMaterial({ color: 0xd2232a });
-    for (const h of this.model.holes || []) {
-      const r = h.dia / 2, len = Math.max(h.dep, 2);
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), hm);
-      const d = new THREE.Vector3(...h.d).normalize();
-      c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
-      c.position.set(...h.p).addScaledVector(d, len / 2);
-      this.holeGroup.add(c);
-    }
     this.root.updateMatrixWorld(true);
     for (const it of this.items) {
       box.setFromObject(it.obj);
@@ -324,38 +295,14 @@ export class Viewer {
     this.center = this.bbox.getCenter(new THREE.Vector3());
     this.setupStage();
     try { this.findMovers(); } catch (e) { console.warn('movers', e); this.movers = []; }
-    try { this.bindFasteners(); } catch (e) { console.warn('fasteners', e); }
+    // Крепёж и присадка: js/fast3d.js — стоят в деталях и едут вместе с ними
+    this.fast = new Fast3D(this); this.fastMesh = this.fast.group; this.holeGroup = this.fast.red;
   }
 
   // ---------------------------------------------------------------- двери и ящики
   // Дверь — деталь с чашками петель (отверстия Ø30+), сторона петель — по этим отверстиям.
   // Без петель (Tip-On и т. п.) — по названию «Фасад/Ф …», сторона — «Л/П» в названии или край блока.
   // Ящик — детали с «ЯЩ-N» в названии (или в пути «Ящик…»): выдвигаются вместе вперёд.
-  // Крепёж ящиков и дверей едет вместе с ними: отверстие крепежа, начинающееся на детали
-  // ящика/двери (точка входа внутри её габарита), запоминаем за этим ящиком/дверью.
-  bindFasteners() {
-    for (const m of this.movers || []) this.bindFast(m);
-  }
-  bindFast(m) {
-    if (!this.fastMesh || !this.fastHoles) return;
-    const pt = new THREE.Vector3();
-    const boxes = m.items.filter(it => it.box).map(it => it.box.clone().expandByScalar(0.6));
-    m.fast = [];
-    this.fastHoles.forEach((h, i) => { pt.set(...h.p); if (boxes.some(b => b.containsPoint(pt))) m.fast.push(i); });
-    if (!m.fast.length) delete m.fast;
-  }
-  placeFasteners(m) {
-    if (!m.fast || !this.fastMesh) return;
-    const T = new THREE.Matrix4(), M = new THREE.Matrix4();
-    if (m.k > 0 && m.type === 'door') {
-      const q = new THREE.Quaternion().setFromAxisAngle(m.axis, m.angle * m.k);
-      T.makeRotationFromQuaternion(q).setPosition(m.pivot.clone().sub(m.pivot.clone().applyQuaternion(q)));
-    } else if (m.k > 0) T.makeTranslation(m.dir.x * m.dist * m.k, m.dir.y * m.dist * m.k, m.dir.z * m.dist * m.k);
-    for (const i of m.fast) this.fastMesh.setMatrixAt(i, M.multiplyMatrices(T, this.fastBase[i]));
-    this.fastMesh.instanceMatrix.needsUpdate = true;
-    this.fastMesh.computeBoundingSphere();
-  }
-
   // Анимация из Базиса (скрипт 4.12+, model.animV): двигается ТОЛЬКО то, у чего в Базисе задан тип анимации
   // блока (AnimType), и так, как он задан. Нет анимации в Базисе — нет и на сайте. Ось Z блока смотрит наружу
   // (у ящика и двери фасад — с края Z max), X — вправо, если смотреть на фасад снаружи.
@@ -960,6 +907,7 @@ export class Viewer {
     let side = f.side, deg = 60;
     if (m) {
       deg = Math.round(THREE.MathUtils.radToDeg(Math.abs(m.angle)));
+      if (m.neg) deg = -deg;
       const a = Math.abs(m.axis.dot(f.v)) > 0.7 ? 'u' : 'v', near0 = m.pivot.dot(f[a]) < (f[a + 0] + f[a + 1]) / 2;
       side = m.side || (a === 'u' ? (near0 ? 'left' : 'right') : (near0 ? 'bottom' : 'top'));
     }
@@ -974,10 +922,9 @@ export class Viewer {
       m = { type: 'door', items: [it, ...this._frontAttached(it, f)], k: 0, manual: true };
       this.manual.push(m);
       for (const o of m.items) o.mover = m;
-      this.bindFast(m);
     }
     const side = opt.side || info.side, deg = opt.deg || info.deg, open = opt.open ?? info.open;
-    if (!m.manual && !m.orig && (opt.side || opt.deg)) m.orig = { side: m.side, pivot: m.pivot, axis: m.axis, angle: m.angle };
+    if (!m.manual && !m.orig && (opt.side || opt.deg)) m.orig = { side: m.side, pivot: m.pivot, axis: m.axis, angle: m.angle, neg: m.neg };
     const turn = !m.side || side !== info.side;
     if (turn && (m.manual || side !== info.side)) {
       // Новая сторона петель: ставим на место и открываем заново уже с неё. Ось — у наружной плоскости фасада.
@@ -987,15 +934,15 @@ export class Viewer {
       const cu = (e.u0 + e.u1) / 2, cv = (e.v0 + e.v1) / 2, vert = side === 'left' || side === 'right';
       m.pivot = at(side === 'left' ? e.u0 : side === 'right' ? e.u1 : cu, side === 'top' ? e.v1 : side === 'bottom' ? e.v0 : cv);
       m.axis = (vert ? f.v : f.u).clone(); m.side = side;
-      m.angle = THREE.MathUtils.degToRad(deg);
+      m.angle = THREE.MathUtils.degToRad(Math.abs(deg)); m.neg = deg < 0;
       const r = at(cu, cv).sub(m.pivot);
-      if (r.clone().applyAxisAngle(m.axis, 0.2).sub(r).dot(f.n) < 0) m.angle = -m.angle;   // свободный край — наружу
+      if ((r.clone().applyAxisAngle(m.axis, 0.2).sub(r).dot(f.n) < 0) !== m.neg) m.angle = -m.angle;   // свободный край — наружу, при отрицательном угле — внутрь
       for (const o of m.items) this.placeItem(o);
-      this.placeFasteners(m);
     } else if (deg !== info.deg) {
       // Новый угол: едем от текущего положения, без рывка.
-      const a = Math.sign(m.angle) * THREE.MathUtils.degToRad(deg);
-      m.k = m.k * m.angle / a; m.angle = a;
+      const flip = (deg < 0) !== !!m.neg, a = Math.sign(m.angle) * (flip ? -1 : 1) * THREE.MathUtils.degToRad(Math.abs(deg));
+      m.k = flip ? 0 : m.k * m.angle / a; m.angle = a; m.neg = deg < 0;
+      if (flip) for (const o of m.items) this.placeItem(o);
     }
     this.animMover(m, open ? 1 : 0, 0);
   }
@@ -1005,7 +952,6 @@ export class Viewer {
     this.tweens = this.tweens.filter(t => t.mover !== m);
     m.k = 0;
     for (const o of m.items) this.placeItem(o);
-    this.placeFasteners(m);
     if (m.manual) { this.manual = this.manual.filter(x => x !== m); for (const o of m.items) o.mover = null; }
     else { Object.assign(m, m.orig); delete m.orig; }
     this.render();
@@ -1018,11 +964,11 @@ export class Viewer {
   }
   setDrawer(part, opt) {
     const it = this.items.find(i => i.part === part), m = it && it.mover; if (!m || (m.type !== 'drawer' && m.type !== 'slide')) return;
-    if (opt.pct) { if (!m.dist0) m.dist0 = m.dist; m.dist = m.dist0 * Math.min(1.5, Math.max(0.1, opt.pct / 100)); for (const o of m.items) this.placeItem(o); this.placeFasteners(m); }
+    if (opt.pct) { if (!m.dist0) m.dist0 = m.dist; m.dist = m.dist0 * Math.min(1.5, Math.max(0.1, opt.pct / 100)); for (const o of m.items) this.placeItem(o); }
     if (opt.spd) m.spd = Math.min(3, Math.max(0.25, +opt.spd));
-    if (opt.flip) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const o of m.items) this.placeItem(o); this.placeFasteners(m); m.dir = m.dir.clone().negate(); m.rev = !m.rev; if (!m.rev) delete m.rev; }
-    if (opt.reset) { if (m.dist0) m.dist = m.dist0; delete m.dist0; delete m.spd; for (const o of m.items) this.placeItem(o); this.placeFasteners(m); }
-    if (opt.play) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const o of m.items) this.placeItem(o); this.placeFasteners(m); this.animMover(m, 1, 0); }
+    if (opt.flip) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const o of m.items) this.placeItem(o); m.dir = m.dir.clone().negate(); m.rev = !m.rev; if (!m.rev) delete m.rev; }
+    if (opt.reset) { if (m.dist0) m.dist = m.dist0; delete m.dist0; delete m.spd; for (const o of m.items) this.placeItem(o); }
+    if (opt.play) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const o of m.items) this.placeItem(o); this.animMover(m, 1, 0); }
     else if (opt.open != null) this.animMover(m, opt.open ? 1 : 0, 0);
     this.render();
   }
@@ -1060,7 +1006,7 @@ export class Viewer {
           if (bk.box.getCenter(t).dot(n) > cc.dot(n) + 1) n.negate(); } }
       for (const it of g.list) { const b = it.box, ctr = b.getCenter(new THREE.Vector3()).dot(n), h = (Math.abs(n.x) * (b.max.x - b.min.x) + Math.abs(n.y) * (b.max.y - b.min.y) + Math.abs(n.z) * (b.max.z - b.min.z)) / 2; d0 = Math.min(d0, ctr - h); d1 = Math.max(d1, ctr + h); }
       const m = { type: 'drawer', items: g.list, dir: n, dist: Math.min(Math.max((d1 - d0) * 0.75, 150), 600), k: 0, manual: true, mk: key || '' };
-      this.manual.push(m); for (const o of m.items) o.mover = m; this.bindFast(m); out.push(m);
+      this.manual.push(m); for (const o of m.items) o.mover = m; out.push(m);
     }
     this.render();
     return out;
@@ -1090,7 +1036,7 @@ export class Viewer {
       }
       const it = this._savedItem(s);
       if (it && s.dr) { if (s.rv && !(it.mover && it.mover.rev)) this.setDrawer(it.part, { flip: true }); this.setDrawer(it.part, { pct: +s.dr, spd: +s.sp || 1 }); continue; }
-      if (it && ['left', 'right', 'top', 'bottom'].includes(s.side) && s.deg > 0 && s.deg <= 180) this.setManual(it.part, { side: s.side, deg: +s.deg, open: false });
+      if (it && ['left', 'right', 'top', 'bottom'].includes(s.side) && s.deg && Math.abs(s.deg) <= 180) this.setManual(it.part, { side: s.side, deg: +s.deg, open: false });
     }
   }
   // Ручки и накладки, лежащие на фасаде, едут вместе с ним; петли и доводчики остаются на корпусе.
@@ -1132,13 +1078,13 @@ export class Viewer {
   }
   // Всё открытое вручную — на место, сразу (перед 3D-сборкой).
   resetManual() {
-    for (const m of this.manual) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const it of m.items) this.placeItem(it); this.placeFasteners(m); }
+    for (const m of this.manual) { this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0; for (const it of m.items) this.placeItem(it); }
   }
   animMover(m, to, delay) {
     const from = m.k;
     this.tweens = this.tweens.filter(t => t.mover !== m);
     this.tweens.push({ mover: m, to, t0: performance.now() + delay, dur: this.moverDur(m) * Math.min(1, Math.max(0.35, Math.abs(to - from))), ease: easeInOutSine,
-      step: e => { m.k = from + (to - from) * e; for (const it of m.items) this.placeItem(it); this.placeFasteners(m); } });
+      step: e => { m.k = from + (to - from) * e; for (const it of m.items) this.placeItem(it); } });
     if (this.onMover) this.onMover(m);
   }
 
@@ -1177,7 +1123,8 @@ export class Viewer {
     return v || '#a855f7';
   }
 
-  // Режим просмотра: 'color' — обычный, 'xray' — рентген (всё полупрозрачное, видно внутренности и присадку).
+  // Вид: 'color' — текстуры, 'edges' — рёбра (ровный цвет и чёткие контуры), 'wire' — каркас (только линии),
+  // 'half' — полупрозрачно, 'xray' — рентген (всё полупрозрачное, видно внутренности и присадку).
   setMode(m) { this.colorMode = m; this.xray = m === 'xray'; this.applyVisibility(); }
 
   setShadows(on) {
@@ -1760,18 +1707,23 @@ export class Viewer {
   // (вынос небольшой, на плоскости ближайшего шкафа), а не на «самой выступающей точке» кухни.
   _overallDims(blocks) {
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
-    const B = new THREE.Box3();
-    for (const r of blocks.values()) if (!r.core.isEmpty()) B.union(r.core);
+    // Весь размер изделия — с цоколями, пристеночными и потолочными планками (и покупным цоколем).
+    const B = new THREE.Box3(), fac = this.facadeSet();
+    for (const it of this.items) {
+      if (!it.box || it.box.isEmpty() || it.cat === 'room' || (it.part.buy && !/цокол|плинтус/i.test(it.part.name || ''))) continue;
+      if (!(this.hideFacades && fac.has(it.part))) B.union(it.box);
+    }
     if (B.isEmpty()) return;
     const S = B.getSize(new THREE.Vector3()), span = Math.max(S.x, S.y, S.z);
     const h = Math.min(Math.max(span * 0.034, 50), 160), off = h * 1.6;
     // Передняя плоскость: самого левого шкафа — для высоты, самого высокого — для ширины.
     let left = null, top = null;
     for (const r of blocks.values()) {
-      if (r.core.isEmpty()) continue;
-      if (!left || r.core.min.x < left.min.x - 1) left = r.core;
-      if (!top || r.core.max.y > top.max.y + 1) top = r.core;
+      const b = r.core.isEmpty() ? r.box : r.core;
+      if (!left || b.min.x < left.min.x - 1) left = b;
+      if (!top || b.max.y > top.max.y + 1) top = b;
     }
+    if (!left) left = top = B;
     const zL = left.max.z + 1.5, zT = top.max.z + 1.5;
     this._outDim(V(B.min.x, B.min.y, zL), V(B.min.x, B.max.y, zL), V(-off, 0, 0), V(0, 0, 1), rmm(S.y), h);
     this._outDim(V(B.min.x, B.max.y, zT), V(B.max.x, B.max.y, zT), V(0, off, 0), V(0, 0, 1), rmm(S.x), h);
@@ -2313,7 +2265,7 @@ export class Viewer {
     const legOwner = new Map(units.filter(u => u.kind === 'furn').map(u => [u.fi, u.block]));
     const ownBlocks = new Set((this.model.own || []).map(p => p.block));
     const keep = { hf: this.hideFacades, sf: this.showFurn, dark: this.dark, real: this.realistic, bs: this.buildState };
-    const fm = this.fastMesh, fa = fm && fm.instanceMatrix.array.slice(), fc = fm && fm.material.color.getHex();
+    const fm = this.fast;
     const glow = this.glow, pod = this.podium && this.podium.g, podV = pod && pod.visible, gr = this.grid && this.grid.visible;
     const one = b => {
       const room = new Set(this.items.filter(it => it.cat === 'room').map(it => it.part));
@@ -2370,10 +2322,7 @@ export class Viewer {
       for (const g of this.furnBoxes.children) g.visible = furnIds.has(g.userData.fi);
       if (fm) {
         this._shotFast = hw;
-        const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-        this.fastHoles.forEach((h, i) => fm.setMatrixAt(i, fastIds.has(h.f) ? this.fastBase[i] : zero));
-        fm.instanceMatrix.needsUpdate = true; fm.frustumCulled = false;
-        fm.material.color.set(m === 'color' ? fc : hot);
+        fm.shot(fastIds, m === 'color' ? null : hot);
       }
       this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam), box, false); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
@@ -2395,7 +2344,7 @@ export class Viewer {
         this.hideFacades = keep.hf; this.showFurn = keep.sf; this.dark = keep.dark; this.realistic = keep.real; this.buildState = keep.bs; this.glow = glow;
         if (pod) pod.visible = podV; if (this.grid) this.grid.visible = gr;
         for (const g of this.furnBoxes.children) g.visible = true;
-        if (fm) { this._shotFast = null; fm.instanceMatrix.array.set(fa); fm.instanceMatrix.needsUpdate = true; fm.frustumCulled = true; fm.material.color.setHex(fc); }
+        if (fm) { this._shotFast = null; fm.shot(null, null); fm.dirty = true; }
       }
     }, ratio);
   }
@@ -2483,6 +2432,7 @@ export class Viewer {
 
   // Общая обвязка: временно переключает буфер рендера на нужный размер и восстанавливает состояние.
   _withShotCanvas(size, fn, ratio = 0.66) {
+    this.endIntro();
     const r = this.renderer, cam = this.camera;
     const old = new THREE.Vector2(); r.getSize(old);
     const save = { aspect: cam.aspect, block: this.block, hidden: new Set(this.hidden), dims: this.dims, explode: this.explode, pos: cam.position.clone(), tgt: this.controls.target.clone(), near: cam.near, far: cam.far, xray: this.xray, colorMode: this.colorMode, autoRoom: this.autoRoom };
@@ -2590,17 +2540,17 @@ export class Viewer {
   }
   _rxSize(w, h) { const pr = this.renderer.getPixelRatio(); this._rx.comp.setPixelRatio(pr); this._rx.comp.setSize(w, h); }
   render() {
-    // крепёж стоит на месте — при разнесении деталей и при выборе блока прячем
-    if (this.fastMesh) this.fastMesh.visible = this._shotFast != null ? this._shotFast : !this.buildState && this.showFurn !== false && !this.block && !(this.explode > 0.01);
+    if (this.fastMesh) { this.fastMesh.visible = this._shotFast != null ? this._shotFast : this.colorMode !== 'wire' || !!this.buildState; this.fast.bodies.visible = this._shotFast != null || !!this.buildState || this.showFurn !== false; }
     // п.4 оптимизация: в режиме «Цвет» крепёж издали не видно (он внутри деталей) — не рисуем его.
     // Вблизи, при открытых фасадах/ящиках или скрытых деталях — рисуем. В «Рентгене» не трогаем.
-    if (this.fastMesh && this.fastMesh.visible && this._shotFast == null && !this.xray && this.bbox && !this.bbox.isEmpty()) {
+    if (this.fastMesh && this.fastMesh.visible && this._shotFast == null && !this.buildState && !this.xray && this.colorMode !== 'wire' && this.colorMode !== 'half' && this.bbox && !this.bbox.isEmpty()) {
       const S = this.bbox.getSize(_v3a).length(), d = this.camera.position.distanceTo(this.bbox.getCenter(_v3b));
-      const open = this.opened || (this.movers || []).some(m => m.k > 0.02) || (this.manual || []).some(m => m.k > 0.02);
+      const open = this.opened || this.explode > 0.01 || this.block || (this.movers || []).some(m => m.k > 0.02) || (this.manual || []).some(m => m.k > 0.02);
       const inside = this.bbox.containsPoint(this.camera.position);
       const far = d > S * 1.4 || (!open && !inside && !(this.hidden && this.hidden.size) && !this.ghost && d > S * 0.75);
       this.fastMesh.visible = !far;
     }
+    if (this.fast && this.fast.dirty) this.fast.place();
     if (this.innerGroup) for (const dg of this.innerGroup.children) {      // размеры ящиков едут вместе с ящиком
       const mv = dg.userData && dg.userData.mover; if (!mv) continue;
       dg.position.set(0, 0, 0); if (mv.k > 0 && mv.dir) dg.position.addScaledVector(mv.dir, mv.dist * mv.k);
@@ -2892,15 +2842,21 @@ export class Viewer {
         // (ЛДСП — синий, МДФ — фиолетовый, ХДФ — зелёный, помещение — чёрный). Паз подсветки светится.
         op = it.dim ? 0.05 : 0.16; lineOp = it.dim ? 0.12 : 0.9;
       }
+      const cm = bs || sel ? 'color' : this.colorMode;
+      if (cm === 'half') { op *= 0.38; lineOp = Math.max(lineOp, it.dim ? 0.08 : 0.75); }
+      if (cm === 'edges' || cm === 'wire') lineOp = it.dim ? 0.12 : 1;
+      mt.visible = cm !== 'wire';                             // «Каркас»: грани не рисуются, но деталь выбирается щелчком
       mt.opacity = op; mt.depthWrite = mt.opacity === 1;
-      const wantMap = xr ? null : it.map;
+      const flat = cm === 'edges';
+      const wantMap = xr || flat ? null : it.map;
       if (mt.map !== wantMap) { mt.map = wantMap; mt.needsUpdate = true; }
-      mt.color.set(xr ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : it.base);
+      mt.color.set(xr ? (this.dark ? 0x9fd0ff : 0x3d6fa8) : flat ? it.flat : it.base);
       it.lines.material.opacity = lineOp;
-      it.lines.visible = !this.realistic || xr;               // в «Рендере» без контурных линий
+      it.lines.visible = !this.realistic || xr || cm === 'edges' || cm === 'wire';               // в «Рендере» без контурных линий
       // Контуры красим по материалу (ЛДСП синий, МДФ фиолетовый, ХДФ зелёный) — и в рентгене, и в обычном виде.
       const matLine = (it.cat === 'ldsp' || it.cat === 'mdf' || it.cat === 'hdf') ? MATCOLORS[it.cat] : (this.dark ? 0xcfe6ff : 0x1b1f24);
       it.lines.material.color.set(xr ? (MATCOLORS[it.cat] ?? MATCOLORS.other) : matLine);
+      if (cm === 'edges') it.lines.material.color.set(mt.color.getHSL({}).l < 0.12 ? 0x9aa3ad : 0x08090b);
       it.lines.material.depthTest = !this.xray;
       // Деталь целиком НЕ светится — светится только паз (отдельная полоска it.glowBar).
       if (it.glowBar) {
@@ -2917,8 +2873,13 @@ export class Viewer {
         mt.color.set(this.dark ? 0x9fd0ff : 0x8fb3d9); it.lines.material.opacity = 0.28; it.lines.material.color.set(this.dark ? 0x9fd0ff : 0x5b87b8);
         it.lines.visible = true;
       } else if (bs === 'cur') { mt.emissive.set(0xff8a1f); mt.emissiveIntensity = 0.45; it.lines.material.opacity = 0.9; it.lines.material.color.set(0xc2410c); }
+      if (this.buildSee && (bs === 'done' || bs === 'cur')) {  // «Насквозь»: видно присадку и крепёж внутри деталей
+        mt.opacity = Math.min(mt.opacity, bs === 'cur' ? 0.5 : 0.3); mt.depthWrite = false; it.lines.material.opacity = 0.85;
+      }
     }
-    this.furnBoxes.visible = !this.buildState && this.showFurn && !this.block;
+    this.furnBoxes.visible = this.buildState ? true : this.showFurn && !this.block;
+    for (const g of this.furnBoxes.children) g.visible = !this.buildState || /done|cur/.test(this.buildState.get(g) || '');
+    if (this.fast) this.fast.dirty = true;
     this._namesVis();
     this.render();
   }
@@ -3055,7 +3016,7 @@ export class Viewer {
     this._g = keepG; this.dimColor = keepC; this.dimOpts.scale = keepS;
   }
 
-  toggleHoles(on) { this.holeGroup.visible = on; this.render(); }
+  toggleHoles(on) { this.holeGroup.visible = on; this.fast.dirty = true; this.render(); }
   toggleFurn(on) { this.showFurn = on; this.applyVisibility(); }
 
   // Какие категории материалов есть в модели (для легенды ЛДСП/МДФ/ХДФ).
