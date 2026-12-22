@@ -171,6 +171,7 @@ function offcuts(b, SL, SW, cfg, min = 150) {
 
 // Стороны с кромкой в осях детали: b/t — длинные (вдоль длины L), l/r — короткие
 function edgeSides(p) {
+  if (p._sides) return p._sides;   // свой список деталей (cutlist.js)
   let e = []; try { e = edgesOf(p); } catch { e = []; }
   const longX = p.bb ? (p.bb.x1 - p.bb.x0) >= (p.bb.y1 - p.bb.y0) : true;
   const out = new Set();
@@ -213,7 +214,7 @@ function sheetSvg(bin, SL, SW, cfg, color) {
 
 export function renderCutting(root, model, meta = {}) {
   const cfg = load();
-  const parts = (model.own || []).filter(p => p.k === 'p' && !isRoom(p) && p.L > 0 && p.W > 0 && p.t > 0);
+  const parts = (model.own || []).filter(p => p.k === 'p' && (p._list || !isRoom(p)) && p.L > 0 && p.W > 0 && p.t > 0);
   const groups = new Map();
   for (const p of parts) {
     const key = `${p.mat || 'Без материала'} · ${fmtL(p.t)} мм`;

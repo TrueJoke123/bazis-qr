@@ -1851,3 +1851,17 @@ table.sct.pd { display: table; }
 .photo-dlg .ph-adj { padding-top: 6px; padding-bottom: 6px; }
 .photo-dlg .ph-adj b { min-width: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .photo-dlg .ph-flt { position: absolute; }
+
+/* Раскрой с главной: свой список деталей */
+.cl-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.cl-bar > input:first-child { flex: 1 1 220px; min-width: 0; }
+.cl-bar input, .cl-t input { background: var(--card, transparent); color: var(--ink); border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 8px; padding: 6px 8px; font: inherit; }
+.cl-wrap { overflow: auto; max-height: 60vh; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); border-radius: 12px; }
+.cl-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+.cl-t th { position: sticky; top: 0; z-index: 1; background: var(--bg, #111); text-align: left; padding: 7px 8px; font-weight: 600; white-space: nowrap; }
+.cl-t td { padding: 2px 3px; }
+.cl-t input { width: 100%; min-width: 48px; border-color: transparent; border-radius: 6px; padding: 5px 6px; box-sizing: border-box; }
+.cl-t input:hover, .cl-t input:focus { border-color: var(--accent, #a855f7); outline: 0; }
+.cl-t .c-name input { min-width: 150px; } .cl-t .c-mat input { min-width: 190px; } .cl-t .c-L input, .cl-t .c-W input { min-width: 66px; }
+.cl-t .c-x { white-space: nowrap; } .cl-t .c-x button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px 6px; font-size: 14px; }
+.cl-foot { display: flex; gap: 14px; align-items: center; margin: 8px 0 18px; }
