@@ -49,7 +49,7 @@ $plugins = Join-Path $dir 'plugins'
 # Плагин 64-битный: в 32-битный PRO100 (5.x) он не загрузится.
 $fs = [IO.File]::Open((Join-Path $dir 'PRO100.exe'), 'Open', 'Read', 'ReadWrite'); $br = New-Object IO.BinaryReader($fs)
 $fs.Position = 0x3C; $fs.Position = $br.ReadInt32() + 4; $machine = $br.ReadUInt16(); $fs.Close()
-if ($machine -ne 0x8664) { Say "Этот PRO100 — 32-битный, плагин работает только в 64-битном PRO100 6.x.`n`nМодель можно загрузить так: экспорт в OBJ, затем помощник PROFI3D_PRO100.cmd с сайта." 'Warning'; exit 1 }
+if ($machine -ne 0x8664) { Say "Этот PRO100 — 32-битный, плагин работает только в 64-битном PRO100 6.x.`n`nМодель можно загрузить так: экспорт в OBJ, затем помощник KONTUR_PRO100.cmd с сайта." 'Warning'; exit 1 }
 
 # 2. Скачать плагин и помощник.
 $tmp = Join-Path $env:TEMP ('profi3d_' + [guid]::NewGuid().ToString('N'))

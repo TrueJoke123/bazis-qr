@@ -982,7 +982,7 @@ function startPage() {
     </div>${COOP_HTML}</div>`);
   mountOrbs($('#home')); coopInit(); feedInit();
   $('#stBazis').onclick = () => dialog(`<h2>Загрузка из Базиса</h2>
-    <ol class="steps"><li>Скачайте скрипт и положите его в папку скриптов Базиса.</li><li>Откройте модель в Базисе и запустите скрипт «PROFI3D_Выгрузка».</li><li>Войдите в аккаунт — модель появится в «Мои работы». Новые версии скрипт ставит сам.</li></ol>
+    <ol class="steps"><li>Скачайте скрипт и положите его в папку скриптов Базиса.</li><li>Откройте модель в Базисе и запустите скрипт «KONTUR_Выгрузка».</li><li>Войдите в аккаунт — модель появится в «Мои работы». Новые версии скрипт ставит сам.</li></ol>
     <p><a class="btn grad big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
   $('#stP100').onclick = pro100Dialog;
   $('#stSkp').onclick = sketchupDialog;
@@ -1128,7 +1128,7 @@ async function myWorks() {
     if (window.__pfDecorate) window.__pfDecorate();
   };
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
-  const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «PROFI3D_Выгрузка».';
+  const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «KONTUR_Выгрузка».';
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
       <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn sm" id="fileBtn" title="Загрузить файл модели с компьютера: .json KONTUR, .dae, .obj, .glb">${ICON.down}<span>Загрузить файл</span></button><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button><button class="btn ghost sm" id="skpBtn" title="Загрузить модель из SketchUp (экспорт COLLADA .dae)">${ICON.cube}<span>Из SketchUp</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${tabs}
@@ -1319,8 +1319,8 @@ async function pro100Bridge(port, key) {
 function pro100Dialog() {
   dialog(`<div class="help p100">
     <h2>Загрузить из PRO100</h2>
-    <p>${ICON.down} <a href="script/pro100/PROFI3D_PRO100_install.cmd" download="PROFI3D_PRO100_install.cmd"><b>Установить плагин для PRO100</b></a> — в меню PRO100 появится кнопка <b>«KONTUR ▶ на сайт»</b>: одно нажатие, и открытый проект в «Моих работах». Нужен PRO100 6.x (64 бита).</p>
-    <p class="muted">Без плагина — вручную (или после экспорта запустите <a href="script/PROFI3D_PRO100.cmd" download="PROFI3D_PRO100.cmd">помощник</a>):</p>
+    <p>${ICON.down} <a href="script/pro100/PROFI3D_PRO100_install.cmd" download="KONTUR_PRO100_install.cmd"><b>Установить плагин для PRO100</b></a> — в меню PRO100 появится кнопка <b>«KONTUR ▶ на сайт»</b>: одно нажатие, и открытый проект в «Моих работах». Нужен PRO100 6.x (64 бита).</p>
+    <p class="muted">Без плагина — вручную (или после экспорта запустите <a href="script/PROFI3D_PRO100.cmd" download="KONTUR_PRO100.cmd">помощник</a>):</p>
     <ol>
       <li>В PRO100: <b>Файл → Экспорт → OBJ…</b></li>
       <li>Кодировка <b>UTF8</b>, галочку <b>«только выбранное»</b> снимите, <b>«копировать текстуры»</b> оставьте.</li>
@@ -1612,7 +1612,7 @@ async function home() {
   };
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>Папка ${esc(W.replace(/-[a-z0-9]{8}$/, '').toUpperCase())}</small><h1>Работы</h1></div>
       <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
-    ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Запустите в Базисе скрипт «PROFI3D_Выгрузка».</p></div>`}</div>`;
+    ${list.length ? '<div class="mlist" id="mGrid"></div>' : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>Пока нет моделей.<br>Запустите в Базисе скрипт «KONTUR_Выгрузка».</p></div>`}</div>`;
   if (list.length) draw('');
   if ($('#mSearch')) $('#mSearch').oninput = e => draw(e.target.value.trim().toLowerCase());
 }
