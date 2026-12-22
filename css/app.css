@@ -1865,3 +1865,33 @@ table.sct.pd { display: table; }
 .cl-t .c-name input { min-width: 150px; } .cl-t .c-mat input { min-width: 190px; } .cl-t .c-L input, .cl-t .c-W input { min-width: 66px; }
 .cl-t .c-x { white-space: nowrap; } .cl-t .c-x button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px 6px; font-size: 14px; }
 .cl-foot { display: flex; gap: 14px; align-items: center; margin: 8px 0 18px; }
+
+/* Замеры помещения */
+.rm label { font-size: 13px; color: var(--muted); }
+.rm textarea, .rm select, .rm-side input { background: var(--card, transparent); color: var(--ink); border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 8px; padding: 6px 8px; font: inherit; box-sizing: border-box; }
+.rm select option { color: #111; background: #fff; }
+.rm-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 14px; }
+.rm-th { background: #fff; border-radius: 10px; margin-bottom: 8px; } .rm-th svg { height: 150px; }
+.rm-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 14px; align-items: start; margin: 10px 0; }
+.rm-plan { background: #fff; border-radius: 14px; position: sticky; top: 8px; touch-action: pan-y; } .rm-plan svg { height: 62vh; }
+.rm-svg { width: 100%; display: block; }
+.rm-svg text { text-anchor: middle; font-family: var(--gost); fill: #111; }
+.rm-floor { fill: #f6f4ee; } .rm-wall { fill: #4b5563; stroke: none; } .rm-svg.ed .rm-wall { cursor: pointer; } .rm-wall.on { fill: #a855f7; }
+.rm-open { fill: #fff; stroke: #333; vector-effect: non-scaling-stroke; stroke-width: 1; }
+.rm-win, .rm-door, .rm-dim path, .rm-mk path, .rm-diag, .rm-bg { fill: none; stroke: #333; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rm-win { stroke: #1d6fd8; stroke-width: 2; } .rm-door { stroke: #8a5a2b; } .rm-dim path { stroke: #777; stroke-width: .8; } .rm-dim .tk { stroke: #111; stroke-width: 1.6; }
+.rm-diag { stroke: #bbb; stroke-dasharray: 5 5; } .rm-bg { stroke: #9db4d3; } .rm-svg .rm-bgt { fill: #7c93b3; }
+.rm-mk circle, .rm-no circle { fill: #fff; stroke: #d81e2c; stroke-width: 1.2; vector-effect: non-scaling-stroke; } .rm-mk path { stroke: #d81e2c; } .rm-svg .rm-mk text { fill: #b0121f; } .rm-svg .rm-mk .l { text-anchor: start; }
+.rm-no circle { stroke: #888; } .rm-svg .rm-ang { fill: #1e3f9e; }
+.rm-pt { fill: #a855f7; stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; touch-action: none; }
+.rm-face { fill: #fbfaf7; stroke: #222; stroke-width: 1.6; vector-effect: non-scaling-stroke; } .rm-op { fill: #fff; stroke: #333; vector-effect: non-scaling-stroke; } .rm-op.win { fill: #e3f0fd; stroke: #1d6fd8; } .rm-op.door { fill: #f5e9da; stroke: #8a5a2b; }
+.rm-box { border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; overflow-x: auto; } .rm-box h3 { margin: 0 0 6px; } .rm-box p { margin: 6px 0 0; font-size: 13px; }
+.rm-t { width: 100%; border-collapse: collapse; font-size: 14px; } .rm-t th { text-align: left; font-weight: 600; padding: 3px; font-size: 12px; color: var(--muted); } .rm-t td { padding: 2px 3px; } .rm-t input { width: 100%; min-width: 58px; padding: 4px 6px; } .rm-t tr.on td:first-child { color: var(--accent, #a855f7); font-weight: 700; } .rm-t button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px 6px; }
+.rm-next { display: flex; gap: 8px; align-items: center; } .rm-next > input { flex: 1; min-width: 0; font-size: 20px; } .rm-dirs button { font-size: 20px; width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--accent, #a855f7); background: transparent; color: var(--ink); cursor: pointer; margin-left: 4px; }
+.rm-note { display: block; margin-bottom: 14px; } .rm-note textarea { width: 100%; display: block; }
+.rm-page { flex: 1; display: grid; place-items: center; } .rm-page svg { height: 158mm; } .rm-two { flex: 1; display: grid; grid-template-rows: 1fr 1fr; gap: 2mm; } .rm-two svg { height: 78mm; }
+.rm-sheets { overflow-x: auto; }
+@media (max-width: 860px) { .rm-grid { grid-template-columns: 1fr; } .rm-plan { z-index: 2; } .rm-plan svg { height: 38vh; } }
+@media print { .rm-sheets { overflow: visible; } }
+.cl .btn > span, .rm .btn > span { display: inline !important; }
+@media (max-width: 860px) { #home .doc.cl { padding-top: 58px; } }

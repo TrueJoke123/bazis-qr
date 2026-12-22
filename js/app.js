@@ -13,6 +13,7 @@ import { drillSheet, hasDrill } from './drill.js';
 import * as TK from './ticker.js';
 import { renderCutting } from './cutting.js';
 import { cutListPage } from './cutlist.js';
+import { roomPage } from './room.js';
 try { TK.startTicker(); } catch (e) { console.warn('ticker', e); }
 // Приложение (PWA, п.1): сервис-воркер и кнопка «Установить приложение», когда браузер это разрешает
 // (Chrome, Edge, Яндекс на Android, Windows, Mac). Установленное приложение открывается без строки адреса.
@@ -69,6 +70,7 @@ const ICON = {
   qr: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-4M14 18v3"/></svg>',
   share: '<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',
   cut: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M13 4v16M3 12h10M13 9h8M17 9v11"/></svg>',
+  room: '<svg viewBox="0 0 24 24"><path d="M4 4h16v16h-6M10 20H4V4M14 20a4 4 0 0 0-4-4M4 9h3M4 13h2M9 4v3M14 4v2"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>',
@@ -937,7 +939,8 @@ function landing() {
     <p class="lead">Выгрузите модель скриптом KONTUR — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
     <p><a class="btn ghost big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a>
       <a class="btn ghost big" href="kromka.html" title="Онлайн-сервис: сколько метров кромки осталось в бухте">${ICON.cab}<span>Калькулятор кромки</span></a>
-      <a class="btn ghost big" href="./?cut=1" title="Список деталей или файл Excel — карты раскроя">${ICON.cut}<span>Раскрой листового материала</span></a></p>
+      <a class="btn ghost big" href="./?cut=1" title="Список деталей или файл Excel — карты раскроя">${ICON.cut}<span>Раскрой листового материала</span></a>
+      <a class="btn ghost big" href="./?room=1" title="План комнаты, проёмы, развёртки стен, DXF Leica DISTO">${ICON.room}<span>Замеры помещения</span></a></p>
     <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
       <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт KONTUR в Базисе после выгрузки.</p></div>
     <div class="feats">
@@ -972,6 +975,7 @@ function startPage() {
       ${tile('stHelp', ICON.cube, 'Справка', 'Как пользоваться 3D-просмотрщиком', '')}
       ${tile('stProg', ICON.down, 'Скачать программы', 'Программы и дополнения для работы — скачать бесплатно', './?programs=1')}
       ${tile('stCut', ICON.cut, 'Раскрой листового материала', 'Свой список деталей или файл Excel — карты раскроя и выгрузка в Базис-Раскрой', './?cut=1')}
+      ${tile('stRoom', ICON.room, 'Замеры помещения', 'План комнаты руками или из DXF Leica DISTO, проёмы, развёртки стен', './?room=1')}
       ${tile('stKromka', ICON.cab, 'Калькулятор кромки', 'Онлайн: сколько метров кромки осталось в бухте и хватит ли на заказ', 'kromka.html')}
       ${admin ? tile('stScr', ICON.down, 'Скрипты', 'Бесплатные и платные скрипты для Базиса, заказ своего (пока видят только админы)', './?scripts=1') : ''}
       ${admin ? tile('stAdm', ICON.list, 'Управление', 'Пользователи, модели, поддержка (админ)', './?admin=1') : ''}
@@ -3956,6 +3960,7 @@ if (KAPP) {
   if (params.get('admin') === '1') return adminPage();
   if (params.get('scripts')) return scriptsPage();
   if (params.get('programs')) return programsPage();
+  if (params.get('room')) { applyStyle(); $('#home').hidden = false; roomPage($('#home'), { logo: drawLogo(), toast }); return; }
   if (params.get('cut')) { applyStyle(); $('#home').hidden = false; cutListPage($('#home'), { logo: drawLogo(), toast }); return; }
   if (params.get('skp')) return sketchupBridge();
   if (params.get('p100')) return pro100Bridge(params.get('p100'), params.get('k') || '');
