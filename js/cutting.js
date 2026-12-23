@@ -263,15 +263,18 @@ export function renderCutting(root, model, meta = {}) {
     <p class="cut-n">Размеры деталей — ${parts[0] && parts[0]._list ? 'из списка' : 'из Базиса'} (длина × ширина, фигурные детали — по габариту, отмечены пунктиром: «фиг.» — криволинейная или с вырезом, «фрез.» — с фрезеровкой или пазом). Кромка — толстая полоса с белым пунктиром по стороне детали. Длина реза — сумма резов листа, общий рез соседних деталей считается один раз. Проверьте раскрой перед распилом: направление текстуры учитывается только запретом поворота.</p></div>
     <div class="sc-foot">${n} / ${total}</div></section>`];
   const DIRS = [['both', 'Вдоль + поперёк'], ['along', 'Вдоль'], ['across', 'Поперёк']], dName = d => (DIRS.find(x => x[0] === d) || DIRS[0])[1].toLowerCase();
+  const chunk = (l, k) => { const o = []; for (let i = 0; i < l.length; i += k) o.push(l.slice(i, i + k)); return o; };
   for (const r of res) r.bins.forEach((b, i) => {
     n++;
+    // список рядом с картой: размер букв — чтобы поместился по высоте листа; больше 44 деталей — в два столбца
+    const clN = b.used.length > 44 ? Math.ceil(b.used.length / 2) : b.used.length || 1, clF = Math.max(5.5, Math.min(10.5, (470 / clN - 2.8) / 1.22)).toFixed(1);
     const sk = r.k + '|' + i, own = cfg.sdir[sk];
     const dirSel = `<label class="cut-sdir noprint">Направление кроя этого листа <select data-sdir="${esc(sk)}"><option value="">как в настройках (${dName(cfg.dir)})</option>${DIRS.map(([v, t]) => `<option value="${v}"${own === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
     const offTxt = b.off.length ? b.off.map(o => `${fmtL(o.w)}×${fmtL(o.h)}`).join('<br>') : '—';
     const used = b.used.reduce((y, u) => y + u.L * u.W, 0) / (r.s.L * r.s.W) * 100;
     pages.push(`<section class="sheet sc-sheet">${head(n, `${r.k} — лист ${i + 1} из ${r.bins.length}`, `${subM.replace(/ · крой: [^·]*$/, '')} · крой: ${dName(b.dir || cfg.dir)} · лист ${r.s.L}×${r.s.W} · деталей ${b.used.length} · использование ${f1(used)} %`)}${dirSel}
-      <div class="cut-body">${sheetSvg(b, r.s.L, r.s.W, cfg, r.color)}
-        <div class="cut-list"><table class="sct"><thead><tr><th>№</th><th>Д × Ш</th><th>Кр.</th><th>Кр., м</th></tr></thead><tbody>${b.used.slice().sort((x, y) => (x.p.n || 0) - (y.p.n || 0)).map(u => { const fg = figOf(u.p), el = edgeLen(u); return `<tr><td>${esc(u.p.n ?? '')}${fg ? ` <i class="cut-fgm">${fg}</i>` : ''}</td><td>${fmtL(u.L)}×${fmtL(u.W)}${u.r ? ' ↻' : ''}</td><td>${edgeTxt(u.p)}</td><td>${el ? f2(el / 1000) : ''}</td></tr>`; }).join('')}</tbody></table>
+      <div class="cut-body${b.used.length > 44 ? ' two' : ''}">${sheetSvg(b, r.s.L, r.s.W, cfg, r.color)}
+        <div class="cut-list" style="--clf:${clF}px"><div class="cut-lt">${chunk(b.used.slice().sort((x, y) => (x.p.n || 0) - (y.p.n || 0)), clN).map(part => `<table class="sct"><thead><tr><th>№</th><th>Д × Ш</th><th>Кр.</th><th>Кр., м</th></tr></thead><tbody>${part.map(u => { const fg = figOf(u.p), el = edgeLen(u); return `<tr><td>${esc(u.p.n ?? '')}${fg ? ` <i class="cut-fgm">${fg}</i>` : ''}</td><td>${fmtL(u.L)}×${fmtL(u.W)}${u.r ? ' ↻' : ''}</td><td>${edgeTxt(u.p)}</td><td>${el ? f2(el / 1000) : ''}</td></tr>`; }).join('')}</tbody></table>`).join('')}</div>
           <table class="sct cut-tot"><tbody><tr><th>Кромка, м</th><td>${f2(b.edge)}</td></tr><tr><th>Длина реза, м</th><td>${f2(b.cut)}</td></tr><tr><th>Остатки, мм</th><td>${offTxt}</td></tr></tbody></table></div></div>
       <div class="sc-foot">${n} / ${total}</div></section>`);
   });

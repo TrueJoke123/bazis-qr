@@ -2472,7 +2472,7 @@ export class Viewer {
         fm.shot(fastIds, m === 'color' ? null : hot);
       }
       if (!grp || (!grp.drawer && !grp.sub)) box.min.y = this._legFloor(box, b || undefined);   // высота — от пола, с ножками
-      this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam), box, false); this.render();
+      this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam), box, false); if (opts.tight) this._tightFit(box, opts.tight); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
       const vec = opts.vec ? this._vecEdges(m === 'xray') : null;   // линии деталей вектором — для выгрузки листа в DXF
       const pr = v => { const q = v.clone().project(this.camera); return { x: (q.x + 1) / 2 * 100, y: (1 - (q.y + 1) / 2) * 100 }; };
@@ -2511,7 +2511,7 @@ export class Viewer {
           dims.push({ a: best.a, b: best.b, o, t: rmm([s.x, s.y, s.z][i]) });
         });
       }
-      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec, ops, dims };
+      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec, ops, dims, ext: this._extOf(box) };
     };
     return this._withShotCanvas(size, () => {
       try { return blocks.map(one); } finally {
@@ -2605,6 +2605,29 @@ export class Viewer {
   }
 
   // Общая обвязка: временно переключает буфер рендера на нужный размер и восстанавливает состояние.
+  // Границы коробки в кадре: [x0, y0, x1, y1] в −1…1 (y вверх).
+  _extOf(box) {
+    const e = [Infinity, Infinity, -Infinity, -Infinity], v = new THREE.Vector3(); this.camera.updateMatrixWorld();
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(this.camera);
+      e[0] = Math.min(e[0], v.x); e[1] = Math.min(e[1], v.y); e[2] = Math.max(e[2], v.x); e[3] = Math.max(e[3], v.y);
+    }
+    return e;
+  }
+  // Камера ближе и точно по центру: коробка занимает fill[0] ширины и fill[1] высоты кадра (что наступит раньше).
+  _tightFit(box, fill) {
+    const cam = this.camera, tg = this.controls.target, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
+    const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)), th = tv * cam.aspect;
+    for (let k = 0; k < 6; k++) {
+      const e = this._extOf(box); if (!e.every(Number.isFinite)) return;
+      cam.matrixWorld.extractBasis(X, Y, Z);
+      const d = cam.position.distanceTo(tg), mv = X.multiplyScalar((e[0] + e[2]) / 2 * d * th).add(Y.multiplyScalar((e[1] + e[3]) / 2 * d * tv));
+      cam.position.add(mv); tg.add(mv);
+      const q = Math.max(0.4, Math.min(2.5, Math.max((e[2] - e[0]) / 2 / fill[0], (e[3] - e[1]) / 2 / fill[1])));
+      cam.position.sub(tg).multiplyScalar(q).add(tg);
+    }
+    const d = cam.position.distanceTo(tg); cam.near = Math.min(cam.near, d / 100); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  }
   _withShotCanvas(size, fn, ratio = 0.66) {
     this.endIntro();
     const r = this.renderer, cam = this.camera;

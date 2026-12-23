@@ -2086,3 +2086,19 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .btn.b-red { border: 1.5px solid #ef4444; } .btn.b-blue { border: 1.5px solid #3b82f6; } .btn.b-green { border: 1.5px solid #22c55e; } .badge.psd { background: #1d4ed8; color: #fff; }
 .annbar, .szoom { top: calc(var(--hdr, 62px) + 10px); } @media (max-width: 640px) { .annbar, .szoom { top: calc(var(--hdr, 56px) + 8px); } }
 @media screen { html:not(.kapp) .page.doc:has(.annbar) { padding-top: 66px; } html:not(.kapp) .page.doc:has(.annbar) .snav { top: -32px; } }
+
+/* Листы на всю ширину страницы */
+.sc-body.part { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.sc-body.solo .sc-view.full { height: 146mm; width: auto; }
+.sc-f3 { width: calc(50% - 2mm); height: 100%; display: grid; place-items: center; } .sc-f3 .sc-view { width: 100% !important; height: auto !important; }
+.sc-body.cuts3:has(> .cutcol:only-child) { grid-template-columns: 1fr; } .sc-body.cuts3:has(> .cutcol:nth-child(2):last-child) { grid-template-columns: 1fr 1fr; }
+.sc-body.cuts3 > .cutcol:only-child { display: grid; grid-template-columns: repeat(auto-fit, minmax(80mm, 1fr)); gap: 0 6mm; }
+.cut-body { grid-template-columns: minmax(0, 1fr) 56mm; } .cut-body.two { grid-template-columns: minmax(0, 1fr) 88mm; } .cut-lt { display: flex; gap: 3mm; align-items: flex-start; } .cut-lt .sct { font-size: var(--clf, 9px); line-height: 1.2; } .cut-body.two .cut-lt .sct td, .cut-body.two .cut-lt .sct th { padding-left: 1px; padding-right: 2px; }
+.asmcall { align-items: center; gap: 8px 10px; margin: 8px 0; }
+.callsw { border: 1px solid var(--line); border-radius: 10px; opacity: .75; } .callsw.on { opacity: 1; }
+.asmcall .callsw, .sc-tools .callsw { background: transparent !important; color: var(--text) !important; } .asmcall .callsw.on, .sc-tools .callsw.on { background: color-mix(in srgb, #22c55e 16%, transparent) !important; border-color: #22c55e; }
+@media print { .sc-body.solo .sc-view.full { height: 154mm; } }
+.sc-body.cols2.one { grid-template-columns: 1fr; }
+.sc-body.cuts3 > .cutcol:only-child > .cutcard:only-child { grid-column: 1 / -1; }
+.sc-body.cuts3 > .cutcol:only-child > .cutcard:only-child figure:has(.cutplanw) { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8mm; align-items: center; } .sc-body.cuts3 > .cutcol:only-child > .cutcard:only-child figure:has(.cutplanw) figcaption { grid-column: 1 / -1; }
+.sc-head:not(.sc-asm) h1 { text-align: center; }

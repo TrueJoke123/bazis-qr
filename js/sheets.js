@@ -1,6 +1,6 @@
 // Листы A4 в стиле сборочного чертежа: полный лист детали (чертёж, паспорт, контур, радиусы, отверстия),
 // вкладка «Деталировка» и бланки стекла и зеркал. Листы деталей использует и сам сборочный чертёж (assembly.js).
-import { edgesOf, fmtL, esc, toGlobal, polyArea } from './model.js';
+import { edgesOf, fmtL, esc, toGlobal, polyArea, hierPos, cmpPos } from './model.js';
 import { initAnnotations } from './annotate.js';
 import { initSheetZoom } from './sheetzoom.js';
 import { initSheetNav } from './sheetnav.js';
@@ -207,6 +207,8 @@ function detHead(model, meta) {
 }
 export function renderDetail(root, model, meta) {
   const own = model.own.filter(p => p.k === 'p' && !isRoom(p));
+  // Номер детали — позиция из Базиса; если в модели позиций нет совсем — порядковый номер.
+  const hasPos = own.some(p => hierPos(p)), posOf = p => (hasPos ? hierPos(p) || null : p.n), posAll = g => [...new Set(g.parts.map(posOf).filter(x => x != null && x !== ''))].sort(cmpPos);
   const blocks = [...new Set(own.map(p => p.block || '—'))];
   if (DET.id !== model.id) { DET.id = model.id; DET.b = null; DET.curv = false; DET.view = 'table'; }
   if (DET.b === null) DET.b = groupSame(own).length <= 150 || blocks.length < 2 ? '' : blocks[0];
@@ -228,8 +230,8 @@ export function renderDetail(root, model, meta) {
       const ns = g.parts.map(x => x.n);
       const have = ns.filter(n => chk[n]).length, all = qn > 0 && have === qn;
       return `<tr>
-        <td style="text-align:center">${i + 1}</td>
-        <td>${esc(title1(p))}${qn > 1 ? ` <small class="muted">№${ns.join(', ')}</small>` : ''}</td>
+        <td style="text-align:center">${hasPos ? posAll(g).map(esc).join(', ') || '—' : i + 1}</td>
+        <td>${esc(title1(p))}${qn > 1 && !hasPos ? ` <small class="muted">№${ns.join(', ')}</small>` : ''}</td>
         <td>${p.mat ? esc(p.mat) : '<span class="muted">—</span>'}</td>
         <td style="text-align:center;white-space:nowrap">${fmtL(h)} × ${fmtL(w)} × ${fmtL(p.t)}</td>
         <td style="text-align:center">${qn}</td>
@@ -239,11 +241,11 @@ export function renderDetail(root, model, meta) {
       </tr>`;
     }).join('');
     body = `${detHead(model, meta)}<div class="det-wrap"><table class="tbl det-tbl"><thead><tr>
-        <th>№</th><th>Наименование</th><th>Материал</th><th>Размеры, мм<br><small class="muted">В×Ш×Т</small></th><th>Кол-во</th><th>Кромка</th><th>Пазы / обработка</th><th>Наличие</th>
+        <th>${hasPos ? 'Поз.' : '№'}</th><th>Наименование</th><th>Материал</th><th>Размеры, мм<br><small class="muted">В×Ш×Т</small></th><th>Кол-во</th><th>Кромка</th><th>Пазы / обработка</th><th>Наличие</th>
       </tr></thead><tbody>${rows || '<tr><td colspan="8" class="muted">Ничего не найдено.</td></tr>'}</tbody></table></div>`;
   } else {
     const glue = glueOf(model), sheets = [];
-    for (const g of list) sheets.push(...partSheets(g.p, { ...meta, logo: meta.logo || 'base', doc: 'Деталировка', date: today(), parts: g.parts, glue: glue.get(g.p) }));
+    for (const g of list) sheets.push(...partSheets(g.p, { ...meta, logo: meta.logo || 'base', doc: 'Деталировка', date: today(), parts: g.parts, glue: glue.get(g.p), num: posOf }));
     body = `<div class="sc sc-lazy">${sheets.map((f, i) => f(i + 1, sheets.length)).join('') || '<p class="muted">Ничего не найдено.</p>'}</div>`;
   }
 
