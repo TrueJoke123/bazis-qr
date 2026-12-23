@@ -2102,12 +2102,7 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .sc-body.cuts3 > .cutcol:only-child > .cutcard:only-child { grid-column: 1 / -1; }
 .sc-body.cuts3 > .cutcol:only-child > .cutcard:only-child figure:has(.cutplanw) { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8mm; align-items: center; } .sc-body.cuts3 > .cutcol:only-child > .cutcard:only-child figure:has(.cutplanw) figcaption { grid-column: 1 / -1; }
 .sc-head:not(.sc-asm) h1 { text-align: center; }
-/* Новогоднее настроение (js/newyear.js): гирлянда под шапкой, снег позади страниц */
-#nyGar, #nySnow { display: none; pointer-events: none; position: fixed; left: 0; }
-.ny #nySnow { display: block; top: 0; width: 100vw; height: 100vh; z-index: -1; }
-.nyg #nyGar { display: block; right: 0; height: 46px; z-index: 19; overflow: hidden; }
-#nyGar svg { position: absolute; left: 0; top: 0; } #nyGar .nyw { fill: none; stroke: #6b6478; stroke-width: 1.5; } #nyGar .nyc { fill: #6b7280; }
-#nyGar .nyl { animation: nyl 2.8s ease-in-out infinite; } @keyframes nyl { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { #nyGar .nyl { animation: none; } }
-@media print { #nyGar, #nySnow { display: none !important; } }
-.nyg #tab-parts > .bar { padding-top: 44px; }   /* поиск не прячется под лампочками */
+/* Новогоднее настроение (js/newyear.js): снежинки позади страниц */
+#nySnow { display: none; pointer-events: none; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: -1; }
+.ny #nySnow { display: block; }
+@media print { #nySnow { display: none !important; } }
