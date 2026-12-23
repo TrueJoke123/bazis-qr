@@ -95,23 +95,46 @@ export function prepareSurface(pos, idx, bent) {
   }
 
   // 4. Рёбра: общие у двух граней и непарные (Т-стыки)
-  const em = new Map(), adj = Array.from({ length: nt }, () => []), lines = [], open = [];
+  // SketchUp выгружает грань дважды — лицо и изнанку на тех же вершинах. Изнанку в рёбрах не считаем,
+  // иначе «лицо против изнанки» выглядит острым углом и контур рисуется вокруг каждого треугольника.
+  const em = new Map(), adj = Array.from({ length: nt }, () => []), lines = [], open = [], twin = new Set();
   for (let t = 0; t < nt; t++) {
     if (thin[t]) continue;
+    const tk = [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]].sort((p, q) => p - q).join('_');
+    if (twin.has(tk)) continue;
+    twin.add(tk);
     for (let j = 0; j < 3; j++) {
       const a = T[t * 3 + j], b = T[t * 3 + (j + 1) % 3], k = a < b ? a * nv + b : b * nv + a;
-      const e = em.get(k); if (e) e.t.push(t); else em.set(k, { a, b, t: [t] });
+      const e = em.get(k); if (e) { e.t.push(t); if (e.a === a) e.flip = true; } else em.set(k, { a, b, t: [t] });
     }
   }
   const seg = (e, k0, k1) => {
     for (const k of [k0, k1]) for (let i = 0; i < 3; i++) lines.push(P[e.a * 3 + i] + (P[e.b * 3 + i] - P[e.a * 3 + i]) * k);
   };
+  // Цепочка «щепок» (веер у скругления на плоской грани): если все грани вокруг неё лежат в одной плоскости,
+  // это одна поверхность — рёбра вдоль щепок не контур.
+  const up = new Int32Array(nt).map((_, i) => i), top = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  const te = new Map(), chain = new Map();
+  for (let t = 0; t < nt; t++) if (thin[t]) for (let j = 0; j < 3; j++) {
+    const a = T[t * 3 + j], b = T[t * 3 + (j + 1) % 3], k = a < b ? a * nv + b : b * nv + a;
+    if (te.has(k)) up[top(t)] = top(te.get(k)); else te.set(k, t);
+  }
+  for (const [k, t] of te) {
+    const e = em.get(k); if (!e || e.t.length !== 1) continue;
+    const c = top(t); if (chain.has(c)) chain.get(c).push(e); else chain.set(c, [e]);
+  }
+  const onPlane = (e, q) => {                      // грань ребра e лежит в плоскости грани ребра q
+    const o = q.t[0] * 3, off = v => Math.abs(N[o] * (P[v * 3] - P[q.a * 3]) + N[o + 1] * (P[v * 3 + 1] - P[q.a * 3 + 1]) + N[o + 2] * (P[v * 3 + 2] - P[q.a * 3 + 2]));
+    return Math.abs(dot(e.t[0], q.t[0])) > 0.9995 && off(e.a) < 0.15 && off(e.b) < 0.15;
+  };
+  for (const c of chain.values()) if (c.length > 1 && c.every(e => onPlane(e, c[0]))) for (const e of c) e.flat = true;
   for (const e of em.values()) {
     if (e.t.length === 1) { open.push(e); continue; }
     let sharp = false;
     for (let i = 1; i < e.t.length; i++) {
       const c = dot(e.t[0], e.t[i]);
-      if (c < COS_EDGE) sharp = true;
+      // Обе грани проходят ребро в одну сторону — одна вывернута наизнанку, угол считаем по перевёрнутой нормали
+      if (c < COS_EDGE && !(e.flip && e.t.length === 2 && -c >= COS_EDGE)) sharp = true;
       if (c > COS_SMOOTH) { adj[e.t[0]].push(e.t[i], e.a, e.b); adj[e.t[i]].push(e.t[0], e.a, e.b); }
     }
     if (sharp) seg(e, 0, 1);
@@ -138,13 +161,14 @@ export function prepareSurface(pos, idx, bent) {
       if (hi - lo < 1e-4) continue;
       const c = dot(e.t[0], q.t[0]);
       if (c > COS_SMOOTH) { adj[e.t[0]].push(q.t[0], small.a, small.b); adj[q.t[0]].push(e.t[0], small.a, small.b); }
-      if (c < COS_EDGE) continue;
+      if (c < COS_EDGE && !(k1 > k0 && -c >= COS_EDGE)) continue;     // k1 > k0 — рёбра идут в одну сторону: грань вывернута
       cover[bi].push([lo, hi]);
       const s = Math.abs(k1 - k0), f = k => Math.min(1, Math.max(0, (k - k0) / (k1 - k0)));
       if (s > 1e-6) { const m = [f(lo), f(hi)]; cover[si].push([Math.min(...m), Math.max(...m)]); }
     }
   }
   open.forEach((e, i) => {
+    if (e.flat) return;
     let at = 0; const l = len(e);
     for (const [a, b] of cover[i].sort((p, q) => p[0] - q[0])) { if ((a - at) * l > 1) seg(e, at, a); at = Math.max(at, b); }
     if ((1 - at) * l > 1 || (!cover[i].length && l > 0.5)) seg(e, at, 1);
