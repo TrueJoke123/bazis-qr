@@ -2887,6 +2887,9 @@ async function openModel(id, opts = {}) {
     $('#bRuler').onclick = () => setRuler(!viewer.measuring);
     $('#bRulerClr').onclick = () => { if (viewer.clearMeasures) viewer.clearMeasures(); sync(); };
     viewer.onMeasure = () => sync();
+    $('#dPosClr').onclick = () => { if (!viewer.setDimPos) return; viewer.setDimPos({}); dimsMoved(); toast('Размеры вернулись на свои места'); };
+    viewer.onDimMove = () => dimsMoved();
+    if (viewer.setDimPos) { viewer.setDimPos(store.get(dimPosKey(), {})); dimPosBtn(); }
     if (!window.__rulEsc) { window.__rulEsc = true; document.addEventListener('keydown', e => { if (e.key === 'Escape' && window.profi3d && window.profi3d.cancelMeasure) window.profi3d.cancelMeasure(); }); }
     sync();
   }
@@ -3500,7 +3503,8 @@ function saveRev(patch, R0 = REV) {
     for (const k of ['anim', 'see']) if (!d[k] || !d[k].length) delete d[k];
     if (!d.blank || !Object.keys(d.blank).length) delete d.blank;
     if (!d.render) delete d.render;
-    const val = d.steps.length || d.anim || d.see || d.blank || d.render ? d : null;
+    if (!d.dims || !Object.keys(d.dims).length) delete d.dims;
+    const val = d.steps.length || d.anim || d.see || d.blank || d.render || d.dims || (d.build && Object.keys(d.build).length) ? d : null;
     await api.setReview(R0.id, val);
     R0.data = val;
   };
@@ -3567,6 +3571,19 @@ function blankCtx() {
     get: () => own ? R0.blank : store.get(key, null) || (R0.data && R0.data.blank) || {},
     save: v => { if (own) { R0.blank = v; saveLater('blank', () => R0.blank, '✓ Бланк сохранён в модели'); } else store.set(key, v); } };
 }
+// Места размеров, которые сдвинули в 3D: владелец и админ — в модель (видны всем по ссылке), остальные — в свой браузер.
+const dimPosKey = () => 'bqr-dimpos:' + (model.id || model.name || '');
+const dimPosBtn = () => { const b = $('#dPosClr'); if (b) b.hidden = !viewer.dimPos || !Object.keys(viewer.dimPos).length; };
+function dimsMoved() {
+  dimPosBtn(); if (!viewer.dimPosState) return;
+  if (REV.edit && REV.id) saveLater('dims', () => viewer.dimPosState(), '✓ Места размеров сохранены в модели');
+  else store.set(dimPosKey(), viewer.dimPosState());
+}
+function applyDimPos() {
+  if (!viewer || !viewer.setDimPos) return;
+  const own = REV.edit && REV.id, inM = (REV.data && REV.data.dims) || {};
+  viewer.setDimPos(own ? inM : store.get(dimPosKey(), null) || inM); dimPosBtn();
+}
 const seeChanged = () => { if (viewer.seeState) saveLater('see', () => viewer.seeState(), '✓ Прозрачность сохранена в модели'); };
 // Открывание поменяли в карточке: владелец и админ — сразу сохраняем в модель, остальные меняют только у себя.
 function animChanged() {
@@ -3577,6 +3594,7 @@ function setupReview(review, canEdit, id) {
   REV = { id, edit: !!canEdit && !!id, data: review || null, t: {} };
   if (viewer && viewer.applySee && review && review.see) viewer.applySee(review.see);
   if (viewer && viewer.applyAnim && review && review.anim) { try { viewer.applyAnim(review.anim); } catch (e) { console.warn('anim', e); } openBtn(); }
+  applyDimPos();
   const b = $('#bReview'); if (!b || !viewer || !viewer.blockBoxOf) return;
   let cur = review && review.steps && review.steps.length ? review : null;
   // Обзор не настроен — гостю показываем простой: шкафы по очереди, с открытыми дверями.

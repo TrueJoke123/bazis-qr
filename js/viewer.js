@@ -6,6 +6,7 @@ import { matColor, rL, hardware } from './model.js';
 import { ViewCube } from './viewcube.js';
 import { prepareSurface } from './geom.js';
 import { Fast3D } from './fast3d.js';
+import { bindDimDrag, clearGroup, dimKey } from './dimdrag.js';
 
 // Раскраска по материалам (режим «Рентген»).
 const LEG_RE = /нож(к|ек)|опор|подпят|колес|колёс/i, TIP_RE = /tip-?\s?on|толкател|push|от нажатия/i;
@@ -41,7 +42,7 @@ export class Viewer {
     this.scene = new THREE.Scene();
     this.bgColor = new THREE.Color(); this.scene.background = this.bgColor;
     this.podiumOn = false; this.podium = null;   // подиум по умолчанию выключен — включают кнопкой «Подиум»
-    this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false; this.dims = false; this.dimGroup = null;
+    this.xray = false; this.colorMode = 'color'; this.shadows = false; this.glow = false; this.dims = false; this.dimGroup = null; this.dimPos = {};
     this.hideFacades = false; this.innerGroup = null; this._facades = null;
     this.fit2 = false; this.fitGroup = null;
     // Настройки размеров (панель «Размеры»): общие / по шкафам, масштаб цифр, свой цвет.
@@ -108,7 +109,7 @@ export class Viewer {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-    this.bindPick();
+    this.bindPick(); bindDimDrag(this, el);
     this.controls.addEventListener('start', () => { this.controls.autoRotate = false; });
   }
 
@@ -1198,6 +1199,33 @@ export class Viewer {
     if (this.dims) { this.buildDims(); if (this.dimGroup) this.dimGroup.visible = true; }
     this.render();
   }
+  // Свои места размеров (потянули мышью или пальцем, см. dimdrag.js): { ключ: [поперёк, вдоль] }.
+  // Замеры линейкой (ключ «m:») живут до закрытия модели и наружу не отдаются.
+  setDimPos(o) { this.dimPos = { ...(o || {}) }; this.setDimOpts({}); }
+  dimPosState() { const o = {}; for (const k in this.dimPos) if (!k.startsWith('m:')) o[k] = this.dimPos[k]; return o; }
+  // Размер, который можно двигать: своя группа, paint(сдвиг линии, сдвиг цифры вдоль, d) рисует её заново.
+  _movable(key, a, b, w, n, h, top, paint) {
+    const g = new THREE.Group(), col = this.dimColor, lh = this.dimLabelH;
+    this._g.add(g);
+    const D = g.userData.dim = { key, a, b, w, n, h, top, g, along: b.clone().sub(a).normalize(), line: null };
+    D.repaint = () => {
+      const kg = this._g, kc = this.dimColor, kl = this.dimLabelH;
+      clearGroup(g); this._g = g; this.dimColor = col; this.dimLabelH = lh;
+      const [W, T, over] = this.dimPos[key] || [0, 0], s = w.clone().multiplyScalar(W);
+      D.line = [a.clone().add(s), b.clone().add(s)];
+      paint(s, T, D);
+      D.over = !!over; if (over) for (const o of g.children) o.material.depthTest = false;
+      this._g = kg; this.dimColor = kc; this.dimLabelH = kl;
+      g.updateMatrixWorld(true);
+    };
+    D.repaint();
+  }
+  // Цифра уехала за конец линии — линию продолжаем до неё.
+  _reach(a, b, along, T) {
+    const over = Math.abs(T) - a.distanceTo(b) / 2;
+    if (over <= 0) return [a, b];
+    return T > 0 ? [a, b.clone().addScaledVector(along, over)] : [a.clone().addScaledVector(along, -over), b];
+  }
   // Новые настройки размеров — перестраиваем все включённые размеры (красные, синие, зелёные, замеры).
   setDimOpts(o) {
     Object.assign(this.dimOpts, o);
@@ -1649,10 +1677,14 @@ export class Viewer {
         }
         const along = p2.clone().sub(p1); if (along.length() < 1) continue; along.normalize();
         const perp = a === 'y' ? V(1, 0, 0) : V(0, 1, 0);
-        this._dash([p1, p2], u);
-        this._slash(p1, along, perp, u); this._slash(p2, along, perp, u);
-        const mid = p1.clone().add(p2).multiplyScalar(0.5).add(perp.clone().multiplyScalar(u * 0.22));
-        this._label(rmm(gap), mid, this.dimLabelH);
+        const text = rmm(gap);
+        this._movable(dimKey('f', p1, p2), p1, p2, perp, along.clone().cross(perp), this.dimLabelH, true, (s, T, D) => {
+          const [a, b] = D.line;
+          if (s.lengthSq() > 1) for (const [p, q] of [[p1, a], [p2, b]]) this._dash([p, q], u);
+          this._dash(this._reach(a, b, along, T), u);
+          this._slash(a, along, perp, u); this._slash(b, along, perp, u);
+          this._label(text, a.clone().add(b).multiplyScalar(0.5).addScaledVector(perp, u * 0.22).addScaledVector(along, T), this.dimLabelH);
+        });
         count++;
       }
     });
@@ -1696,9 +1728,8 @@ export class Viewer {
       if (!this.block && !this.dimOpts.blocks) continue;    // «По шкафам» выключено
       if (!this.block && !isCabinet(r)) continue;
       const B = r.core.isEmpty() ? r.box : r.core, fr = this._blockFront(r.items, fac, B);
-      this._faceDims(B, fr, !!this.block, r.coreItems || r.items);
+      this._faceDims(B, fr, !!this.block, r.coreItems || r.items, 'b:' + name);
       if (this.block) this._shelfGaps(r.items, fac, B, fr);
-      void name;
     }
     if (!this.block && this.dimOpts.overall) this._overallDims(blocks);
     this.render();
@@ -1727,9 +1758,9 @@ export class Viewer {
     }
     if (!left) left = top = B;
     const zL = left.max.z + 1.5, zT = top.max.z + 1.5;
-    this._outDim(V(B.min.x, B.min.y, zL), V(B.min.x, B.max.y, zL), V(-off, 0, 0), V(0, 0, 1), rmm(S.y), h);
-    this._outDim(V(B.min.x, B.max.y, zT), V(B.max.x, B.max.y, zT), V(0, off, 0), V(0, 0, 1), rmm(S.x), h);
-    if (S.z > 1) this._outDim(V(B.max.x, B.min.y, B.max.z), V(B.max.x, B.min.y, B.min.z), V(off, 0, 0), V(0, 1, 0), rmm(S.z), h);
+    this._outDim(V(B.min.x, B.min.y, zL), V(B.min.x, B.max.y, zL), V(-off, 0, 0), V(0, 0, 1), rmm(S.y), h, 'o:h');
+    this._outDim(V(B.min.x, B.max.y, zT), V(B.max.x, B.max.y, zT), V(0, off, 0), V(0, 0, 1), rmm(S.x), h, 'o:w');
+    if (S.z > 1) this._outDim(V(B.max.x, B.min.y, B.max.z), V(B.max.x, B.min.y, B.min.z), V(off, 0, 0), V(0, 1, 0), rmm(S.z), h, 'o:d');
   }
   // Низ изделия с учётом ножек, опор и подпятников. Ножка со своей формой — по ней; ножка-крепёж без формы —
   // по высоте из названия («h100»), у регулируемых («100-115») — до пола модели (y = 0), если он в этих пределах.
@@ -1868,15 +1899,8 @@ export class Viewer {
   }
 
   // Размер с выносными: точки p1,p2 на изделии, линия — сдвинута на off, цифра — снаружи.
-  _outDim(p1, p2, off, n, text, h) {
-    const a = p1.clone().add(off), b = p2.clone().add(off), dir = off.clone().normalize();
-    const ext = dir.clone().multiplyScalar(h * 0.4);
-    for (const [p, q] of [[p1, a], [p2, b]]) {
-      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([p.clone().add(dir.clone().multiplyScalar(h * 0.2)), q.clone().add(ext)]),
-        new THREE.LineBasicMaterial({ color: this.dimColor, transparent: true, opacity: 0.8 }));
-      l.renderOrder = 998; this._g.add(l);
-    }
-    this._flatDim(a, b, n, text, h, dir);
+  _outDim(p1, p2, off, n, text, h, key) {
+    this._flatDim(p1.clone().add(off), p2.clone().add(off), n, text, h, off.clone().normalize(), key, [p1, p2]);
   }
 
   // Куда смотрит шкаф: ось и знак нормали лицевой стороны (по фасадам; нет фасадов — вперёд, +Z).
@@ -2009,7 +2033,7 @@ export class Viewer {
   }
 
   // Ширина и высота шкафа на его лицевой плоскости, внутри контура.
-  _faceDims(B, fr, big, items) {
+  _faceDims(B, fr, big, items, key) {
     const P = this._facePlane(B, fr);
     const W = Math.abs(P.u1 - P.u0), H = B.max.y - B.min.y;
     if (W < 40 || H < 40) return;
@@ -2019,7 +2043,7 @@ export class Viewer {
     const du = Math.sign(P.u1 - P.u0), inset = Math.min(h * 1.6, W * 0.25, H * 0.25);
     // Ширина — под верхней кромкой.
     const yW = B.max.y - inset;
-    this._flatDim(P.at(P.u0, yW), P.at(P.u1, yW), P.n, rmm(W), h, P.at(P.u0, yW - 1).sub(P.at(P.u0, yW)).normalize());
+    this._flatDim(P.at(P.u0, yW), P.at(P.u1, yW), P.n, rmm(W), h, P.at(P.u0, yW - 1).sub(P.at(P.u0, yW)).normalize(), key + ':w');
     // Высота — у той кромки, где деталь действительно во всю высоту (обычно боковина слева).
     // Иначе линия «1995» шла бы через пустую нишу над холодильником и было бы непонятно, что это.
     const uOf = v => fr.axis === 'z' ? v.x : v.z;
@@ -2027,13 +2051,13 @@ export class Viewer {
     const near = u => full.some(it => Math.min(Math.abs(uOf(it.box.min) - u), Math.abs(uOf(it.box.max) - u)) < 60);
     const atEnd = !near(P.u0) && near(P.u1);
     const uH = atEnd ? P.u1 - du * inset : P.u0 + du * inset;
-    this._flatDim(P.at(uH, B.min.y), P.at(uH, B.max.y), P.n, rmm(H), h, P.at(uH + (atEnd ? -du : du), B.min.y).sub(P.at(uH, B.min.y)).normalize());
+    this._flatDim(P.at(uH, B.min.y), P.at(uH, B.max.y), P.n, rmm(H), h, P.at(uH + (atEnd ? -du : du), B.min.y).sub(P.at(uH, B.min.y)).normalize(), key + ':h');
     // Глубина — на верхней плоскости шкафа, от лица вглубь.
     const f = fr.axis === 'z' ? new THREE.Vector3(0, 0, fr.sign) : new THREE.Vector3(fr.sign, 0, 0);
     const D = fr.axis === 'z' ? B.max.z - B.min.z : B.max.x - B.min.x;
     if (D > 60) {
       const a = P.at(uH, B.max.y + 1.5).addScaledVector(f, -1.5), b = a.clone().addScaledVector(f, -D);
-      this._flatDim(a, b, new THREE.Vector3(0, 1, 0), rmm(D), Math.min(h, D * 0.3), P.at(uH + (atEnd ? -du : du), 0).sub(P.at(uH, 0)).normalize());
+      this._flatDim(a, b, new THREE.Vector3(0, 1, 0), rmm(D), Math.min(h, D * 0.3), P.at(uH + (atEnd ? -du : du), 0).sub(P.at(uH, 0)).normalize(), key + ':d');
     }
   }
 
@@ -2058,35 +2082,43 @@ export class Viewer {
 
   // Плоский размер: линия a→b на плоскости с нормалью n, засечки, цифра лежит на плоскости рядом
   // с линией со стороны side (единичный вектор в плоскости, внутрь шкафа).
-  _flatDim(a, b, n, text, h, side) {
+  // key — постоянное имя размера (для запоминания места), from — точки на изделии, от которых идут выносные.
+  _flatDim(a, b, n, text, h, side, key, from) {
     // Тот же отрезок уже размерен (два блока с общей кромкой) — второй раз не рисуем.
     if (this._dimSeen) {
       if (this._dimSeen.some(([p, q]) => (p.distanceTo(a) < 40 && q.distanceTo(b) < 40) || (p.distanceTo(b) < 40 && q.distanceTo(a) < 40))) return;
       this._dimSeen.push([a.clone(), b.clone()]);
     }
-    const along = b.clone().sub(a).normalize();
-    const col = this.dimColor, h0 = h;
+    const h0 = h, a0 = a, b0 = b;
     h = h * (this.dimOpts.scale || 1);     // засечки и отступ цифры — по масштабу; саму цифру масштабирует _flatLabel
-    const line = (pts, w, dashed) => {
-      const mat = dashed
-        ? new THREE.LineDashedMaterial({ color: col, transparent: true, opacity: w, dashSize: Math.max(h * 0.28, 6), gapSize: Math.max(h * 0.16, 4) })
-        : new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: w });
-      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
-      if (dashed) l.computeLineDistances();
-      l.renderOrder = 998; this._g.add(l);
-    };
-    line([a, b], 0.95, true);                // размерная линия — пунктиром, засечки — сплошные
-    const t = along.clone().add(side.clone().multiplyScalar(-1)).normalize().multiplyScalar(h * 0.32);
-    for (const p of [a, b]) line([p.clone().sub(t), p.clone().add(t)], 1);
-    // Цифра: ось текста — вдоль линии, «вверх» текста — n × along; разворачиваем, чтобы не читалась вверх ногами.
-    let tx = along.clone(), ty = n.clone().cross(tx);
-    if (ty.y < -0.5 || (Math.abs(ty.y) < 0.5 && tx.y < -0.5)) { tx.negate(); ty.negate(); }
-    const len = a.distanceTo(b);
-    const mid = a.clone().add(b).multiplyScalar(0.5);
-    // Сторона цифры — та, куда «вверх» текста смотрит в сторону side, иначе с другой стороны линии.
-    const off = ty.dot(side) >= 0 ? 1 : -1;
-    mid.add(ty.clone().multiplyScalar(off * h * 0.62)).add(n.clone().multiplyScalar(0.5));
-    this._flatLabel(text, mid, tx, ty, n, Math.min(h0, len * 0.45));
+    this._movable(key || dimKey('l', a, b), a, b, side.clone().normalize(), n, h, false, (s, T, D) => {
+      const along = D.along, col = this.dimColor, [a, b] = D.line;
+      const line = (pts, w, dashed) => {
+        const mat = dashed
+          ? new THREE.LineDashedMaterial({ color: col, transparent: true, opacity: w, dashSize: Math.max(h * 0.28, 6), gapSize: Math.max(h * 0.16, 4) })
+          : new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: w });
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
+        if (dashed) l.computeLineDistances();
+        l.renderOrder = 998; this._g.add(l);
+      };
+      // Выносные: у общих размеров всегда, у остальных — когда размер отодвинули.
+      for (const [p, q] of from ? [[from[0], a], [from[1], b]] : [[a0, a], [b0, b]]) {
+        const d = q.clone().sub(p), L = d.length(); if (L < h0 * 0.3) continue; d.divideScalar(L);
+        line([p.clone().addScaledVector(d, Math.min(from ? h0 * 0.2 : 0, L * 0.3)), q.clone().addScaledVector(d, h0 * 0.4)], 0.8);
+      }
+      line(this._reach(a, b, along, T), 0.95, true);                // размерная линия — пунктиром, засечки — сплошные
+      const t = along.clone().add(side.clone().multiplyScalar(-1)).normalize().multiplyScalar(h * 0.32);
+      for (const p of [a, b]) line([p.clone().sub(t), p.clone().add(t)], 1);
+      // Цифра: ось текста — вдоль линии, «вверх» текста — n × along; разворачиваем, чтобы не читалась вверх ногами.
+      let tx = along.clone(), ty = n.clone().cross(tx);
+      if (ty.y < -0.5 || (Math.abs(ty.y) < 0.5 && tx.y < -0.5)) { tx.negate(); ty.negate(); }
+      const len = a.distanceTo(b);
+      const mid = a.clone().add(b).multiplyScalar(0.5).addScaledVector(along, T);
+      // Сторона цифры — та, куда «вверх» текста смотрит в сторону side, иначе с другой стороны линии.
+      const off = ty.dot(side) >= 0 ? 1 : -1;
+      mid.add(ty.clone().multiplyScalar(off * h * 0.62)).add(n.clone().multiplyScalar(0.5));
+      this._flatLabel(text, mid, tx, ty, n, Math.min(h0, len * 0.45));
+    });
   }
 
   _flatLabel(text, pos, tx, ty, n, h) {
@@ -3130,13 +3162,16 @@ export class Viewer {
     cv.addEventListener('pointerup', e => {
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
       if (this.measuring) { this._measureClick(e); return; }
+      this._pickAt(e);
+    });
+    this._pickAt = e => {
       const r = cv.getBoundingClientRect();
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v, this.camera);
       const meshes = this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh);
       const hit = ray.intersectObjects(meshes, false)[0];
       this.onPick(hit ? hit.object.userData.item.part : null);
-    });
+    };
   }
 
   // ---------------------------------------------------------------- линейка (замер мышью)
@@ -3147,7 +3182,7 @@ export class Viewer {
     this.renderer.domElement.style.cursor = on ? 'crosshair' : '';
     this.render();
   }
-  clearMeasures() { this.measures = []; this._mA = null; this._clearTemp(); this._rebuildMeasures(); }
+  clearMeasures() { this.measures = []; for (const k in this.dimPos) if (k.startsWith('m:')) delete this.dimPos[k]; this._mA = null; this._clearTemp(); this._rebuildMeasures(); }
   cancelMeasure() { this._mA = null; this._clearTemp(); this.render(); }
   measureCount() { return (this.measures || []).length; }
   _measureColor() { return this.dimOpts.rulerColor ?? (this.dark ? 0xffb066 : 0xe8590c); }
@@ -3195,15 +3230,27 @@ export class Viewer {
     if (this.measureGroup) { this.scene.remove(this.measureGroup); disposeTree(this.measureGroup); this.measureGroup = null; }
     if (this.measures && this.measures.length) {
       const g = this.measureGroup = new THREE.Group(); this.scene.add(g);
-      for (const [a, b] of this.measures) this._drawMeasure(g, a, b, false);
+      for (const [a, b] of this.measures) {
+        if (a.distanceTo(b) < 0.5) { this._drawMeasure(g, a, b, false); continue; }
+        const along = b.clone().sub(a).normalize(), w = new THREE.Vector3(0, 1, 0).addScaledVector(along, -along.y);
+        if (w.length() < 0.1) w.set(1, 0, 0).addScaledVector(along, -along.x);
+        w.normalize();
+        const keepG = this._g; this._g = g;
+        this._movable(dimKey('m', a, b), a, b, w, along.clone().cross(w), this._measureH(), true, (s, T, D) => this._drawMeasure(this._g, a, b, false, D.line, T));
+        this._g = keepG;
+      }
     }
     this.render();
   }
-  _drawMeasure(g, a, b, temp) {
+  _drawMeasure(g, a, b, temp, line, T = 0) {
     const col = this._measureColor(), h = this._measureH() * (this.dimOpts.scale || 1);
-    const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]),
-      new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: temp ? 0.7 : 1 }));
-    ln.renderOrder = 1001; g.add(ln);
+    const [la, lb] = line || [a, b], along = b.clone().sub(a).normalize();
+    const segs = [this._reach(la, lb, along, T)]; if (la.distanceTo(a) > 1) segs.push([a, la], [b, lb]);
+    for (const pts of segs) {
+      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: temp ? 0.7 : 1 }));
+      ln.renderOrder = 1001; g.add(ln);
+    }
     const r = h * 0.09;
     for (const p of a.distanceTo(b) > 0.5 ? [a, b] : [a]) {
       const dot = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true }));
@@ -3213,7 +3260,7 @@ export class Viewer {
     if (d < 0.5) return;
     const keepG = this._g, keepC = this.dimColor, keepS = this.dimOpts.scale;
     this._g = g; this.dimColor = col; this.dimOpts.scale = 1;
-    this._label(rmm(d), a.clone().add(b).multiplyScalar(0.5).add(new THREE.Vector3(0, h * 0.7, 0)), h);
+    this._label(rmm(d), la.clone().add(lb).multiplyScalar(0.5).addScaledVector(along, T).add(new THREE.Vector3(0, h * 0.7, 0)), h);
     this._g = keepG; this.dimColor = keepC; this.dimOpts.scale = keepS;
   }
 
