@@ -3648,7 +3648,7 @@ function texChanged(S, M) {
       catch (e) {
         if (!/models_review_size/.test(e.message)) throw e;    // в базе мало места под картинки — уменьшаем их
         const rest = JSON.stringify({ ...(R0.data || {}), mat: null }).length;
-        await saveRev({ mat: await M.pack(v, 56000 - rest) }, R0); toast('✓ Сохранено. Картинки уменьшены, чтобы поместились в модель', 4000);
+        await saveRev({ mat: await M.pack(v, 1900000 - rest) }, R0); toast('✓ Сохранено. Картинки уменьшены, чтобы поместились в модель', 4000);
       }
     } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }
   }, 900);
