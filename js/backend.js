@@ -577,6 +577,21 @@ export async function deleteOrder(row) {
   const { error } = await sb.rpc('delete_order', { p_id: row.id });
   if (error) throw new Error(error.message);
 }
+// Монеты для игры «Сдача объекта» (backend/schema18.sql)
+export async function gameShop() {
+  const { data, error } = await sb.from('game_shop').select('pay,packs,open').eq('id', 1).maybeSingle();   // null — раздел пока только для админов
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function listCoins() {
+  const { data, error } = await sb.from('coin_orders').select('id,usr,login,coins,price,note,status,reply,created_at').order('id', { ascending: false }).limit(300);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+const coinRpc = async (fn, args) => { const { error } = await sb.rpc(fn, args); if (error) throw new Error(error.message); };
+export const orderCoins = (coins, price, note) => coinRpc('order_coins', { p_coins: coins, p_price: price, p_note: note });
+export const decideCoins = (id, paid, reply) => coinRpc('decide_coins', { p_id: id, p_paid: !!paid, p_reply: reply || '' });
+export const setGameShop = (pay, packs, open) => coinRpc('set_game_shop', { p_pay: pay, p_packs: packs, p_open: !!open });
 export async function orderFileUrl(path) {
   const { data, error } = await sb.storage.from('orders').createSignedUrl(path, 600);
   if (error) throw new Error(error.message);

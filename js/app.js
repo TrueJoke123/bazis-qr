@@ -17,6 +17,7 @@ import { renderCutting } from './cutting.js';
 import { cutListPage } from './cutlist.js';
 import { hingePage } from './hinge.js';
 import { vitrinaPage } from './vitrina.js';
+import { coinsPage } from './coins.js';
 import { pdfPage } from './pdfmerge.js';
 import { roomPage } from './room.js';
 try { TK.startTicker(); } catch (e) { console.warn('ticker', e); }
@@ -3814,7 +3815,7 @@ async function sendReply(x, txt) {
   return api.sendSupport({ name: who, contact: '', body: 'Ответ на сообщение поддержки «' + String(x.body || '').slice(0, 120) + '»: ' + txt, page: location.href });
 }
 function bellDialog() {
-  const icon = k => k === 'note' ? '💬' : k === 'support' ? '🛟' : /^order/.test(k) ? '🧩' : '✉️';
+  const icon = k => k === 'note' ? '💬' : k === 'support' ? '🛟' : /^order/.test(k) ? '🧩' : /^coins/.test(k) ? '🪙' : '✉️';
   const adm = me && me.role === 'admin';
   const del = x => adm ? `<button type="button" class="nfdel" data-del="${x.id}" title="${x.kind === 'note' && x.ref ? 'Удалить комментарий (и из модели)' : 'Удалить уведомление'}">🗑</button>` : '';
   const list = () => notifs.length ? `<div class="notifs">${notifs.map(x => `<div role="button" tabindex="0" class="nf${x.read ? '' : ' new'}" data-id="${x.id}">
@@ -3873,6 +3874,7 @@ function bellDialog() {
       else if (x.kind === 'support') location.href = './?admin=1&support=1';
       else if (x.kind === 'order' && adm) location.href = './?scripts=1&t=orders';
       else if (x.kind === 'order-reply') location.href = './?scripts=1';
+      else if (/^coins/.test(x.kind)) location.href = './?coins=1';
     };
   });
   const unread = notifs.filter(x => !x.read).map(x => x.id);
@@ -4186,6 +4188,7 @@ if (KAPP) {
   if (params.get('programs')) return programsPage();
   if (params.get('room')) { applyStyle(); $('#home').hidden = false; roomPage($('#home'), { logo: drawLogo(), toast }); return; }
   if (params.get('vitrina')) { applyStyle(); $('#home').hidden = false; vitrinaPage($('#home')); return; }
+  if (params.get('coins')) { applyStyle(); $('#home').hidden = false; coinsPage($('#home'), { me, api, toast, authForm, bindAuth, errText: dbErr }); return; }
   if (params.get('hinge')) { applyStyle(); $('#home').hidden = false; hingePage($('#home')); return; }
   if (params.get('pdf')) { applyStyle(); $('#home').hidden = false; pdfPage($('#home'), { toast }); return; }
   if (params.get('cut')) { applyStyle(); $('#home').hidden = false; cutListPage($('#home'), { logo: drawLogo(), toast }); return; }
