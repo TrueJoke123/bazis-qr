@@ -986,7 +986,7 @@ const usefulHtml = admin => {
       ${tile('stPdf', PDF_IC, 'Объединить PDF', 'Несколько PDF и картинок — в один файл', './?pdf=1')}
       ${tile('stCut', ICON.cut, 'Раскрой листового материала', 'Список деталей или Excel — карты раскроя, программы для ЧПУ', './?cut=1')}
       ${tile('stProg', ICON.down, 'Скачать программы', 'Программы и дополнения для работы — скачать бесплатно', './?programs=1')}
-      ${admin ? tile('stScr', ICON.down, 'Скрипты', 'Бесплатные и платные скрипты для Базиса, заказ своего (пока видят только админы)', './?scripts=1') : ''}
+      ${tile('stScr', ICON.cube, 'Заказать скрипт', 'Опишите задачу для Базиса — ответим стоимостью и сроком', './?scripts=1')}
       ${tile('stRoom', ICON.room, 'Замеры помещения', 'План комнаты руками или из DXF Leica DISTO, проёмы, развёртки стен', './?room=1')}
       ${tile('stKromka', ICON.cab, 'Калькулятор кромки', 'Сколько метров кромки осталось в бухте и хватит ли на заказ', 'kromka.html')}
     </div></section>`;
@@ -999,7 +999,7 @@ function plusBadges(admin) {
     if (!t || !n) return; t.classList.add('plus'); t.insertAdjacentHTML('beforeend', `<i class="pbdg" title="Новых файлов: ${n}">+${n}</i>`);
   };
   api.listPrograms().then(l => put('stProg', 'programs', l)).catch(() => {});
-  if (admin) api.listScripts().then(l => put('stScr', 'scripts', l)).catch(() => {});
+  api.listScripts().then(l => put('stScr', 'scripts', l)).catch(() => {});
 }
 function landing() {
   applyStyle();
@@ -1072,12 +1072,46 @@ function startPage() {
   });
 }
 
-// «Скрипты»: каталог (бесплатные / платные) и «Заказать скрипт». Пока виден только администраторам.
+// «Скрипты»: каталог (бесплатные / платные) и «Заказать скрипт». Открыт всем: гость и пользователь — publicScripts, у администратора — управление.
 let scriptsTab = ['free', 'paid', 'orders'].includes(params.get('t')) ? params.get('t') : 'free';
 const ORDER_ST = { new: 'новый', quoted: 'ответ отправлен', accepted: 'клиент согласен', done: 'выполнен', declined: 'отказ' };
+async function publicScripts() {
+  applyStyle();
+  const H = $('#home');
+  H.innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
+  const [list, orders] = await Promise.all([api.listScripts().catch(() => []), me ? api.listOrders().catch(() => null) : []]);
+  seenNow('scripts');
+  const card = x => `<div class="scard"><div class="sch"><b>${esc(x.title)}</b>${x.version ? `<span class="muted">v${esc(x.version)}</span>` : ''}</div>
+      <div class="sprice">${x.kind === 'paid' ? esc(x.price || 'цена по запросу') : 'Бесплатно'}</div><p>${esc(x.descr || '').replace(/\n/g, '<br>')}</p>
+      <div class="sacts">${x.kind === 'free' && x.file_path ? `<button class="btn sm grad" data-dl="${x.id}">${ICON.down}<span>${esc(x.file_name || 'Скачать')}</span></button>` : ''}
+        ${x.kind === 'paid' ? `<button class="btn sm grad" data-buy="${x.id}"><span>Заказать</span></button>` : ''}
+        ${safeUrl(x.video_url) ? `<a class="btn sm ghost" href="${esc(safeUrl(x.video_url))}" target="_blank" rel="noopener">▶ Видео</a>` : ''}</div></div>`;
+  const ST = { new: 'ждёт ответа', quoted: 'есть ответ', accepted: 'вы согласились', done: 'выполнен', declined: 'отменён' };
+  const ocard = o => `<div class="scard"><div class="sch"><b>${esc(o.title)}</b><span class="muted">${new Date(o.created_at).toLocaleString('ru-RU')}</span><span class="sp"></span><span class="ost">${ST[o.status] || esc(o.status)}</span></div>
+      <p>${esc(o.body).replace(/\n/g, '<br>')}</p>${(o.files || []).length ? `<p class="muted">📎 ${o.files.map(f => esc(f.name)).join(', ')}</p>` : ''}
+      ${o.price || o.term || o.reply ? `<p>${[o.price && 'Стоимость: <b>' + esc(o.price) + '</b>', o.term && 'Срок: <b>' + esc(o.term) + '</b>'].filter(Boolean).join(' · ')}${o.reply ? '<br>' + esc(o.reply).replace(/\n/g, '<br>') : ''}</p>` : ''}
+      ${o.status === 'quoted' ? `<div class="sacts"><button class="btn sm grad" data-yes="${o.id}">Согласен</button><button class="btn sm ghost" data-no="${o.id}">Отказаться</button></div>` : ''}</div>`;
+  H.innerHTML = `<div class="doc"><div class="homehead"><div><h1>Заказать скрипт</h1></div><span class="sp"></span><button class="btn grad" id="scOrder">${ICON.cube}<span>Заказать скрипт</span></button></div>
+    <p class="muted">Нужен свой скрипт для Базис-Мебельщика? Опишите задачу, приложите фото или видео. Ответим стоимостью и сроком, а решать вам.${me ? '' : ' Для заказа нужно войти или зарегистрироваться: ответ придёт в уведомления.'}</p>
+    ${me ? `<h2>Мои заказы</h2><div class="slist">${orders ? orders.map(ocard).join('') || '<p class="muted">Заказов пока нет.</p>' : '<p class="muted">Не удалось загрузить заказы. Обновите страницу.</p>'}</div>` : ''}
+    ${list.length ? `<h2>Готовые скрипты</h2><div class="slist">${list.map(card).join('')}</div>` : ''}<p><a href="./">← На главную</a></p></div>`;
+  $('#scOrder').onclick = () => orderDialog();
+  H.querySelector('.doc').onclick = async e => {
+    const t = e.target.closest('[data-dl],[data-buy],[data-yes],[data-no]'); if (!t) return;
+    const by = id => list.find(x => x.id === +id);
+    if (t.dataset.buy) { orderDialog(by(t.dataset.buy).title); return; }
+    if (t.dataset.no && !confirm('Отказаться от заказа?')) return;
+    t.disabled = true;
+    try {
+      if (t.dataset.dl) location.href = await api.scriptFileUrl(by(t.dataset.dl).file_path);
+      else { await api.decideOrder(+(t.dataset.yes || t.dataset.no), !!t.dataset.yes); toast(t.dataset.yes ? '✓ Администратор получит ваше согласие' : 'Заказ отменён'); publicScripts(); }
+    } catch (x) { toast('Ошибка: ' + dbErr(x)); }
+    t.disabled = false;
+  };
+}
 async function scriptsPage() {
   $('#home').hidden = false;
-  if (!me || me.role !== 'admin') { $('#home').innerHTML = '<div class="doc"><h1>Скрипты</h1><p class="muted">Раздел скоро откроется.</p><p><a href="./">← На главную</a></p></div>'; return; }
+  if (!me || me.role !== 'admin') return publicScripts();
   $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
   let list = [], orders = [], users = [], fail = '';
   try { [list, orders, users] = await Promise.all([api.listScripts(), api.listOrders(), api.listUsers().catch(() => [])]); }
@@ -1105,7 +1139,7 @@ async function scriptsPage() {
         <div class="sacts"><button class="btn sm grad" type="submit">Отправить ответ</button><span class="sp"></span><button class="btn sm ghost" type="button" data-orm="${o.id}">Удалить</button></div></form></div>`;
   const body = scriptsTab === 'orders' ? (orders.map(ocard).join('') || '<p class="muted">Заказов пока нет.</p>')
     : ((scriptsTab === 'free' ? free : paid).map(card).join('') || '<p class="muted">Пока пусто. Нажмите «Добавить скрипт».</p>');
-  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>Администратор · пользователи раздел пока не видят</small><h1>Скрипты</h1></div><span class="sp"></span>
+  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>Администратор · пользователи видят заказ и открытые скрипты</small><h1>Скрипты</h1></div><span class="sp"></span>
       <button class="btn ghost sm" id="scAdd">＋ <span>Добавить скрипт</span></button><button class="btn grad sm" id="scOrder">${ICON.cube}<span>Заказать скрипт</span></button></div>
     <div class="wtabs"><button data-t="free" class="${scriptsTab === 'free' ? 'on' : ''}">Бесплатные <i>${free.length}</i></button><button data-t="paid" class="${scriptsTab === 'paid' ? 'on' : ''}">Платные <i>${paid.length}</i></button><button data-t="orders" class="${scriptsTab === 'orders' ? 'on' : ''}">Заказы <i>${orders.length}${fresh ? ' · новых ' + fresh : ''}</i></button></div>
     <div class="slist">${body}</div></div>`;
@@ -1156,10 +1190,10 @@ function scriptEdit(x) {
     };
   });
 }
-function orderDialog() {
+function orderDialog(title = '') {
   if (!me) { accDialog(); return; }
   dialog(`<h2>Заказать скрипт</h2><p class="muted">Опишите, что должен делать скрипт. Приложите фото или видео — так быстрее понять задачу. Администраторы ответят стоимостью и сроком (придёт уведомление 🔔).</p>
-    <form class="form" id="orForm"><label>Что нужно<input name="title" maxlength="120" placeholder="Например: расстановка полкодержателей" required></label>
+    <form class="form" id="orForm"><label>Что нужно<input name="title" maxlength="120" placeholder="Например: расстановка полкодержателей" value="${esc(title)}" required></label>
     <label>Описание задачи<textarea name="body" rows="6" maxlength="6000" required></textarea></label>
     <label>Как с вами связаться <span class="muted">(по желанию)</span><input name="contact" maxlength="120" placeholder="телефон, WhatsApp, Telegram"></label>
     <label>Фото и видео <span class="muted">(до 10 файлов, до 50 МБ каждый)</span><input name="files" type="file" multiple accept="image/*,video/*,.pdf,.b3d,.js"></label>
@@ -3797,11 +3831,7 @@ function bellDialog() {
       if (x.kind === 'note' && x.model) location.href = './?id=' + x.model + '&notes=1';
       else if (x.kind === 'support') location.href = './?admin=1&support=1';
       else if (x.kind === 'order' && adm) location.href = './?scripts=1&t=orders';
-      else if (x.kind === 'order-reply' && x.ref) dialog(`<h2>${esc(x.title)}</h2><p>${esc(x.body || '')}</p><p class="muted">Подходят стоимость и срок?</p>
-        <div class="frow"><button class="btn grad" data-ok>Согласен</button><button class="btn ghost" data-no>Отказаться</button></div><p class="err"></p>`, b2 => {
-        const go = async ok => { try { await api.decideOrder(+x.ref, ok); closeDialog(); toast(ok ? '✓ Администратор получит ваше согласие' : 'Заказ отменён'); } catch (er) { b2.querySelector('.err').textContent = dbErr(er); } };
-        b2.querySelector('[data-ok]').onclick = () => go(true); b2.querySelector('[data-no]').onclick = () => go(false);
-      });
+      else if (x.kind === 'order-reply') location.href = './?scripts=1';
     };
   });
   const unread = notifs.filter(x => !x.read).map(x => x.id);
