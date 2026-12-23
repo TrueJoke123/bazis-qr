@@ -12,12 +12,14 @@ import { makeOrb, mountOrbs } from './orb.js';
 import { startTour, MODEL_STEPS, HOME_STEPS } from './tour.js';
 import { drillSheet, hasDrill } from './drill.js';
 import * as TK from './ticker.js';
+import * as NY from './newyear.js';
 import { renderCutting } from './cutting.js';
 import { cutListPage } from './cutlist.js';
 import { hingePage } from './hinge.js';
 import { pdfPage } from './pdfmerge.js';
 import { roomPage } from './room.js';
 try { TK.startTicker(); } catch (e) { console.warn('ticker', e); }
+try { NY.startNy(); } catch (e) { console.warn('newyear', e); }
 // Приложение (PWA, п.1): сервис-воркер и кнопка «Установить приложение», когда браузер это разрешает
 // (Chrome, Edge, Яндекс на Android, Windows, Mac). Установленное приложение открывается без строки адреса.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) {
@@ -1730,6 +1732,7 @@ function syncStylePop() {
   pop.querySelectorAll('#stTheme button').forEach(b => b.classList.toggle('on', b.dataset.v === t));
   pop.querySelectorAll('#stUi button').forEach(b => b.classList.toggle('on', b.dataset.v === d.dataset.ui));
   $('#stNeon').classList.toggle('on', d.dataset.neon === 'on');
+  $('#stNyRow').hidden = !NY.nySeason(); $('#stNy').classList.toggle('on', NY.nyOn());
   $('#stNeon span').textContent = t === 'dark' ? 'В тёмной теме' : 'В светлой теме';
   const cur = getComputedStyle(d).getPropertyValue('--neon').trim().toLowerCase();
   pop.querySelectorAll('#stPal button').forEach(b => b.classList.toggle('on', b.dataset.c === cur));
@@ -1761,6 +1764,7 @@ function initTheme() {
     document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !sb.contains(e.target)) { pop.hidden = true; sb.classList.remove('on'); } });
     $('#stTheme').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); };
     $('#stUi').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) { LS.set('bqr-ui', b.dataset.v); applyStyle(); } };
+    $('#stNy').onclick = () => { NY.setNy(!NY.nyOn()); syncStylePop(); };
     $('#stNeon').onclick = () => { const t = effectiveTheme(); LS.set('bqr-neon-' + t, neonOn(t) ? '0' : '1'); applyStyle(); };
     // Свой выбор цвета — главный: запоминаем на устройстве и (если вошли) в аккаунте, чтобы на всех страницах был один стиль.
     let saveT = 0;
