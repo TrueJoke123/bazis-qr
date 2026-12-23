@@ -245,7 +245,8 @@
 .kapp .kdt .kb { width: 36px; font-size: 18px; font-weight: 700; } .kapp .kdt .kb.on { background: var(--kacc); color: #fff; }
 .kapp.k-dtools .szoom, .kapp.k-dtools .annbar .annedit { display: none; }
 .kapp.k-dtools #kTtl { display: none; }
-.kapp.k-docs .snav { top: calc(var(--kt) + 58px); }
+.kapp.k-docs .snav { top: auto; bottom: calc(78px + env(safe-area-inset-bottom)); max-height: calc(100vh - var(--kt) - 150px); }  /* «Страницы» — внизу, над итогом деталей и площади */
+.kapp.k-docs:has(.anntools:not([hidden])) .snav { top: calc(var(--kt) + 58px); bottom: auto; }
 .kapp .markchip { top: calc(var(--kt) + 10px); }
 .kapp.k-3d.k-wks .worksbar { display: flex; flex-direction: column; overflow: hidden; }
 .kapp.k-3d.k-wks .wbl { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
@@ -254,7 +255,10 @@
 .kapp.k-3d.k-wks #wbList .wbc { height: auto; min-height: 0; } .kapp.k-3d.k-wks #wbList .wbp { height: 92px; }
 .kapp.k-dtools #kTop .brand.klogo { flex: 0 0 38px; width: 38px; max-width: 38px; overflow: hidden; }
 /* анализ модели: панель ниже, чтобы модель с подсветкой была видна */
-.kapp.k-3d #chkPanel, .kapp.k-3d #texPanel { max-height: 46vh !important; overflow: hidden; }
+.kapp.k-3d #texPanel { max-height: 46vh !important; overflow: hidden; }
+.kapp.k-3d #chkPanel { z-index: 92; bottom: calc(8px + env(safe-area-inset-bottom)) !important; max-height: 54vh !important; overflow: hidden; }
+.kapp.k-3d #chkPanel.set { max-height: calc(100vh - 24px) !important; }
+.kapp.k-3d:has(#chkPanel) #card { z-index: 93; }
 
 .kapp .kside button i { white-space: nowrap; font-size: calc(10.5px / var(--tz, 1)); } .kapp .kside button[data-k="tex"] i { font-size: calc(10px / var(--tz, 1)); }
 /* «Редактировать» на листах: панель — полосой внизу, лист и выноски остаются на виду */

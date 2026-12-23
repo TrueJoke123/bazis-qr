@@ -1,5 +1,5 @@
 import * as cloudSet from './cloudset.js';
-import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl, kitText } from './model.js';
+import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl, kitText, kitOpen } from './model.js';
 import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
@@ -17,6 +17,7 @@ import { renderCutting } from './cutting.js';
 import { cutListPage } from './cutlist.js';
 import { hingePage } from './hinge.js';
 import { vitrinaPage } from './vitrina.js';
+import { serviceUsed, drawServices } from './usage.js';
 import { coinsPage } from './coins.js';
 import { pdfPage } from './pdfmerge.js';
 import { roomPage } from './room.js';
@@ -1964,7 +1965,7 @@ function partCard(p) {
       <div class="cb"><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}${opBox(p)}`;
   } else if (p.buy) {
     const f = model.furn[p.fi] || {};
-    card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${esc(f.name || p.name)}</div>${kitText(f) ? `<div class="cm">${esc(kitText(f))}</div>` : ''}<div class="cm">${esc(p.mat)}</div><div class="cb">${moverBtn(p)}<button data-act="hide">Скрыть</button></div>${opBox(p)}`;
+    card.innerHTML = `<div class="ch"><b>Фурнитура</b><button class="x" data-act="close">✕</button></div><div class="cn">${f.kit && f.kit.length ? kitOpen([f]).map(x => esc(x.name) + (x.q > 1 ? ` — ${x.q} шт.` : '')).join('<br>') : esc(f.name || p.name)}</div>${kitText({ el: f.el }) ? `<div class="cm">${esc(kitText({ el: f.el }))}</div>` : ''}<div class="cm">${esc(p.mat)}</div><div class="cb">${moverBtn(p)}<button data-act="hide">Скрыть</button></div>${opBox(p)}`;
   } else {
     card.innerHTML = `<div class="ch"><span class="num">${p.n}</span><b>${esc(p.label)}</b>${chk[p.n] ? '<span class="ok">✓ есть</span>' : ''}<button class="x" data-act="close">✕</button></div>
       ${p.des && p.name && p.des !== p.name ? `<div class="cm">${esc(p.name)}</div>` : ''}
@@ -2277,10 +2278,11 @@ function renderSpec() {
     const k = e.mat + (e.t ? ' ' + fmt(e.t) + ' мм' : '');
     edgeSum.set(k, (edgeSum.get(k) || 0) + e.len / 1000);
   }
-  const fast = countBy(model.fasteners.filter(f => !f.buy), f => f.name);
-  const furn = countBy(model.furn, f => f.name);
+  const hwF = kitOpen(model.furn), hwC = kitOpen(model.fasteners.filter(f => !f.buy));   // составная фурнитура — её вложенными позициями
+  const fast = countBy(hwC, f => f.name, f => f.q);
+  const furn = countBy(hwF, f => f.name, f => f.q);
   const kitOf = new Map();   // состав составной фурнитуры — строкой под названием (скрипт 4.28+)
-  for (const f of [...model.furn, ...model.fasteners]) { const t = kitText(f); if (t) { if (!kitOf.has(f.name)) kitOf.set(f.name, new Set()); kitOf.get(f.name).add(t); } }
+  for (const f of [...hwF, ...hwC]) { const t = kitText(f); if (t) { if (!kitOf.has(f.name)) kitOf.set(f.name, new Set()); kitOf.get(f.name).add(t); } }
   const kitRow = k => kitOf.has(k) ? [...kitOf.get(k)].slice(0, 8).map(t => `<div class="cm">${esc(t)}</div>`).join('') : '';
 
   // данные для выгрузки в Excel
@@ -2335,8 +2337,8 @@ async function exportSpecXlsx() {
   b.disabled = false; b.textContent = t;
 }
 function polyArea2(p) { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += p[j][0] * p[i][1] - p[i][0] * p[j][1]; return s / 2; }
-function countBy(arr, f) {
-  const m = new Map(); for (const x of arr) { const k = f(x) || '—'; m.set(k, (m.get(k) || 0) + 1); }
+function countBy(arr, f, q = () => 1) {
+  const m = new Map(); for (const x of arr) { const k = f(x) || '—'; m.set(k, (m.get(k) || 0) + q(x)); }
   return [...m].sort((a, b) => a[0].localeCompare(b[0], 'ru'));
 }
 
@@ -3230,7 +3232,7 @@ async function adminPage() {
     </div>
     <p class="admnew"${newU.size + newM.size ? '' : ' hidden'}><span>Новое с прошлого захода подсвечено зелёным — исчезает, когда откроете.</span> <button class="btn sm" id="admSeenAll" type="button">Всё просмотрено</button></p>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button><button data-view="err">Анализ ошибок<em class="plusn bad" id="anCnt"></em></button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button><button data-view="err">Анализ ошибок<em class="plusn bad" id="anCnt"></em></button><button data-view="svc">Сервисы</button></div>
     <div id="admUsers" class="admgrid"><div class="admmain">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск: логин, почта, имя, страна, город">
@@ -3256,6 +3258,7 @@ async function adminPage() {
     <div id="admUpd" hidden></div>
     <div id="admMsg" hidden></div>
     <div id="admErr" hidden></div>
+    <div id="admSvc" hidden></div>
   </div>`;
 
   const loginOf = id => (users.find(u => u.id === id) || {}).login || '—';
@@ -3297,6 +3300,7 @@ async function adminPage() {
     if (b.dataset.view === 'upd') drawUpd();
     $('#admMsg').hidden = b.dataset.view !== 'msg';
     if (b.dataset.view === 'msg') drawMsg($('#admMsg'));
+    $('#admSvc').hidden = b.dataset.view !== 'svc'; if (b.dataset.view === 'svc') drawServices($('#admSvc'), { api, users, esc, toast });
     $('#admErr').hidden = b.dataset.view !== 'err'; scrollEnds(); if (window.__seUpd) window.__seUpd();
     if (b.dataset.view === 'err') anMod().then(A => A.drawAnalysis($('#admErr'), { api, users, models, me, esc, toast, popWin })).catch(x => toast('Ошибка: ' + (x.message || x)));
   });
@@ -3306,6 +3310,7 @@ async function adminPage() {
   anBadge();
   setTimeout(() => anMod().then(A => A.dailyAnalysis(api, models, () => { if (!$('#admErr').hidden) $('.admsw [data-view=err]').click(); })).then(r => { if (r && r.checked) anBadge(); }).catch(() => {}), 4000);
   if (params.get('err')) document.querySelector('.admsw [data-view=err]').click();
+  if (params.get('svc')) document.querySelector('.admsw [data-view=svc]').click();
   if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
   if (params.get('msg')) document.querySelector('.admsw [data-view=msg]').click();
   // Чёрный список: кто заблокирован — логин, почта, когда зарегистрирован, сколько моделей; разблокировать одной кнопкой.
@@ -4186,6 +4191,7 @@ if (KAPP) {
   if (params.get('admin') === '1') return adminPage();
   if (params.get('scripts')) return scriptsPage();
   if (params.get('programs')) return programsPage();
+  for (const k of ['room', 'vitrina', 'hinge', 'cut']) if (params.get(k)) { serviceUsed(k, api.rpcRaw); break; }      // отчёт «Сервисы»
   if (params.get('room')) { applyStyle(); $('#home').hidden = false; roomPage($('#home'), { logo: drawLogo(), toast }); return; }
   if (params.get('vitrina')) { applyStyle(); $('#home').hidden = false; vitrinaPage($('#home')); return; }
   if (params.get('coins')) { applyStyle(); $('#home').hidden = false; coinsPage($('#home'), { me, api, toast, authForm, bindAuth, errText: dbErr }); return; }
@@ -4212,7 +4218,8 @@ const photoPoses = new WeakMap();   // запомненные «виды с эк
 async function openPhotoRender() {
   if (!viewer || !viewer.renderer) return;
   const ex = document.querySelector('.photo-dlg');
-  if (ex) { if (ex.__restore) ex.__restore(); return; }        // свёрнутое окно рендера — развернуть
+  if (ex && ex.__v && ex.__v !== viewer) ex.__close();         // свёрнутый рендер другой модели
+  else if (ex) { if (ex.__restore) ex.__restore(); return; }   // свёрнутое окно рендера — развернуть
   const v = viewer, m = document.createElement('div');
   m.className = 'modal photo-dlg';
   document.body.appendChild(m);
@@ -4313,7 +4320,7 @@ async function openPhotoRender() {
     };
     tick(); pillT = setInterval(tick, 400);
   };
-  m.__restore = restore;
+  m.__restore = restore; m.__v = v; m.__close = () => close();
   el('.ph-min').onclick = minimize;
   const full = on => { m.classList.toggle('full', on); el('.ph-full').title = on ? 'Обычный размер' : 'Развернуть во весь экран'; store.set('bqr-photo-full', on); requestAnimationFrame(() => placeAll()); };
   full(!!store.get('bqr-photo-full', false));
@@ -4462,6 +4469,7 @@ async function openPhotoRender() {
     pend = i;
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pend != null) preview(pend); pend = null; });
   };
+  const stale = () => { if (urls.length || got.length) changed(); };   // свет изменили после расчёта — готовая картинка уже не та
   const back = () => { if (urls.length || got.length) { list().forEach(preview); reset(); } };
   function setupCell(c) {
     const i = +c.dataset.i, pic = c.querySelector('.ph-pic'), sun = c.querySelector('.ph-sun');
@@ -4532,20 +4540,20 @@ async function openPhotoRender() {
 
   m.querySelectorAll('.ph-n button').forEach(b => b.onclick = () => { if (sig) return; four = b.dataset.n === '4'; keep(); build(); });
   el('.ph-light').onchange = e => { sc[cur].light = e.target.value; changed(); };
-  el('.ph-li').oninput = e => { sc[cur].lp.i = +e.target.value; el('.ph-liv').textContent = '×' + (+e.target.value).toFixed(1); keep(); placeSun(cur); };
+  el('.ph-li').oninput = e => { sc[cur].lp.i = +e.target.value; el('.ph-liv').textContent = '×' + (+e.target.value).toFixed(1); keep(); stale(); placeSun(cur); };
   el('.ph-k').oninput = e => { sc[cur].k = +e.target.value; changed(); };
   el('.ph-sp').onchange = e => { sc[cur].sp.on = e.target.checked; changed(); sync(); placeAll(); };
-  el('.ph-sa').oninput = e => { sc[cur].sp.a = +e.target.value; el('.ph-sav').textContent = e.target.value + '°'; keep(); placeAll(); };
-  el('.ph-sk').oninput = e => { sc[cur].sp.k = +e.target.value; el('.ph-skv').textContent = e.target.value + ' К'; keep(); };
-  el('.ph-si').oninput = e => { sc[cur].sp.i = +e.target.value; el('.ph-siv').textContent = '×' + (+e.target.value).toFixed(1); keep(); };
+  el('.ph-sa').oninput = e => { sc[cur].sp.a = +e.target.value; el('.ph-sav').textContent = e.target.value + '°'; keep(); stale(); placeAll(); };
+  el('.ph-sk').oninput = e => { sc[cur].sp.k = +e.target.value; el('.ph-skv').textContent = e.target.value + ' К'; keep(); stale(); };
+  el('.ph-si').oninput = e => { sc[cur].sp.i = +e.target.value; el('.ph-siv').textContent = '×' + (+e.target.value).toFixed(1); keep(); stale(); };
   el('.ph-hd').onchange = e => { sc[cur].hd.on = e.target.checked; changed(); sync(); placeAll(); };
   el('.ph-hm').onchange = e => { if (e.target.value === 'file') { el('.ph-hf').value = ''; el('.ph-hf').click(); if (!PH.hdrReady()) { e.target.value = sc[cur].hd.m; return; } } sc[cur].hd.m = e.target.value; changed(); };
   el('.ph-hf').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; const i = cur;
     try { await PH.loadHdr(f); sc[i].hd.m = 'file'; changed(); sync(); toast('✓ Карта «' + esc(f.name) + '» загружена', 2600); } catch (x) { toast('Файл не открылся: ' + (x.message || x), 4000); }
   };
-  el('.ph-hi').oninput = e => { sc[cur].hd.i = +e.target.value; el('.ph-hiv').textContent = '×' + (+e.target.value).toFixed(1); keep(); };
-  el('.ph-hr').oninput = e => { sc[cur].hd.r = +e.target.value; el('.ph-hrv').textContent = e.target.value + '°'; keep(); };
+  el('.ph-hi').oninput = e => { sc[cur].hd.i = +e.target.value; el('.ph-hiv').textContent = '×' + (+e.target.value).toFixed(1); keep(); stale(); };
+  el('.ph-hr').oninput = e => { sc[cur].hd.r = +e.target.value; el('.ph-hrv').textContent = e.target.value + '°'; keep(); stale(); };
   for (const [c, k] of [['.ph-ae', 'ev'], ['.ph-ac', 'c'], ['.ph-aw', 'w']]) el(c).oninput = e => { sc[cur].adj[k] = +e.target.value; keep(); sync(); adjShow(); };
   el('.ph-a0').onclick = () => { sc[cur].adj = okAdj(); keep(); sync(); adjShow(); };
   el('.ph-v').onchange = e => { sc[cur].view = e.target.value; changed(true); };
@@ -4581,10 +4589,12 @@ async function openPhotoRender() {
         const pre = four ? `Сцена ${j + 1} из 4 · ` : '', one = all.one = {};
         all.stop = false; tS = 0;
         st.textContent = pre + 'Подготовка сцены…';
+        // до первого прохода видеокарта собирает программу расчёта: на слабой — минуты; говорим, что всё идёт
+        const tP = performance.now(), wT = setInterval(() => { const w = Math.round((performance.now() - tP) / 1000); if (tS || !sig || all.cancel) return clearInterval(wT); if (w > 5) st.textContent = `${pre}Подготовка: ${w} с. Первый рендер видеокарта готовит до 3 минут, дальше быстрее`; }, 1000);
         if (four) view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('now', +c.dataset.i === i));
         const s = sc[i];
         try { nrms[i] = photoNormals(v, s.view, poseFor(i)); } catch (x) { console.warn('normals', x); }
-        const res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, hdri: s.hd, kelvin: s.k, view: s.view, pose: poseFor(i), denoise: dn,
+        let res; try { res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, hdri: s.hd, kelvin: s.k, view: s.view, pose: poseFor(i), denoise: dn,
           onCanvas: cv => { cv.className = 'ph-img'; put(i, cv); },
           onProgress: (k, n, _pt, phase) => {
             bar.style.width = ((j + k) / ids.length * 100).toFixed(1) + '%';
@@ -4595,7 +4605,7 @@ async function openPhotoRender() {
             if (n - n0 < 2) { st.textContent = `${pre}Проход ${n} из ${o.s}`; return; }
             const left = (performance.now() - tS) / (n - n0) * (o.s - n + o.s * (ids.length - 1 - j)) / 1000;
             st.textContent = `${pre}Проход ${n} из ${o.s} · осталось ≈ ${left > 90 ? Math.ceil(left / 60) + ' мин' : Math.max(1, Math.ceil(left)) + ' с'}`;
-          } });
+          } }); } finally { clearInterval(wT); }
         if (!res || all.cancel) return;
         out.push(res); got[i] = raw[i] = res;
         const im = new Image(); im.src = res; im.className = 'ph-img'; im.alt = 'Рендер'; put(i, im);

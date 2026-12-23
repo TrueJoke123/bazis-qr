@@ -2193,8 +2193,9 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .tex-b input[type=range] { width: 100%; accent-color: var(--accent); } .tex-b details { margin-top: 8px; } .tex-b summary { cursor: pointer; font-size: 13px; margin-bottom: 6px; }
 .tex-b > .tex-many { width: 100%; margin: 6px 0; } .tex-c { display: flex; flex-wrap: wrap; gap: 5px; max-height: 96px; overflow: auto; margin: 6px 0 8px; } .tex-c button { padding: 5px 9px; font-size: 12px; font-weight: 400; border-radius: 14px; border: 1px solid #ff7a00; background: color-mix(in srgb, #ff7a00 16%, transparent); color: var(--ink); }
 @media (max-width: 760px) { .objpanel.tex { width: auto; max-height: 52%; } }
-/* 2026-12-23: анализ — поверх остальных окон 3D */
-.objpanel.chk { z-index: 31; }
+/* анализ — поверх всех окон и кнопок (ниже только всплывающих окон .modal); карточку, открытую из списка, видно над ним */
+.objpanel.chk { position: fixed; z-index: 48; top: var(--ct, 70px); max-height: calc(100vh - var(--ct, 70px) - 14px); background: var(--panel); }
+body:has(> #chkPanel) .card { z-index: 49; }
 /* Размер чертежа на титульном и листах видов */
 .shz { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; } .shz button:nth-of-type(2) { min-width: 60px; }
 .tt-main { grid-template-columns: minmax(0, 1fr) var(--ttw, 160mm); } .tt-pic { grid-template-columns: minmax(0, 1fr); justify-items: center; overflow: hidden; }
@@ -2208,3 +2209,21 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .vout { overflow-x: auto; } .vout .htab td, .vout .htab th { white-space: nowrap; } .vout td small { display: block; color: var(--muted); } .vout tfoot th { font-size: 14px; color: var(--ink); } .htot b { white-space: nowrap; }
 @media (max-width: 760px) { .vgrid { grid-template-columns: minmax(0, 1fr); gap: 0; } .hform.vrow { gap: 7px; } }
 @media print { .vit .hcard { padding: 8px; } .vout td small, .vout tfoot th { color: #000; } }
+
+/* Сборочный: выноски с полкой, низ листа (конструктор и связь), открывание фасадов */
+.sc-view svg.co g path { stroke: var(--co, #4f6bff); stroke-width: .16; fill: none; } .sc-view svg.co g.f path { stroke: #e8731a; }
+.sc-fl { display: flex; align-items: center; gap: 16px; margin-top: 4px; font-size: 11px; color: #444; } .sc-fl .sc-foot { margin: 0; }
+.sc-blank .sc-fl { margin-top: auto; }
+.sc-ct { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; } .sc-ct svg { width: 14px; height: 14px; flex: none; color: #222; }
+.fopn > div { width: 400px; max-height: 380px; } @media (max-width: 760px) { .fopn { position: static; } .sc-tools:has(.fopn) { position: relative; } .fhid.fopn > div { left: 8px; right: 8px; width: auto; max-width: none; } } .fopn .fo { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 7px 4px; border-top: 1px solid var(--line); }
+.fopn .fo b { flex: 1 1 100%; font-size: 13px; } .fopn .fo select { flex: 1 1 170px; min-width: 0; max-width: 100%; } .fopn .fo:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.sc-view svg.op { pointer-events: none; } .sc-view svg.op g[data-f], .sc-front svg g[data-f] { pointer-events: bounding-box; cursor: pointer; }
+@media screen { .sc-view svg.op g.hl :is(line, circle) { stroke: #ff2d2d; stroke-width: .5; } .sc-front svg g.hl :is(line, circle) { stroke: #ff2d2d; stroke-width: 3px; vector-effect: non-scaling-stroke; } }
+/* поля настроек чертежа: текст и фон — по теме сайта */
+.asmset :is(input[type=text], input[type=number], select, textarea), .sc-tools :is(input[type=number], select) { background: #fff; color: #111; border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font: inherit; }
+[data-theme="dark"] :is(.asmset :is(input[type=text], input[type=number], select, textarea), .sc-tools :is(input[type=number], select)) { background: #12151d; color: #fff; }
+/* Управление → Сервисы */
+.sv-w { overflow-x: auto; } .sv-t { width: 100%; } .sv-t summary { cursor: pointer; } .sv-u { padding: 6px 0 4px 16px; display: grid; gap: 3px; font-size: 13px; }
+.sv-n { position: relative; min-width: 140px; } .sv-n i { position: absolute; left: 0; top: 6px; height: 22px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 28%, transparent); } .sv-n b { position: relative; padding-left: 8px; }
+/* печать: номер, конструктор и связь — всегда на листе, даже если содержимое выше страницы */
+@media print { .sc-sheet { position: relative; } .sc-sheet:not(.sc-blank) > :is(.sc-fl, .sc-foot) { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; background: #fff; padding-top: 1px; z-index: 3; } }

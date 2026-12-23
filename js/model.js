@@ -572,6 +572,15 @@ export function hardware(model) {
   }
   return (model._hw = out.filter(u => !drop.has(u)));
 }
+// Составная фурнитура — её вложенными позициями: название самого составного изделия нигде не показываем.
+// → [{ …f, name, q, kit: нет }]; у обычной — она сама с q = 1.
+export function kitOpen(list) {
+  return list.flatMap(f => f.kit && f.kit.length
+    ? f.kit.map(([name, q]) => ({ ...f, name, q: Math.max(1, +q || 1), kit: undefined, el: f.kit.length === 1 ? f.el : undefined }))
+    : [{ ...f, q: 1 }]);
+}
+// Фурнитура модели для чертежей и спецификаций (q — сколько штук в записи)
+export const hwList = model => model._hwl || (model._hwl = kitOpen(hardware(model)));
 // Состав изделия одной строкой: «в составе: шуруп × 4, планка × 2 · размер 564 × 60 × 30»
 export function kitText(f) {
   const one = n => String(n || '').split(/\r\n?|\n/)[0].trim(), r = [];

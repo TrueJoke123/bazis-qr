@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { matColor, rL, hardware } from './model.js';
+import { matColor, rL, hardware, hwList } from './model.js';
 import { ViewCube } from './viewcube.js';
 import { prepareSurface } from './geom.js';
 import { Fast3D } from './fast3d.js';
@@ -1880,8 +1880,25 @@ export class Viewer {
       }
       if (best && !best.tip) best.tip = u.p;
     }
+    // Правки из сборочного («Открывание фасадов»): auto — как определилось само, t — вид знака, i — внутрь, tip — от нажатия
+    const ov = this._facadeEdits();
+    for (const m of out) {
+      const c = m.it.box.getCenter(new THREE.Vector3());
+      m.key = m.part.buy ? 'b' + ['x', 'y', 'z'].map(k => Math.round(c[k])).join('_') : 'n' + m.part.n;
+      m.auto = { t: m.type === 'door' ? m.side || '' : m.type === 'slide' ? (m.dir.dot(m.f.u) >= 0 ? 'sr' : 'sl') : m.type || '', i: !!m.inward, tip: !!m.tip };
+      const o = ov[m.key]; if (!o || typeof o !== 'object') continue;
+      if (typeof o.t === 'string') {
+        m.side = undefined;
+        if (o.t === 'drawer') m.type = 'drawer';
+        else if (o.t === 'sl' || o.t === 'sr') { m.type = 'slide'; m.dir = m.f.u.clone().multiplyScalar(o.t === 'sr' ? 1 : -1); }
+        else if (['left', 'right', 'top', 'bottom'].includes(o.t)) { m.type = 'door'; m.side = o.t; } else m.type = '';
+      }
+      if (typeof o.i === 'boolean') m.inward = o.i;
+      if (typeof o.tip === 'boolean') m.tip = o.tip ? m.tip || c.toArray() : null;
+    }
     return out;
   }
+  _facadeEdits() { try { return (JSON.parse(localStorage.getItem('bqr-asm:' + (this.model.name || ''))) || {}).fop || {}; } catch { return {}; } }
   // Знак открывания отрезками. at(u, v, dn) → точка картинки [x, y]. Дверь — треугольник, вершина у свободного края
   // (ГОСТ 21.201); ящик — стрелка вперёд (в лоб — кружок с точкой); купе — стрелка вбок.
   openLines(m, at) {
@@ -1929,7 +1946,7 @@ export class Viewer {
       const a = pt(f.u0, f.v1), b = pt(f.u1, f.v0);
       g += `<rect x="${n1(Math.min(a[0], b[0]))}" y="${n1(Math.min(a[1], b[1]))}" width="${n1(Math.abs(b[0] - a[0]))}" height="${n1(Math.abs(b[1] - a[1]))}"/>`;
       if (o.open && m.type) {
-        const q = this.openLines(m, pt); d += `<g class="${q.dash ? 'opi' : 'opo'}">${q.l.map(l => line(l)).join('')}${q.ring ? `<circle cx="${n1(q.ring.c[0])}" cy="${n1(q.ring.c[1])}" r="${n1(q.ring.r)}"/><circle class="fd" cx="${n1(q.ring.c[0])}" cy="${n1(q.ring.c[1])}" r="${n1(q.ring.r * 0.2)}"/>` : ''}</g>`;
+        const q = this.openLines(m, pt); d += `<g class="${q.dash ? 'opi' : 'opo'}" data-f="${m.key}">${q.l.map(l => line(l)).join('')}${q.ring ? `<circle cx="${n1(q.ring.c[0])}" cy="${n1(q.ring.c[1])}" r="${n1(q.ring.r)}"/><circle class="fd" cx="${n1(q.ring.c[0])}" cy="${n1(q.ring.c[1])}" r="${n1(q.ring.r * 0.2)}"/>` : ''}</g>`;
       }
       if (o.tip && m.tip) {
         const c = pt((f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2), w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]), up = h > w * 1.4 && w < fs * 6.5, k = Math.min(fs * 0.85, (up ? h : w) / 6.5), y = c[1] + (m.type === 'drawer' ? Math.min(h * 0.32, k * 2.4) : h * 0.22);
@@ -2480,7 +2497,7 @@ export class Viewer {
   // (ящик отдельно, шкаф без ящиков). Ключ передаётся в blocks вместо имени блока.
   shotIso(blocks, size = 1400, ratio = 0.95, opts = {}) {
     const cam = this.camera.position.clone().sub(this.controls.target).normalize().toArray();
-    const units = hardware(this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
+    const units = hwList(this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
     const fmk = opts.open || opts.tip ? this.facadeMarks() : [];
     const legOwner = new Map(units.filter(u => u.kind === 'furn').map(u => [u.fi, u.block]));
     const ownBlocks = new Set((this.model.own || []).map(p => p.block));
@@ -2573,7 +2590,7 @@ export class Viewer {
         const mid = new THREE.Vector3().addScaledVector(f.u, (f.u0 + f.u1) / 2).addScaledVector(f.v, (f.v0 + f.v1) / 2).addScaledVector(f.n, f.n1);
         if (this.camera.position.clone().sub(mid).normalize().dot(f.n) < 0.15) continue;
         const c = xy(mid), a = at(f.u0, f.v0, 0), e = at(f.u1, f.v1, 0);
-        ops.push({ type: k.type, ...(k.type && opts.open ? this.openLines(k, at) : { l: [] }), tip: !!(opts.tip && k.tip), c, w: Math.abs(e[0] - a[0]), h: Math.abs(e[1] - a[1]) });
+        ops.push({ key: k.key, type: k.type, ...(k.type && opts.open ? this.openLines(k, at) : { l: [] }), tip: !!(opts.tip && k.tip), c, w: Math.abs(e[0] - a[0]), h: Math.abs(e[1] - a[1]) });
       }
       // габариты на виде: по каждой оси — ребро коробки на контуре (снизу и слева)
       const dims = [];

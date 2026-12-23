@@ -2,7 +2,7 @@
 // Правило для листовых (ЛДСП/МДФ/ХДФ): точное совпадение названия декора и толщины — берём эту цену,
 // иначе — средняя цена за м² такого материала той же толщины. Фурнитура/крепёж: точное совпадение
 // (по артикулу или полному названию), иначе «не найдено» — цену можно вписать руками (запоминается).
-import { edgesOf, fmt, esc, safeUrl } from './model.js';
+import { edgesOf, fmt, esc, safeUrl, kitOpen } from './model.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
 
 const SITE_NAME = { profikz: 'profikz.kz', mebelschik: 'mebelschik.kz' };
@@ -86,7 +86,7 @@ export function smetaRows(model) {
   }
   for (const r of edges.values()) rows.push({ kind: 'edge', key: 'edge:' + r.mat + '|' + r.t, name: r.mat + (r.t && !/мм/i.test(r.mat) ? ' ' + fmt(r.t) + ' мм' : ''), mat: r.mat, t: r.t, len: r.len });
   const cnt = (arr, group) => {
-    const m = new Map(); for (const f of arr) m.set(f.name, (m.get(f.name) || 0) + 1);
+    const m = new Map(); for (const f of kitOpen(arr)) m.set(f.name, (m.get(f.name) || 0) + f.q);
     for (const [nm, q] of m) { const s = splitName(nm); if (!hasLetters(s.title)) continue; rows.push({ kind: 'item', group, key: 'item:' + nm, name: s.title || nm, art: s.art, qty: q, unit: 'шт' }); }
   };
   cnt(model.furn || [], 'Фурнитура');

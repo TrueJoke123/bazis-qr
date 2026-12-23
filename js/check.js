@@ -191,7 +191,9 @@ export function openCheck({ host, model, viewer, esc, card, toast, onClose }) {
   box.id = 'chkPanel'; box.className = 'objpanel glass chk';
   box.innerHTML = `<div class="oph"><b>Анализ модели</b><span class="sp"></span><button class="btn ghost" data-a="set">Настройки</button><button class="btn ghost icon" data-a="x" title="Закрыть">✕</button></div>
     <div class="chk-b"><div class="chk-h">Ошибки:</div><div class="chk-c"></div><div class="chk-s" hidden></div><div class="chk-l"></div></div>`;
-  host.appendChild(box);
+  document.body.appendChild(box);                          // поверх всего: и окон 3D, и нижних кнопок (css — .objpanel.chk)
+  const place = () => { box.style.setProperty('--ct', Math.max(8, Math.round(host.getBoundingClientRect().top) + 14) + 'px'); };
+  place(); const ro = new ResizeObserver(() => { if (!host.clientWidth) close(); else place(); }); ro.observe(host);   // ушли из 3D — окно закрывается
   const $ = s => box.querySelector(s), save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* приватный режим */ } };
   const live = () => LIST.filter(([k]) => !cfg.off.includes(k)), n = k => res[k].items.length;
   const label = p => (p.pos ? 'поз. ' + p.pos : '№ ' + (p.n ?? '—')) + ' · ' + nm(p);
@@ -219,13 +221,13 @@ export function openCheck({ host, model, viewer, esc, card, toast, onClose }) {
     for (const k of [...sel]) if (cfg.off.includes(k) || !n(k)) sel.delete(k);
     chips(); list();
   };
-  const close = () => { box.remove(); viewer.mark = prev && prev.size ? prev : null; viewer.applyVisibility(); onClose(); };
+  const close = () => { ro.disconnect(); if (!box.isConnected) return; box.remove(); viewer.mark = prev && prev.size ? prev : null; viewer.applyVisibility(); onClose(); };
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const a = b.dataset.a, r = e.target.closest('.chk-r');
     if (b.dataset.k) { const k = b.dataset.k; if (!sel.delete(k)) sel.add(k); chips(); list(); }
     else if (a === 'all') { const act = live().filter(([k]) => n(k)).map(([k]) => k); sel = act.every(k => sel.has(k)) ? new Set() : new Set(act); chips(); list(); }
     else if (a === 'x') close();
-    else if (a === 'set') { setOn = !setOn; b.classList.toggle('on', setOn); b.textContent = setOn ? 'Готово' : 'Настройки'; if (setOn) sets(); $('.chk-s').hidden = !setOn; for (const s of ['.chk-h', '.chk-c', '.chk-l']) $(s).hidden = setOn; if (!setOn) calc(); }
+    else if (a === 'set') { setOn = !setOn; box.classList.toggle('set', setOn); b.classList.toggle('on', setOn); b.textContent = setOn ? 'Готово' : 'Настройки'; if (setOn) sets(); $('.chk-s').hidden = !setOn; for (const s of ['.chk-h', '.chk-c', '.chk-l']) $(s).hidden = setOn; if (!setOn) calc(); }
     else if (a === 'def') { cfg = { off: [], v: {} }; save(); sets(); }
     else if (r) {
       const x = rows[+r.dataset.i]; box.querySelectorAll('.chk-r').forEach(q => q.classList.toggle('on', q === r));

@@ -234,7 +234,7 @@ export function initAnnotations(root, store) {
     for (let i = 0; i < n; i++) {
       const col = c['C' + i]; if (!col) continue;
       if (lines[i]) lines[i].style.stroke = col;
-      const g = groups[i]; if (g) { const t = g.querySelector('text'); if (t) t.style.fill = col; const cc = g.querySelector('circle'); if (cc) cc.style.stroke = col; }
+      const g = groups[i]; if (g) { g.querySelectorAll('text').forEach(t => { t.style.fill = col; }); g.querySelectorAll('circle, path').forEach(x => { x.style.stroke = col; }); }
     }
     const txt = textEls(sheet);
     for (let i = 0; i < txt.length; i++) { const col = c['T' + i]; if (col) txt[i].style.color = col; }
@@ -243,7 +243,8 @@ export function initAnnotations(root, store) {
   // номера выносок и размеры на картинках. Хранится по листу: r.t = { 'E<i>': текст, 'S<i>': текст SVG }.
   // Пустой текст у номера выноски — выноска убирается.
   const editEls = sheet => [...textEls(sheet), ...sheet.querySelectorAll('.sc-tabs h3, .sc-tabs p, .cut-n, .sc-rnote')];
-  const svgTexts = sheet => [...sheet.querySelectorAll('svg text')];
+  // .x2 — вторые надписи выносок с полкой (номер в кругу, размер): в конце счёта, чтобы прежние правки не сдвинулись
+  const svgTexts = sheet => { const l = [...sheet.querySelectorAll('svg text')], x = t => t.classList.contains('x2'); return [...l.filter(t => !x(t)), ...l.filter(x)]; };
   function applyTexts(sheet, key) {
     const t = rec(key).t; if (!t || !Object.keys(t).length) return;
     const he = editEls(sheet), st = svgTexts(sheet);
@@ -252,7 +253,7 @@ export function initAnnotations(root, store) {
       if (k[0] === 'E' && he[i]) { he[i].innerText = v; he[i].classList.add('annchg'); }
       if (k[0] === 'S' && st[i]) {
         const el = st[i], g = el.closest('svg.co g');
-        if (!String(v).trim() && g) { g.style.display = 'none'; const L = calloutEls(sheet), j = L.groups.indexOf(g); if (L.lines[j]) L.lines[j].style.display = 'none'; continue; }
+        if (!String(v).trim() && g && !el.classList.contains('x2')) { g.style.display = 'none'; const L = calloutEls(sheet), j = L.groups.indexOf(g); if (L.lines[j]) L.lines[j].style.display = 'none'; continue; }
         el.textContent = v;
       }
     }
@@ -274,11 +275,11 @@ export function initAnnotations(root, store) {
     }
     const st = svgTexts(sheet), j = st.indexOf(el);
     if (j < 0) return false;
-    const co = !!el.closest('svg.co');
-    const v = prompt(co ? 'Номер выноски (пусто — убрать выноску)' : 'Текст на чертеже', el.textContent);
+    const co = !!el.closest('svg.co'), sub = el.classList.contains('x2');
+    const v = prompt(sub ? 'Надпись выноски (пусто — убрать надпись)' : co ? 'Номер выноски (пусто — убрать выноску)' : 'Текст на чертеже', el.textContent);
     if (v == null) return true;
     rec(key).t['S' + j] = v.trim(); save();
-    if (!v.trim() && !co) rec(key).t['S' + j] = el.textContent;     // подпись размера пустой не оставляем
+    if (!v.trim() && !co && !sub) rec(key).t['S' + j] = el.textContent;     // подпись размера пустой не оставляем
     sheet.querySelectorAll('.annchg').forEach(x => x.classList.remove('annchg'));
     applyTexts(sheet, key); save();
     return true;
@@ -294,6 +295,10 @@ export function initAnnotations(root, store) {
     const x2 = +ln.dataset.x2 + px, y2 = +ln.dataset.y2 + py;
     ln.setAttribute('x2', x2.toFixed(2)); ln.setAttribute('y2', y2.toFixed(2));
     if (dt) { dt.setAttribute('cx', x2.toFixed(2)); dt.setAttribute('cy', y2.toFixed(2)); }
+    if (g.dataset.sh) {                                        // выноска с полкой: линия — от ближнего конца полки
+      const [a, b, y] = g.dataset.sh.split(' ').map(Number);
+      ln.setAttribute('x1', ((x2 < (a + b) / 2 + cx ? a : b) + cx).toFixed(2)); ln.setAttribute('y1', (y + cy).toFixed(2)); return;
+    }
     const c = g.querySelector('circle'); if (!c) return;
     const bx = +c.getAttribute('cx') + cx, by = +c.getAttribute('cy') + cy, rr = +c.getAttribute('r') || 0, L = Math.hypot(x2 - bx, y2 - by) || 1;
     ln.setAttribute('x1', (bx + (x2 - bx) / L * rr).toFixed(2)); ln.setAttribute('y1', (by + (y2 - by) / L * rr).toFixed(2));

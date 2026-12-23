@@ -319,6 +319,17 @@ export async function userTime(since) {
   }
   return out;
 }
+// Отчёт «Сервисы» (schema19.sql): отметка об открытии и строки отчёта (только админ; null — в базе ещё нет таблицы)
+export const rpcRaw = (name, args) => sb.rpc(name, args);
+export async function serviceUse(since) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('service_use').select('service,day,who,uid,n').gte('day', since).order('day').order('service').order('who').range(from, from + 999);
+    if (error) return null;
+    out.push(...(data || [])); if (!data || data.length < 1000) break;
+  }
+  return out;
+}
 export async function modelSizes() {
   const { data, error } = await sb.rpc('model_sizes');
   if (error) return null;
