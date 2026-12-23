@@ -3,6 +3,8 @@
 // переживают перестройку чертежа и попадают в печать. Ввод — только в режиме редактирования.
 // Координаты — в процентах листа (.sc-sheet), чтобы совпадать на экране и в печати (PDF).
 
+import { initSheetDims } from './sheetdims.js';
+
 const uid = () => Math.random().toString(36).slice(2, 9);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -72,6 +74,7 @@ export function initAnnotations(root, store) {
   bar.className = 'annbar noprint';
   bar.innerHTML = `
     <button type="button" data-a="edit" class="annedit">✎ Редактировать</button>
+    <button type="button" data-a="dims0" class="anndim0" title="Вернуть на место все передвинутые размеры" hidden>↺ Размеры на место</button>
     <div class="anntools" hidden>
       <button type="button" data-a="text">＋ Текст</button>
       <button type="button" data-a="img">＋ Картинка</button>
@@ -108,6 +111,7 @@ export function initAnnotations(root, store) {
     }
     const a = b.dataset.a;
     if (a === 'edit') return setEditing(!editing);
+    if (a === 'dims0') return dims.reset();
     if (a === 'text') return addText();
     if (a === 'lead') return addLead();
     if (a === 'dim') return addDim();
@@ -301,6 +305,9 @@ export function initAnnotations(root, store) {
     const m = rec(key).m; if (!m) return;
     const done = new Set(); for (const k of Object.keys(m)) { if (!/^[CD]/.test(k)) continue; const i = +k.slice(1); if (!done.has(i)) { done.add(i); moveCallout(sheet, i, key); } }
     const mv = movables(sheet);
+    for (const D of dims.list()) {                             // раньше размеры хранились по порядковому номеру
+      if (D.sheet !== sheet) continue; const g = 'G' + mv.indexOf(D.g); if (!m[g]) continue; if (!m[D.mk]) m[D.mk] = m[g]; delete m[g];
+    }
     for (const k of Object.keys(m)) { if (!/^G/.test(k)) continue; const el = mv[+k.slice(1)]; if (el) shiftEl(el, m[k]); }
   }
   // п.17 размеры на листе тоже двигаются: группа размера (g.dmg) или отдельная надпись в SVG (кроме выносок)
@@ -322,7 +329,9 @@ export function initAnnotations(root, store) {
     rec(key).c['T' + i] = color; save(); applyColors(sheet, key);
   }
 
-  const renderAll = () => sheets.forEach((s, i) => { const k = keyOf(s, i); renderSheet(s, k); try { applyTexts(s, k); applyMoves(s, k); } catch (e) { console.warn('ann texts', e); } });
+  const bar0 = bar.querySelector('.anndim0');
+  const dims = initSheetDims(root, sheets, { rec, keyOf, save, editing: () => editing, onChange: () => { bar0.hidden = !dims.count(); } });
+  const renderAll = () => { sheets.forEach((s, i) => { const k = keyOf(s, i); renderSheet(s, k); try { applyTexts(s, k); applyMoves(s, k); } catch (e) { console.warn('ann texts', e); } }); dims.apply(); bar0.hidden = !dims.count(); };
 
   // ---------- выбор / свойства пометок ----------
   const markEl = s => s && s.el && (s.a.t === 'lead' || s.a.t === 'dim' ? (s.el.querySelector('.annlab') || s.el) : s.el);
@@ -392,7 +401,7 @@ export function initAnnotations(root, store) {
       return;
     }
     const mvEl = !obj && !tip && !res && (e.target.closest('svg:not(.co) g.dmg') || e.target.closest('svg:not(.co) text'));
-    if (mvEl && mvEl.ownerSVGElement) {                        // тащим размер (или надпись) чертежа
+    if (mvEl && mvEl.ownerSVGElement && !dims.has(mvEl)) {                        // тащим размер (или надпись) чертежа
       const sheet = mvEl.closest('.sc-sheet'); if (!sheet) return;
       const key = keyOf(sheet, sheets.indexOf(sheet)), svg = mvEl.ownerSVGElement, j = movables(sheet).indexOf(mvEl); if (j < 0) return;
       const M = svg.getScreenCTM(); if (!M) return;

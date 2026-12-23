@@ -20,6 +20,7 @@ function shift(el, dx, dy) {
   const nb = `translate(${dx.toFixed(2)} ${dy.toFixed(2)}) ${base}`.trim();
   if (el.dataset.tf0 != null) el.dataset.tf0 = nb;
   el.setAttribute('transform', (user + nb).trim());
+  el.dataset.dc = `${dx.toFixed(2)} ${dy.toFixed(2)}`;        // sheetdims.js: с этого места размер потянут рукой
 }
 
 export function declutter(sheet) {
@@ -38,9 +39,10 @@ export function declutter(sheet) {
     const g = t.closest('g.dmg');
     items.push({ el: g || t, t, r, svg: t.ownerSVGElement });
   }
-  const placed = [];
+  const placed = items.filter(it => it.el.dataset.um).map(it => it.r);   // размер поставлен рукой — не трогаем, остальные обходят его
   let moved = 0;
   for (const it of items) {
+    if (it.el.dataset.um) continue;
     const busy = r => placed.some(p => hit(r, p)) || obst.some(o => hit(r, o));
     if (!busy(it.r)) { placed.push(it.r); continue; }
     const w = it.r.right - it.r.left, h = it.r.bottom - it.r.top, vert = h > w * 1.3;   // повёрнутая надпись — двигаем поперёк неё

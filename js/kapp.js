@@ -45,6 +45,7 @@ const I = {
   cross: SVG('<path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>'),
   tour: SVG('<circle cx="13" cy="4.5" r="2"/><path d="m9 21 2.5-6 3 2.5V21M11.5 15l1-6-4 2v3M12.5 9l2.5 3 3 .5"/>'),
   photo: SVG('<path d="M4 8h3.5L9 5.5h6L16.5 8H20a1.5 1.5 0 0 1 1.5 1.500V18a1.5 1.5 0 0 1-1.5 1.500H4A1.5 1.5 0 0 1 2.5 18V9.500A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.3" r="3.6"/>'),
+  door: SVG('<path d="M5 3h10v18H5z"/><path d="m15 5 4 1.500v11L15 19"/><path d="M12 11v2"/>'),
   up: SVG('<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>'),
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,6 +73,7 @@ export function start(hooks) {
 
 // Левый столбик в 3D: ключ, кнопка сайта, значок, подпись, полное название
 const SIDE = [
+  ['open', '#bOpen', I.door, 'Открыть', 'Открыть двери и ящики'],
   ['ruler', '#bRuler', I.ruler, 'Линейка', 'Линейка'],
   ['fac', '#bFacade', I.fac, 'Фасады', 'Скрыть фасады'],
   ['names', '#bNames', I.names, 'Блоки', 'Наименование блоков'],
@@ -306,6 +308,7 @@ function syncBar() {
   for (const [k, sel] of SIDE) {               // кнопка сайта скрыта (например, у клиента) — нет её и здесь
     const b = document.querySelector(`#kSide [data-k="${k}"]`), t = $(sel); if (!b) continue;
     b.hidden = !t || t.hidden;
+    if (k === 'open') { const n = b.querySelector('i'), v = H.viewer && H.viewer.opened ? 'Закрыть' : 'Открыть'; if (b.dataset.v !== v) { b.dataset.v = v; n.textContent = v; } }
     b.classList.toggle('on', k === 'ruler' ? !!(H.viewer && H.viewer.measuring) : !!t && t.classList.contains('on'));
   }
 }

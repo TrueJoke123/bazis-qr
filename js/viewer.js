@@ -1892,9 +1892,11 @@ export class Viewer {
     }
     const tick = (x, y) => line([x - fs * 0.35, y + fs * 0.35, x + fs * 0.35, y - fs * 0.35]);
     const yb = Yp(B.min.y) + fs * 2.2, xr = X(U1) + fs * 2.2, ym = Yp((B.min.y + B.max.y) / 2);
-    const dm = line([X(U0), yb, X(U1), yb]) + tick(X(U0), yb) + tick(X(U1), yb) + `<text x="${n1(X((U0 + U1) / 2))}" y="${n1(yb - fs * 0.3)}" font-size="${n1(fs)}">${Math.round(W)}</text>`
+    const e = ' class="ext"';
+    const dm = '<g class="dmg" data-o="0 1">' + line([X(U0), yb, X(U1), yb]) + tick(X(U0), yb) + tick(X(U1), yb) + `<text x="${n1(X((U0 + U1) / 2))}" y="${n1(yb - fs * 0.3)}" font-size="${n1(fs)}">${Math.round(W)}</text>`
+      + line([X(U0), Yp(B.min.y), X(U0), yb + fs * 0.6], e) + line([X(U1), Yp(B.min.y), X(U1), yb + fs * 0.6], e) + '</g><g class="dmg" data-o="1 0">'
       + line([xr, Yp(B.min.y), xr, Yp(Y1)]) + tick(xr, Yp(B.min.y)) + tick(xr, Yp(Y1)) + `<text x="${n1(xr - fs * 0.3)}" y="${n1(ym)}" font-size="${n1(fs)}" transform="rotate(-90 ${n1(xr - fs * 0.3)} ${n1(ym)})">${Math.round(H)}</text>`
-      + line([X(U0), Yp(B.min.y), X(U0), yb + fs * 0.6], ' class="ext"') + line([X(U1), Yp(B.min.y), X(U1), yb + fs * 0.6], ' class="ext"') + line([X(U1), Yp(B.min.y), xr + fs * 0.6, Yp(B.min.y)], ' class="ext"') + line([X(U1), Yp(Y1), xr + fs * 0.6, Yp(Y1)], ' class="ext"');
+      + line([X(U1), Yp(B.min.y), xr + fs * 0.6, Yp(B.min.y)], e) + line([X(U1), Yp(Y1), xr + fs * 0.6, Yp(Y1)], e) + '</g>';
     return { svg: `<svg class="fv" viewBox="0 0 ${n1(W + 2 * pad)} ${n1(H + 2 * pad)}" preserveAspectRatio="xMidYMid meet"><g class="fvb">${g}</g><g class="fvo">${d}</g><g class="fvd">${dm}</g><g class="fvt">${tx}</g></svg>` };
   }
 
@@ -1980,10 +1982,10 @@ export class Viewer {
     }
     // габариты: ширина снизу, высота справа
     const yb = +Yp(Y0) + fs * 2.2, xr = +X(U1) + fs * 2.2;
-    dm += `<line x1="${X(U0)}" y1="${yb}" x2="${X(U1)}" y2="${yb}"/>${tick(+X(U0), yb)}${tick(+X(U1), yb)}<text x="${((+X(U0) + +X(U1)) / 2).toFixed(1)}" y="${(yb - fs * 0.3).toFixed(1)}" font-size="${fs.toFixed(1)}">${r0(W)}</text>`;
-    dm += `<line class="ext" x1="${X(U0)}" y1="${Yp(Y0)}" x2="${X(U0)}" y2="${(yb + fs * 0.6).toFixed(1)}"/><line class="ext" x1="${X(U1)}" y1="${Yp(Y0)}" x2="${X(U1)}" y2="${(yb + fs * 0.6).toFixed(1)}"/>`;
-    dm += `<line x1="${xr}" y1="${Yp(Y0)}" x2="${xr}" y2="${Yp(Y1)}"/>${tick(xr, +Yp(Y0))}${tick(xr, +Yp(Y1))}<text x="${(xr - fs * 0.3).toFixed(1)}" y="${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)}" font-size="${fs.toFixed(1)}" transform="rotate(-90 ${(xr - fs * 0.3).toFixed(1)} ${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)})">${r0(H)}</text>`;
-    dm += `<line class="ext" x1="${X(U1)}" y1="${Yp(Y0)}" x2="${(xr + fs * 0.6).toFixed(1)}" y2="${Yp(Y0)}"/><line class="ext" x1="${X(U1)}" y1="${Yp(Y1)}" x2="${(xr + fs * 0.6).toFixed(1)}" y2="${Yp(Y1)}"/>`;
+    dm += `<g class="dmg" data-o="0 1"><line x1="${X(U0)}" y1="${yb}" x2="${X(U1)}" y2="${yb}"/>${tick(+X(U0), yb)}${tick(+X(U1), yb)}<text x="${((+X(U0) + +X(U1)) / 2).toFixed(1)}" y="${(yb - fs * 0.3).toFixed(1)}" font-size="${fs.toFixed(1)}">${r0(W)}</text>`;
+    dm += `<line class="ext" x1="${X(U0)}" y1="${Yp(Y0)}" x2="${X(U0)}" y2="${(yb + fs * 0.6).toFixed(1)}"/><line class="ext" x1="${X(U1)}" y1="${Yp(Y0)}" x2="${X(U1)}" y2="${(yb + fs * 0.6).toFixed(1)}"/></g>`;
+    dm += `<g class="dmg" data-o="1 0"><line x1="${xr}" y1="${Yp(Y0)}" x2="${xr}" y2="${Yp(Y1)}"/>${tick(xr, +Yp(Y0))}${tick(xr, +Yp(Y1))}<text x="${(xr - fs * 0.3).toFixed(1)}" y="${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)}" font-size="${fs.toFixed(1)}" transform="rotate(-90 ${(xr - fs * 0.3).toFixed(1)} ${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)})">${r0(H)}</text>`;
+    dm += `<line class="ext" x1="${X(U1)}" y1="${Yp(Y0)}" x2="${(xr + fs * 0.6).toFixed(1)}" y2="${Yp(Y0)}"/><line class="ext" x1="${X(U1)}" y1="${Yp(Y1)}" x2="${(xr + fs * 0.6).toFixed(1)}" y2="${Yp(Y1)}"/></g>`;
     const vw = W + 2 * m, vh = H + 2 * m;
     return { dims: dims.length, ratio: vh / vw, svg: `<svg class="fv" viewBox="0 0 ${vw.toFixed(1)} ${vh.toFixed(1)}" preserveAspectRatio="xMidYMid meet"><g class="fvb">${g}</g><g class="fvd">${dm}</g></svg>` };
   }

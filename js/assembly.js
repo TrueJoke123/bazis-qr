@@ -171,7 +171,7 @@ function dimsSvg(shot, vb) {
     const L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, ux = (B[0] - A[0]) / L, uy = (B[1] - A[1]) / L, tk = p => `<line x1="${n(p[0] - (ux + o[0]) * 0.6)}" y1="${n(p[1] - (uy + o[1]) * 0.6)}" x2="${n(p[0] + (ux + o[0]) * 0.6)}" y2="${n(p[1] + (uy + o[1]) * 0.6)}" class="s"/>`;
     const nx = Math.sin(g * Math.PI / 180), ny = -Math.cos(g * Math.PI / 180), up = nx * o[0] + ny * o[1] > 0, off = up ? 0.7 : 2.6;
     const x = (A[0] + B[0]) / 2 + o[0] * off, y = (A[1] + B[1]) / 2 + o[1] * off;
-    s += `<line class="s ext" x1="${n(a[0])}" y1="${n(a[1])}" x2="${n(a[0] + o[0] * e)}" y2="${n(a[1] + o[1] * e)}"/><line class="s ext" x1="${n(b[0])}" y1="${n(b[1])}" x2="${n(b[0] + o[0] * e)}" y2="${n(b[1] + o[1] * e)}"/><line x1="${n(A[0])}" y1="${n(A[1])}" x2="${n(B[0])}" y2="${n(B[1])}"/>${tk(A)}${tk(B)}<text x="${n(x)}" y="${n(y)}" font-size="2.5" transform="rotate(${n(g)} ${n(x)} ${n(y)})">${t}</text>`;
+    s += `<g class="dmg" data-o="${o[0]} ${o[1]}"><line class="s ext" x1="${n(a[0])}" y1="${n(a[1])}" x2="${n(a[0] + o[0] * e)}" y2="${n(a[1] + o[1] * e)}"/><line class="s ext" x1="${n(b[0])}" y1="${n(b[1])}" x2="${n(b[0] + o[0] * e)}" y2="${n(b[1] + o[1] * e)}"/><line class="dl" x1="${n(A[0])}" y1="${n(A[1])}" x2="${n(B[0])}" y2="${n(B[1])}"/>${tk(A)}${tk(B)}<text x="${n(x)}" y="${n(y)}" font-size="2.5" transform="rotate(${n(g)} ${n(x)} ${n(y)})">${t}</text></g>`;
   }
   return s ? `<svg class="vd" viewBox="${vb}" preserveAspectRatio="none">${s}</svg>` : '';
 }

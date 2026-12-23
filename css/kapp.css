@@ -41,6 +41,7 @@
   background: var(--glass); border: 1px solid var(--glass-line); color: var(--ink); backdrop-filter: blur(10px); box-shadow: var(--shadow); }
 .kapp .kside button svg { width: 24px; height: 24px; }
 .kapp .kside button[hidden] { display: none; }
+@media (max-height: 640px) { .kapp.k-3d #kSide { gap: 4px; } .kapp .kside button { height: 43px; } .kapp .kside button svg { width: 20px; height: 20px; } }
 .kapp .kside button i { font: 600 10.5px/1 var(--gost); font-style: normal; }
 .kapp .kside button.on, .kapp .kbar button.on { color: var(--kacc); border-color: color-mix(in srgb, var(--kacc) 60%, transparent); box-shadow: var(--glow, none); }
 .kapp.k-3d #kInfo { display: block; position: fixed; z-index: 56; left: 12px; right: 12px; bottom: calc(var(--kb) + 18px); text-align: center; color: var(--muted);
