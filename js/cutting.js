@@ -5,12 +5,18 @@
 import { esc, fmtL, edgesOf } from './model.js';
 import { initAnnotations } from './annotate.js';
 import { initSheetZoom } from './sheetzoom.js';
+import { initSheetNav } from './sheetnav.js';
 import { isCurved } from './drawing.js';
 import { cutSections } from './sections.js';
 import { isRoom, logoHtml } from './sheets.js';
 
-const DEF = { L: 2800, W: 2070, kerf: 4, trim: 10, rot: true, off: [], size: {}, mrot: {}, prot: {}, dir: 'both', sdir: {} };
-const load = () => { let c; try { c = { ...DEF, ...(JSON.parse(localStorage.getItem('bqr-cut')) || {}) }; } catch { c = { ...DEF }; } c.mrot = { ...(c.mrot || {}) }; c.prot = { ...(c.prot || {}) }; c.sdir = { ...(c.sdir || {}) }; c.size = { ...(c.size || {}) }; c.off = [...(c.off || [])]; return c; };
+const DEF = { L: 2800, W: 2070, kerf: 4, trim: 10, rot: true, off: [], size: {}, mrot: {}, prot: {}, dir: 'both', sdir: {}, vis: {} };
+// Вид карт кроя
+const VIS = { fill: 'mat', color: '#dbeafe', mc: {}, line: '#333333', lw: 2.5, ld: '', text: '#111111', scr: 'diag', scrC: '#c7c7c7', scrB: '#ffffff', off: 'back', offC: '#86b892', offB: '#f1faf3', edge: 'stripe', edgeC: '#c4101f', edgeW: 1 };
+const HATCH = [['diag', 'Косая ╱'], ['back', 'Косая ╲'], ['cross', 'Сетка'], ['hor', 'Горизонтальная'], ['ver', 'Вертикальная'], ['dots', 'Точки'], ['none', 'Без штриховки']];
+const hatch = (id, type, col, bg) => { const l = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="6"/>`;
+  return `<pattern id="${id}" width="40" height="40" patternUnits="userSpaceOnUse"${/diag|cross/.test(type) ? ' patternTransform="rotate(45)"' : type === 'back' ? ' patternTransform="rotate(-45)"' : ''}><rect width="40" height="40" fill="${bg}"/>${type === 'none' ? '' : type === 'dots' ? `<circle cx="20" cy="20" r="5" fill="${col}"/>` : type === 'hor' ? l(0, 20, 40, 20) : l(20, 0, 20, 40) + (type === 'cross' ? l(0, 20, 40, 20) : '')}</pattern>`; };
+const load = () => { let c; try { c = { ...DEF, ...(JSON.parse(localStorage.getItem('bqr-cut')) || {}) }; } catch { c = { ...DEF }; } c.mrot = { ...(c.mrot || {}) }; c.prot = { ...(c.prot || {}) }; c.sdir = { ...(c.sdir || {}) }; c.vis = { ...VIS, ...(c.vis || {}) }; c.vis.mc = { ...(c.vis.mc || {}) }; c.size = { ...(c.size || {}) }; c.off = [...(c.off || [])]; return c; };
 const save = c => { try { localStorage.setItem('bqr-cut', JSON.stringify(c)); } catch { /* приватный режим */ } };
 const num = (v, a, b, d) => { v = +v; return isFinite(v) && v >= a && v <= b ? v : d; };
 const f1 = v => (Math.round(v * 10) / 10).toLocaleString('ru-RU');
@@ -46,6 +52,7 @@ function place(bin, n) {
   bin.free = out.filter((a, i) => a.w > 1 && a.h > 1 && !out.some((b, j) => j !== i && a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h && (j < i || a.w !== b.w || a.h !== b.h || a.x !== b.x || a.y !== b.y)));
 }
 // Ключ детали для ручного поворота
+export { edgeSides };
 export const pidOf = p => `${p.n ?? ''}|${p.L}|${p.W}|${p.t}`;
 // Положения детали: ручной поворот (cfg.prot) важнее общих настроек
 const orients = (it, cfg, k) => {
@@ -177,27 +184,32 @@ function edgeSides(p) {
   const out = new Set();
   for (const x of e) {
     const sd = x.side; if (!sd || !'btlr'.includes(sd)) continue;
-    out.add(longX ? sd : { l: 'b', r: 't', b: 'l', t: 'r' }[sd]);
+    out.add(longX ? sd : { l: 't', r: 'b', b: 'l', t: 'r' }[sd]);
   }
   return [...out];
 }
 const edgeTxt = p => { const e = edgeSides(p); if (!e.length) return ''; return e.map(x => x === 'b' || x === 't' ? 'Д' : 'Ш').sort().join(','); };
 function sheetSvg(bin, SL, SW, cfg, color) {
-  const t = cfg.trim, fs = Math.max(34, Math.min(SL, SW) * 0.032);
-  let s = `<svg class="cut-svg" viewBox="${-(fs * 1.4 + 10)} ${-(fs * 1.4 + 10)} ${SL + fs * 1.4 + 30} ${SW + fs * 1.4 + 30}" preserveAspectRatio="xMidYMid meet">
-    <defs><pattern id="cutHatch" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="40" stroke="#c7c7c7" stroke-width="6"/></pattern></defs>
+  const t = cfg.trim, fs = Math.max(34, Math.min(SL, SW) * 0.032), V = cfg.vis || VIS, dash = { dash: `${V.lw * 6} ${V.lw * 4}`, dot: `${V.lw * 1.2} ${V.lw * 2.4}` }[V.ld] || 'none';
+  let s = `<svg class="cut-svg" style="--cvl:${V.line};--cvw:${V.lw};--cvd:${dash};--cvt:${V.text};--cve:${V.edgeC}" viewBox="${-(fs * 1.4 + 10)} ${-(fs * 1.4 + 10)} ${SL + fs * 1.4 + 30} ${SW + fs * 1.4 + 30}" preserveAspectRatio="xMidYMid meet">
+    <defs>${hatch('cutHatch', V.scr, V.scrC, V.scrB)}${hatch('cutOff', V.off, V.offC, V.offB)}</defs>
     <rect class="cut-sheet" x="0" y="0" width="${SL}" height="${SW}" fill="url(#cutHatch)"/>`;
+  for (const o of bin.off || []) s += `<rect class="cut-offr" x="${t + o.x}" y="${t + o.y}" width="${o.w}" height="${o.h}" fill="url(#cutOff)"/>`;
   for (const u of bin.used) {
     const x = t + u.x, y = t + u.y, sz = `${fmtL(u.r ? u.W : u.L)}×${fmtL(u.r ? u.L : u.W)}`, f = Math.min(fs, u.h * 0.32, u.w / Math.max(4, sz.length) * 1.6);
     s += `<g data-pid="${esc(pidOf(u.p))}" data-r="${u.r ? 1 : 0}"><rect x="${x}" y="${y}" width="${u.w}" height="${u.h}" fill="${color}"/>`;
     // кромка: красная полоса вдоль кромлённой стороны (Д — длинные, Ш — короткие)
-    const ew = Math.max(9, fs * 0.26), side = edgeSides(u.p);
-    const seg = (x1, y1, x2, y2) => `<line class="cut-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${ew}"/><line class="cut-edge2" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${ew * 0.42}" stroke-dasharray="${ew * 1.6} ${ew * 1.6}"/>`;
+    const ew = Math.max(9, fs * 0.26) * (V.edgeW || 1), side = edgeSides(u.p);
+    const seg = (x1, y1, x2, y2) => V.edge === 'none' || V.edge === 'text' ? '' : V.edge === 'line' || V.edge === 'dash' ? `<line class="cut-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${ew * 0.7}"${V.edge === 'dash' ? ` stroke-dasharray="${ew * 2.4} ${ew * 1.4}"` : ''}/>` : `<line class="cut-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${ew}"/><line class="cut-edge2" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${ew * 0.42}" stroke-dasharray="${ew * 1.6} ${ew * 1.6}"/>`;
     const o = ew / 2, X0 = x + o, X1 = x + u.w - o, Y0 = y + o, Y1 = y + u.h - o;
     for (const sd of side) {
-      const q = u.r ? { b: 'R', t: 'L', l: 'T', r: 'B' }[sd] : { b: 'B', t: 'T', l: 'L', r: 'R' }[sd];
+      const q = u.r ? { b: 'R', t: 'L', l: 'B', r: 'T' }[sd] : { b: 'B', t: 'T', l: 'L', r: 'R' }[sd];
       if (q === 'B') s += seg(X0, Y1, X1, Y1); else if (q === 'T') s += seg(X0, Y0, X1, Y0);
       else if (q === 'L') s += seg(X0, Y0, X0, Y1); else if (q === 'R') s += seg(X1, Y0, X1, Y1);
+    }
+    if (V.edge === 'text' && side.length) for (const sd of side) {   // буквой «К» у кромлёной стороны
+      const q = u.r ? { b: 'R', t: 'L', l: 'B', r: 'T' }[sd] : { b: 'B', t: 'T', l: 'L', r: 'R' }[sd], z = Math.min(fs * 0.7, u.h * 0.2, u.w * 0.2);
+      s += `<text class="cut-edget" font-size="${z.toFixed(0)}" x="${q === 'L' ? x + z * 0.6 : q === 'R' ? x + u.w - z * 0.6 : x + u.w / 2}" y="${q === 'T' ? y + z * 0.95 : q === 'B' ? y + u.h - z * 0.2 : y + u.h / 2 + z * 0.35}">К</text>`;
     }
     if (f >= 10) s += `<text x="${x + u.w / 2}" y="${y + u.h / 2 - f * 0.15}" font-size="${f.toFixed(0)}">№${esc(u.p.n ?? '')}</text><text x="${x + u.w / 2}" y="${y + u.h / 2 + f * 0.95}" font-size="${(f * 0.8).toFixed(0)}">${sz}</text>`;
     const fg = figOf(u.p);
@@ -212,6 +224,16 @@ function sheetSvg(bin, SL, SW, cfg, color) {
   return s + `<text class="cut-dim" x="${SL / 2}" y="${-fs * 0.35}" font-size="${fs}">${SL}</text><text class="cut-dim" x="${-fs * 0.35}" y="${SW / 2}" font-size="${fs}" transform="rotate(-90 ${-fs * 0.35} ${SW / 2})">${SW}</text></svg>`;
 }
 
+function visHtml(v) {
+  const sel = (k, a) => `<select data-v="${k}">${a.map(([x, n]) => `<option value="${x}"${String(v[k]) === x ? ' selected' : ''}>${n}</option>`).join('')}</select>`, col = k => `<input type="color" data-v="${k}" value="${v[k]}">`;
+  return `<div class="row"><label>Заливка деталей ${sel('fill', [['mat', 'по материалам'], ['one', 'одним цветом'], ['none', 'без заливки']])}</label>${v.fill === 'one' ? `<label>Цвет ${col('color')}</label>` : ''}
+      <label>Линии ${col('line')}</label><label>Толщина ${sel('lw', [['1.5', 'тонкая'], ['2.5', 'обычная'], ['5', 'толстая'], ['9', 'очень толстая']])}</label><label>Тип ${sel('ld', [['', 'сплошная'], ['dash', 'штриховая'], ['dot', 'точечная']])}</label><label>Текст ${col('text')}</label></div>
+    <div class="row"><label>Остатки ${sel('off', HATCH)}</label><label>штрих ${col('offC')}</label><label>фон ${col('offB')}</label></div>
+    <div class="row"><label>Обрезки ${sel('scr', HATCH)}</label><label>штрих ${col('scrC')}</label><label>фон ${col('scrB')}</label></div>
+    <div class="row"><label>Кромка на деталях ${sel('edge', [['stripe', 'полоса с пунктиром'], ['line', 'сплошная линия'], ['dash', 'штриховая линия'], ['text', 'буква «К»'], ['none', 'не показывать']])}</label><label>цвет ${col('edgeC')}</label><label>ширина ${sel('edgeW', [['0.6', 'узкая'], ['1', 'обычная'], ['1.6', 'широкая']])}</label>
+      <button data-vr>Вернуть обычный вид</button></div>`;
+}
+const opened = new Set();                              // раскрытые панели — чтобы перерисовка их не закрывала
 export function renderCutting(root, model, meta = {}) {
   const cfg = load();
   const parts = (model.own || []).filter(p => p.k === 'p' && (p._list || !isRoom(p)) && p.L > 0 && p.W > 0 && p.t > 0);
@@ -225,7 +247,7 @@ export function renderCutting(root, model, meta = {}) {
   const rotOf = k => (cfg.mrot && k in cfg.mrot) ? !!cfg.mrot[k] : !!cfg.rot;
   const sizeOf = k => { const s = cfg.size[k]; return s && s.L > 0 && s.W > 0 ? s : { L: cfg.L, W: cfg.W }; };
   const date = new Date().toLocaleDateString('ru-RU');
-  const res = keys.filter(k => !cfg.off.includes(k)).map((k, gi) => { const s = sizeOf(k); return { k, s, color: COLORS[gi % COLORS.length], rot: rotOf(k), ...nestSeq(groups.get(k), { ...cfg, rot: rotOf(k) }, s.L, s.W, k) }; });
+  const res = keys.filter(k => !cfg.off.includes(k)).map((k, gi) => { const s = sizeOf(k); return { k, s, color: cfg.vis.fill === 'none' ? '#ffffff' : cfg.vis.fill === 'one' ? cfg.vis.color : cfg.vis.mc[k] || COLORS[gi % COLORS.length], rot: rotOf(k), ...nestSeq(groups.get(k), { ...cfg, rot: rotOf(k) }, s.L, s.W, k) }; });
   for (const r of res) for (const b of r.bins) { b.off = offcuts(b, r.s.L, r.s.W, cfg); b.edge = b.used.reduce((a, u) => a + edgeLen(u), 0) / 1000; b.cut = cutLen(b, cfg.kerf); }
   const total = res.reduce((a, r) => a + r.bins.length, 0) + 1;
   const head = (n, title, sub) => `<div class="sc-head sc-asm"><div class="sc-l">${logoHtml(meta.logo || 'base')}</div><h1>${esc(title)}</h1><div class="sc-r"><div class="sc-meta">лист ${n} из ${total} · ${date}<br>Карта раскроя</div></div></div><div class="sc-sub">${sub}</div>`;
@@ -264,8 +286,10 @@ export function renderCutting(root, model, meta = {}) {
       <p class="muted" style="margin:4px 0">Щёлкните деталь на карте кроя — она повернётся на 90°; ещё щелчок — вернётся. Толстая полоса с белым пунктиром по краю детали — кромка (видна и в чёрно-белой печати).${Object.keys(cfg.prot || {}).length ? ` Повёрнуто вручную: ${Object.keys(cfg.prot).length} — <a href="#" id="cutProtReset">сбросить</a>.` : ''}</p>
       <div class="bl">${keys.map((k, i) => { const s = cfg.size[k]; return `<div><label class="chk"><input type="checkbox" data-m="${i}"${cfg.off.includes(k) ? '' : ' checked'}> ${esc(k)} (${groups.get(k).length} дет.)</label>
         <span class="muted">лист</span> <input type="number" data-sl="${i}" value="${s ? s.L : ''}" placeholder="${cfg.L}" style="width:72px"> × <input type="number" data-sw="${i}" value="${s ? s.W : ''}" placeholder="${cfg.W}" style="width:72px">
-        <label class="chk" title="Снимите, если у материала есть текстура и детали нельзя поворачивать"><input type="checkbox" data-mr="${i}"${rotOf(k) ? ' checked' : ''}> поворот</label></div>`; }).join('')}</div>
+        <label class="chk" title="Снимите, если у материала есть текстура и детали нельзя поворачивать"><input type="checkbox" data-mr="${i}"${rotOf(k) ? ' checked' : ''}> поворот</label>${cfg.vis.fill === 'mat' ? `<input type="color" data-mc="${i}" title="Цвет деталей этого материала" value="${cfg.vis.mc[k] || (res.find(r => r.k === k) || {}).color || '#dbeafe'}">` : ''}</div>`; }).join('')}</div>
       <button id="cutReset">Сбросить настройки</button></details>
+    <details class="asmset cutset cutvis noprint" data-o="vis"><summary>🎨 Вид карт кроя</summary>${visHtml(cfg.vis)}</details>
+    <details class="asmset cutset cncset noprint" data-o="cnc"><summary>⚙ ЧПУ: G-код (Nesting) и этикетки</summary><div class="cncbox"></div></details>
     <div class="cut-ann"><div class="sc cut">${pages.join('')}</div></div>`;
   const wrap = root.querySelector('.cut-ann');
   const akey = 'bqr-cut-ann:' + (model.name || '');
@@ -287,11 +311,23 @@ export function renderCutting(root, model, meta = {}) {
     save(cfg); const y = scrollY; renderCutting(root, model, meta); scrollTo(0, y);
   });
   try { initSheetZoom(root, wrap.querySelector('.sc')); } catch (e) { console.warn('zoom', e); }
+  try { initSheetNav(wrap.querySelector('.sc')); } catch (e) { console.warn('nav', e); }
   const pr = root.querySelector('#cutProtReset'); if (pr) pr.onclick = e => { e.preventDefault(); cfg.prot = {}; save(cfg); renderCutting(root, model, meta); };
+  const again = () => { save(cfg); const y = scrollY, sc = root.closest('.page'), sy = sc ? sc.scrollTop : 0; renderCutting(root, model, meta); scrollTo(0, y); if (sc) sc.scrollTop = sy; };
+  root.querySelectorAll('details[data-o]').forEach(d => { d.ontoggle = () => { if (d.open) opened.add(d.dataset.o); else opened.delete(d.dataset.o); if (d.open && d.dataset.o === 'cnc') cnc(); }; if (opened.has(d.dataset.o)) d.open = true; });
+  let cncOn = false;
+  function cnc() {
+    if (cncOn) return; cncOn = true; const el = root.querySelector('.cncbox');
+    import('./cnc.js').then(m => m.cncPanel(el, { model, res, cfg, sides: edgeSides, partUrl: meta.partUrl, setKerf: v => { cfg.kerf = v; again(); } })).catch(e => { console.warn('cnc', e); el.innerHTML = '<p class="muted">Не загрузилось — обновите страницу.</p>'; });
+  }
+  const vb = root.querySelector('.cutvis');
+  vb.onchange = e => { const k = e.target.dataset.v; if (!k) return; cfg.vis[k] = /^(lw|edgeW)$/.test(k) ? +e.target.value : e.target.value; again(); };
+  vb.querySelector('[data-vr]').onclick = () => { cfg.vis = { ...VIS, mc: {} }; again(); };
   const set = root.querySelector('.asmset');
   set.onchange = e => {
     const t = e.target, d = t.dataset;
-    if (d.k === 'rot') { cfg.rot = t.checked; cfg.mrot = {}; }
+    if (d.mc) cfg.vis.mc[keys[+d.mc]] = t.value;
+    else if (d.k === 'rot') { cfg.rot = t.checked; cfg.mrot = {}; }
     else if (d.k === 'dir') cfg.dir = t.value;
     else if (d.mr) { const k = keys[+d.mr]; cfg.mrot = cfg.mrot || {}; if (t.checked === !!cfg.rot) delete cfg.mrot[k]; else cfg.mrot[k] = t.checked; }
     else if (d.k) cfg[d.k] = num(t.value, 0, 6000, DEF[d.k]);

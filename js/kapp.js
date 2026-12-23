@@ -90,6 +90,7 @@ function build() {
     <span class="ksp"></span><div id="kTick"></div>
     <button class="kb ksq" id="kSmeta" aria-label="Смета и детали">${I.doc}</button>
     <button class="kb ksq" id="kStyle" aria-label="Оформление: тема и цвета">${I.sun}</button>
+    <span class="kdt" id="kDocT" hidden><button class="kb ksq" data-k="edit" aria-label="Редактировать лист">✎</button><button class="kb ksq" data-k="-" aria-label="Уменьшить лист">－</button><button class="kb ksq" data-k="+" aria-label="Увеличить лист">＋</button></span>
     <button class="kb ksq" id="kShare" aria-label="Поделиться">${I.share}</button>
     <button class="kb ksq" id="kSearch" aria-label="Поиск">${I.search}</button>
     <span class="ksoc" id="kSoc"></span>`;
@@ -104,6 +105,10 @@ function build() {
   $('#kSmeta').onclick = () => H.showTab(H.isAdmin() ? 'smeta' : 'parts');
   $('#kStyle').onclick = openStyle;
   $('#kShare').onclick = () => click('#shareBtn');
+  $('#kDocT').onclick = e => {                            // те же кнопки, что на листе сайта, — рядом с «Поделиться»
+    const b = e.target.closest('[data-k]'), t = b && docTab(); if (!t) return;
+    const x = t.querySelector(b.dataset.k === 'edit' ? '.annedit' : `.szoom [data-z="${b.dataset.k}"]`); if (x) x.click(); sync();
+  };
   $('#kMenu').onclick = navMenu;
   redrawTicker();
   $('#kSearch').onclick = () => {
@@ -143,7 +148,10 @@ function build() {
     const k = b.dataset.b;
     if (k === 'works') {                       // модели этой же папки; нет списка (чужая ссылка, одна модель) — страница «Мои работы»
       if (root.classList.contains('k-wks')) return PANELS.works.off();
-      if (!$('#wbList') || !$('#wbList').children.length) { location.href = './?my=1'; return; }
+      if (!$('#wbList') || !$('#wbList').children.length) {   // чужая ссылка или список ещё грузится — свои модели здесь же
+        if (!H.loadWorks) { location.href = './?my=1'; return; }
+        b.classList.add('on'); H.loadWorks().then(ok => { b.classList.remove('on'); if (!ok) location.href = './?my=1'; else if (!root.classList.contains('k-wks')) b.click(); }); return;
+      }
       if ($('#worksBar').hidden) click('#wbShow');
       root.classList.add('k-wks');
       const cur = $('#wbList .on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
@@ -248,6 +256,7 @@ function syncTop() {
 
 // Какой экран сейчас: 3D модели, документы модели (смета, детали…), главная / «Мои работы».
 const visible = el => el && !el.hidden;
+const docTab = () => [...document.querySelectorAll('[id^="tab-"]')].find(t => !t.hidden && t.querySelector('.annbar'));
 const in3d = () => !!H.model && visible($('#tab-3d'));
 const inDocs = () => !!H.model && !in3d() && !visible($('#home'));
 
@@ -262,6 +271,8 @@ function sync() {
   $('#kSmeta').hidden = !d3 || H.client;   // ссылка для клиента — только 3D
   $('#kStyle').hidden = !d3;
   $('#kShare').hidden = !(d3 || docs) || !visible($('#shareBtn'));
+  { const t = docs && docTab(), e = t && t.querySelector('.annedit'); $('#kDocT').hidden = !t; root.classList.toggle('k-dtools', !!t);
+    const b = $('#kDocT [data-k="edit"]'); b.classList.toggle('on', !!e && e.classList.contains('on')); b.textContent = b.classList.contains('on') ? '✓' : '✎'; }
   $('#kSearch').hidden = !(works || (docs && H.tab === 'parts'));
   $('#kSoc').hidden = !home;
   syncTop();

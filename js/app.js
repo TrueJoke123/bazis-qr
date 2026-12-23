@@ -1,3 +1,4 @@
+import * as cloudSet from './cloudset.js';
 import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl, kitText } from './model.js';
 import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
@@ -13,6 +14,8 @@ import { drillSheet, hasDrill } from './drill.js';
 import * as TK from './ticker.js';
 import { renderCutting } from './cutting.js';
 import { cutListPage } from './cutlist.js';
+import { hingePage } from './hinge.js';
+import { pdfPage } from './pdfmerge.js';
 import { roomPage } from './room.js';
 try { TK.startTicker(); } catch (e) { console.warn('ticker', e); }
 // Приложение (PWA, п.1): сервис-воркер и кнопка «Установить приложение», когда браузер это разрешает
@@ -178,9 +181,15 @@ addEventListener('keydown', e => {
 // ------------------------------------------------------------ аккаунт (Supabase)
 // Вход по логину + пароль. Почта по желанию (нужна только для восстановления пароля).
 // Профиль хранится в бэкенде; здесь — тонкая обёртка над js/backend.js.
+// Настройки из аккаунта (cloudset.js): если на другом устройстве их меняли, страница при открытии тихо перезагрузится.
+let touched = false, first = true;
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { touched = true; }, { once: true, capture: true });
 async function refreshMe() {
   try { me = await api.myProfile(); } catch { me = null; }
   if (me) api.sessionAlive().then(ok => { if (!ok) { me = null; updateAcc(); toast('На этом устройстве выполнен выход из аккаунта', 5000); } }).catch(() => {});
+  const boot = first; first = false;
+  if (me && !params.get('skp')) cloudSet.start(api, me.id, { apply: () => !boot || !touched, done: () => { if (boot) location.reload(); else applyStyle(); } });
+  else cloudSet.stop();
   if (me) try { api.joinPresence(me); } catch { /* realtime недоступен */ }
   updateAcc();
   { const br = $('#bRender'); if (br) br.hidden = !(viewer && viewer.setRender); }
@@ -893,6 +902,7 @@ async function programsPage() {
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${admin ? 'Добавляют и меняют только администраторы' : 'KONTUR'}</small><h1>Скачать программы</h1></div><span class="sp"></span>
       ${admin ? `<button class="btn grad sm" id="prAdd">＋ <span>Добавить программу</span></button>` : ''}</div>
     <div class="slist">${ANDROID_CARD}${list.map(card).join('')}</div></div>`;
+  seenNow('programs');
   if (admin) $('#prAdd').onclick = () => programEdit({ visible: true });
   $('#home').querySelector('.slist').onclick = async e => {
     const t = e.target.closest('[data-dl],[data-ed],[data-rm]'); if (!t) return;
@@ -965,16 +975,37 @@ async function feedInit() {
   more();
 }
 
+// «Полезное»: инструменты, которым модель не нужна
+const HINGE_IC = '<svg viewBox="0 0 24 24"><path d="M5 3h6v18H5zM11 7h5a3 3 0 0 1 0 6h-5M8 7v.01M8 17v.01"/></svg>', PDF_IC = '<svg viewBox="0 0 24 24"><path d="M8 3h8l4 4v10H8zM16 3v4h4M4 7v14h12"/></svg>';
+const usefulHtml = admin => {
+  const tile = (id, ic, t, s, href) => `<a class="stile" href="${href}" id="${id}">${ic}<b>${t}</b><span>${s}</span></a>`;
+  return `<section class="usec"><h2>Полезное</h2><div class="stiles">
+      ${tile('stHinge', HINGE_IC, 'Расчёт количества петель', 'Сколько петель нужно фасаду и где сверлить чашки', './?hinge=1')}
+      ${tile('stPdf', PDF_IC, 'Объединить PDF', 'Несколько PDF и картинок — в один файл', './?pdf=1')}
+      ${tile('stCut', ICON.cut, 'Раскрой листового материала', 'Список деталей или Excel — карты раскроя, программы для ЧПУ', './?cut=1')}
+      ${tile('stProg', ICON.down, 'Скачать программы', 'Программы и дополнения для работы — скачать бесплатно', './?programs=1')}
+      ${admin ? tile('stScr', ICON.down, 'Скрипты', 'Бесплатные и платные скрипты для Базиса, заказ своего (пока видят только админы)', './?scripts=1') : ''}
+      ${tile('stRoom', ICON.room, 'Замеры помещения', 'План комнаты руками или из DXF Leica DISTO, проёмы, развёртки стен', './?room=1')}
+      ${tile('stKromka', ICON.cab, 'Калькулятор кромки', 'Сколько метров кромки осталось в бухте и хватит ли на заказ', 'kromka.html')}
+    </div></section>`;
+};
+// «+N» на плитке: файлы, добавленные после последнего захода в раздел; зашли — счётчик гаснет
+const seenNow = k => LS.set('bqr-seen-' + k, new Date().toISOString());
+function plusBadges(admin) {
+  const put = (id, k, list) => {
+    const t = $('#' + id), s = LS.get('bqr-seen-' + k) || '', n = (list || []).filter(x => x.visible !== false && (!s || new Date(x.updated_at || x.created_at) > new Date(s))).length;
+    if (!t || !n) return; t.classList.add('plus'); t.insertAdjacentHTML('beforeend', `<i class="pbdg" title="Новых файлов: ${n}">+${n}</i>`);
+  };
+  api.listPrograms().then(l => put('stProg', 'programs', l)).catch(() => {});
+  if (admin) api.listScripts().then(l => put('stScr', 'scripts', l)).catch(() => {});
+}
 function landing() {
   applyStyle();
   $('#home').innerHTML = withFeed(`<div class="hero">
     ${heroLogo()}
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
     <p class="lead">Выгрузите модель скриптом KONTUR — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
-    <p><a class="btn ghost big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a>
-      <a class="btn ghost big" href="kromka.html" title="Онлайн-сервис: сколько метров кромки осталось в бухте">${ICON.cab}<span>Калькулятор кромки</span></a>
-      <a class="btn ghost big" href="./?cut=1" title="Список деталей или файл Excel — карты раскроя">${ICON.cut}<span>Раскрой листового материала</span></a>
-      <a class="btn ghost big" href="./?room=1" title="План комнаты, проёмы, развёртки стен, DXF Leica DISTO">${ICON.room}<span>Замеры помещения</span></a></p>
+    <p><a class="btn ghost big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a></p>
     <p class="hint"><a href="prosmotr-bazis.html">Онлайн-просмотрщик для Базис-Мебельщика: как это работает</a></p>
     <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
       <p class="hint">Нет аккаунта? Нажмите «Регистрация». Аккаунт также создаёт скрипт KONTUR в Базисе после выгрузки.</p></div>
@@ -987,7 +1018,8 @@ function landing() {
       <div class="feat" style="animation-delay:.2s"><span class="ic">${ICON.cube}</span><b>3D как в Базисе</b><span>Текстуры и цвета материалов, выборки на фасадах, зеркала, режим «Рентген».</span></div>
       <div class="feat" style="animation-delay:.28s"><span class="ic">${ICON.share}</span><b>Ссылка для клиента</b><span>QR-картинка и ссылка: клиент крутит модель на телефоне без лишних деталей.</span></div>
       <div class="feat" style="animation-delay:.36s"><span class="ic">${ICON.qr}</span><b>Бирки и чек-лист</b><span>QR на каждую деталь, чертёж с присадкой, сборка по сканеру.</span></div>
-    </div>${COOP_HTML}</div>`);
+    </div>${usefulHtml(false)}${COOP_HTML}</div>`);
+  plusBadges(false);
   bindAuth($('#home'), () => { location.href = './'; });
   mountOrbs($('#home')); coopInit(); feedInit();
   setTimeout(() => { if (!$('#home').hidden) startTour(HOME_STEPS, { key: 'kontur-tour-home' }); }, 1200);
@@ -1003,7 +1035,7 @@ function startPage() {
   $('#home').innerHTML = withFeed(`<div class="hero start">
     ${heroLogo()}
     <h1>Здравствуйте, <b>${esc(me.first_name || me.display_name || me.login)}</b></h1>
-    <p class="lead">Мебель из Базиса и PRO100 в 3D: ссылки и QR для клиентов, детали, чертежи, бирки и сборка для цеха.</p>
+    <p class="lead">Мебель из Базис мебельщика, PRO100, SketchUp в 3D: ссылки и QR для клиентов, детали, чертежи, бирки и сборка для цеха</p>
     <div class="stiles">
       ${tile('stWorks', ICON.list, 'Мои работы', 'Все ваши модели: открыть, поделиться, удалить', './?my=1')}
       ${tile('stBazis', ICON.down, 'Загрузить из Базиса', 'Скачать скрипт KONTUR и выгрузить модель одним запуском', '')}
@@ -1013,14 +1045,9 @@ function startPage() {
       ${tile('stOpen', ICON.qr, 'Открыть по ссылке', 'Вставьте ссылку на модель или код из QR', '')}
       ${tile('stBrand', ICON.user, 'Профиль и бренд', 'Логотип и название — в ссылках для клиентов', '')}
       ${tile('stHelp', ICON.cube, 'Справка', 'Как пользоваться 3D-просмотрщиком', '')}
-      ${tile('stProg', ICON.down, 'Скачать программы', 'Программы и дополнения для работы — скачать бесплатно', './?programs=1')}
-      ${tile('stCut', ICON.cut, 'Раскрой листового материала', 'Свой список деталей или файл Excel — карты раскроя и выгрузка в Базис-Раскрой', './?cut=1')}
-      ${tile('stRoom', ICON.room, 'Замеры помещения', 'План комнаты руками или из DXF Leica DISTO, проёмы, развёртки стен', './?room=1')}
-      ${tile('stKromka', ICON.cab, 'Калькулятор кромки', 'Онлайн: сколько метров кромки осталось в бухте и хватит ли на заказ', 'kromka.html')}
-      ${admin ? tile('stScr', ICON.down, 'Скрипты', 'Бесплатные и платные скрипты для Базиса, заказ своего (пока видят только админы)', './?scripts=1') : ''}
       ${admin ? tile('stAdm', ICON.list, 'Управление', 'Пользователи, модели, поддержка (админ)', './?admin=1') : ''}
-    </div>${COOP_HTML}</div>`);
-  mountOrbs($('#home')); coopInit(); feedInit();
+    </div>${usefulHtml(admin)}${COOP_HTML}</div>`);
+  mountOrbs($('#home')); coopInit(); feedInit(); plusBadges(admin);
   $('#stBazis').onclick = () => dialog(`<h2>Загрузка из Базиса</h2>
     <ol class="steps"><li>Скачайте скрипт и положите его в папку скриптов Базиса.</li><li>Откройте модель в Базисе и запустите скрипт «KONTUR_Выгрузка».</li><li>Войдите в аккаунт — модель появится в «Мои работы». Новые версии скрипт ставит сам.</li></ol>
     <p><a class="btn grad big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт</span></a></p>`);
@@ -1054,6 +1081,7 @@ async function scriptsPage() {
   try { [list, orders, users] = await Promise.all([api.listScripts(), api.listOrders(), api.listUsers().catch(() => [])]); }
   catch (x) { fail = dbErr(x); }
   if (fail) { $('#home').innerHTML = `<div class="doc"><h1>Скрипты</h1><p class="muted">Раздел ещё не включён на сервере: нужно выполнить backend/schema5.sql в Supabase → SQL Editor.</p></div>`; return; }
+  seenNow('scripts');
   const who = Object.fromEntries(users.map(u => [u.id, u.first_name ? u.first_name + ' (' + u.login + ')' : u.login]));
   const free = list.filter(x => x.kind === 'free'), paid = list.filter(x => x.kind === 'paid');
   const fresh = orders.filter(o => o.status === 'new').length;
@@ -1170,7 +1198,7 @@ async function myWorks() {
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
   const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «KONTUR_Выгрузка».';
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
-      <span class="muted">${list.length} мод.</span><span class="sp"></span><a class="btn ghost sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a><button class="btn sm" id="fileBtn" title="Загрузить файл модели с компьютера: .json KONTUR, .dae, .obj, .glb">${ICON.down}<span>Загрузить файл</span></button><button class="btn ghost sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button><button class="btn ghost sm" id="skpBtn" title="Загрузить модель из SketchUp (экспорт COLLADA .dae)">${ICON.cube}<span>Из SketchUp</span></button>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
+      <span class="muted">${list.length} мод.</span><span class="sp"></span><span class="upbox"><a class="btn sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a></span><span class="upbox"><button class="btn sm" id="fileBtn" title="Загрузить файл модели с компьютера: .json KONTUR, .dae, .obj, .glb">${ICON.down}<span>Загрузить файл</span></button></span><span class="upbox"><button class="btn sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button></span><span class="upbox"><button class="btn sm" id="skpBtn" title="Загрузить модель из SketchUp (экспорт COLLADA .dae)">${ICON.cube}<span>Из SketchUp</span></button></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${tabs}
     ${list.length ? (worksTab === 'mine' ? '<div class="pfwrap"><div class="pfmain"><div class="mlist" id="mGrid"></div></div><aside class="pfcol" id="pfCol"></aside></div>' : '<div class="mlist" id="mGrid"></div>') : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
   const pfx = worksTab === 'mine' && list.length ? portfolioCol(mine) : null;
@@ -1507,6 +1535,7 @@ async function saveKonturJson(file, prog) {
   location.href = './?id=' + row.id;
 }
 async function saveAnyFile(list, prog) {
+  if (me && me.paused && me.role !== 'admin') throw new Error('Загрузка моделей приостановлена администратором. Уже загруженные модели доступны.');
   const has = re => list.find(f => re.test(f.name));
   const js = has(/\.json$/i);
   if (js) return saveKonturJson(js, prog);
@@ -1864,7 +1893,7 @@ function showTab(t) {
     toggle: (ns, on) => { const c = store.get(ckKey(), {}); for (const n of ns) { if (on) c[n] = Date.now(); else delete c[n]; } store.set(ckKey(), c); if (current === 'check') refreshCheck(); },
   } });
   if (t === 'glass' || t === 'mirror') renderBlank($('#tab-' + t), model, t, blankCtx());
-  if (t === 'cut') renderCutting($('#tab-cut'), model, { logo: drawLogo() });
+  if (t === 'cut') renderCutting($('#tab-cut'), model, { logo: drawLogo(), partUrl });
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
   history.replaceState(null, '', u);
@@ -2575,6 +2604,13 @@ async function openModel(id, opts = {}) {
     br.onclick = () => openPhotoRender();
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
+  // ссылка ...&mark=glass|mirror (QR на бланке стекла и зеркал): детали бланка оранжевые, остальное полупрозрачное
+  if (/^(glass|mirror)$/.test(params.get('mark') || '')) import('./sheets.js').then(m => {
+    const k = params.get('mark'), set = new Set(model.parts.filter(p => m.kindOf(model, p) === k)); if (!set.size) return;
+    viewer.mark = set; viewer.applyVisibility();
+    const b = document.createElement('button'); b.className = 'markchip'; b.innerHTML = `<i></i>${k === 'glass' ? 'Стекло' : 'Зеркала'}: ${set.size} шт. <span>✕</span>`; b.title = 'Убрать подсветку';
+    b.onclick = () => { viewer.mark = null; viewer.applyVisibility(); b.remove(); }; $('#tab-3d').appendChild(b);
+  });
   // ссылка ...&block=<блок> (QR на листе сборочного чертежа): в 3D сразу один этот блок
   if (params.get('block') && !params.has('build')) setTimeout(() => { const s = $('#blockSel'), o = [...s.options].find(x => x.value === params.get('block')); if (o && o.value) { s.value = o.value; s.dispatchEvent(new Event('change')); } }, 900);
   $('#bAll').onclick = () => { $('#blockSel').value = ''; viewer.select(null); partCard(null); viewer.setExplode(0, true); $('#explode').value = 0; viewer.setBlock(''); };
@@ -3075,7 +3111,9 @@ async function adminPage() {
   const todayRow = stats.find(s => String(s.day).slice(0, 10) === today);
   const days = [...stats].sort((a, b) => String(b.day).localeCompare(String(a.day))).slice(0, 14);
 
-  const badge = u => `${u.role === 'admin' ? '<span class="badge adm">админ</span>' : ''}${u.blocked ? '<span class="badge blk">заблокирован</span>' : ''}`;
+  const badge = u => `${u.role === 'admin' ? '<span class="badge adm">админ</span>' : ''}${u.blocked ? '<span class="badge blk">заблокирован</span>' : ''}${u.paused ? '<span class="badge psd">приостановлен</span>' : ''}`;
+  // Активный: за 7 дней был на сайте от 5 минут или загрузил модель.
+  const active = u => !u.blocked && ((times && tUser[u.id] ? sumDays(tUser[u.id], 7) : 0) >= 300 || (byOwner[u.id] || []).some(m => Date.now() - new Date(m.updated_at || m.created_at || 0) < 7 * 864e5));
   // Свёрнутые карточки пользователей (по клику на шапку раскрываются модели) и сортировка — запоминаем.
   const uopt = store.get('bqr-admusers', {});
   let collapsedAll = !!uopt.collapsed, sortBy = uopt.sort || 'date';
@@ -3110,13 +3148,14 @@ async function adminPage() {
   const userSection = u => {
     const mine = byOwner[u.id] || [];
     const self = u.id === me.id, on = online.has(u.id);
-    return `<section class="folder ucard${isOpen(u.id) ? '' : ' shut'}${newU.has(u.id) ? ' isnew' : ''}" data-uid="${u.id}">
+    return `<section class="folder ucard${isOpen(u.id) ? '' : ' shut'}${newU.has(u.id) ? ' isnew' : ''}" data-uid="${u.id}">${active(u) ? '<i class="uact" title="Активный пользователь: заходил или загружал модели за последние 7 дней">🔥</i>' : ''}
       <h2 class="uhead" data-toggle="${u.id}" title="Показать или скрыть модели"><span class="chev">▾</span><i class="odot${on ? ' on' : ''}" title="${on ? 'В сети' : 'Не в сети'}"></i><b>${esc(u.login)}</b>${u.first_name ? ` <span class="uname">${esc(u.first_name)}</span>` : ''} ${badge(u)}${on ? '<span class="badge onl">в сети</span>' : ''}
         ${newU.has(u.id) ? '<em class="plusn">новый</em>' : ''}${mine.some(m => newM.has(m.id)) ? `<em class="plusn">+${mine.filter(m => newM.has(m.id)).length} мод.</em>` : ''}${srcSum(mine)}<small>${mine.length} мод.${sizes ? ' · ' + fmtBytes(ownBytes[u.id] || 0) : ''}${times && tUser[u.id] ? ' · ⏱ ' + fmtDur(sumDays(tUser[u.id], 7)) + ' за 7 дн.' : ''}${u.email ? ' · ' + esc(u.email) : ''} · ${new Date(u.created_at).toLocaleDateString('ru-RU')}</small></h2>
       <dl class="uinfo">${uinfo(u)}</dl>${utime(u)}
       <div class="uacts">${self ? '<span class="muted">это вы</span>' : `
-        <button class="btn sm" data-act="block" data-id="${u.id}" data-v="${u.blocked ? 0 : 1}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>
-        <button class="btn sm" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>`}</div>
+        <button class="btn sm b-red" data-act="block" data-id="${u.id}" data-v="${u.blocked ? 0 : 1}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>
+        <button class="btn sm b-blue" data-act="pause" data-id="${u.id}" data-v="${u.paused ? 0 : 1}" title="Не сможет загружать модели; уже загруженными пользуется">${u.paused ? 'Возобновить' : 'Приостановить'}</button>
+        <button class="btn sm b-green" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>`}</div>
       ${mine.length ? '<div class="mlist">' + mine.map((m, i) => smcard(m, i)).join('') + '</div>' : '<p class="muted">Нет моделей</p>'}
     </section>`;
   };
@@ -3216,7 +3255,7 @@ async function adminPage() {
     const bl = users.filter(u => u.blocked).sort((a, b) => String(a.login).localeCompare(String(b.login), 'ru'));
     $('#admBlack').innerHTML = bl.length ? `<table class="tbl blist"><thead><tr><th>Логин</th><th>Почта</th><th>Зарегистрирован</th><th>Моделей</th><th></th></tr></thead><tbody>
       ${bl.map(u => `<tr><td><b>${esc(u.login)}</b></td><td>${esc(u.email || '—')}</td><td>${new Date(u.created_at).toLocaleDateString('ru-RU')}</td><td>${(byOwner[u.id] || []).length}</td>
-        <td><button class="btn sm" data-act="block" data-id="${u.id}" data-v="0">Разблокировать</button></td></tr>`).join('')}</tbody></table>`
+        <td><button class="btn sm b-red" data-act="block" data-id="${u.id}" data-v="0">Разблокировать</button></td></tr>`).join('')}</tbody></table>`
       : '<p class="muted" style="margin:18px 0">Никто не заблокирован.</p>';
   };
   $('#admBlack').onclick = e => list.onclick(e);
@@ -3322,6 +3361,11 @@ async function adminPage() {
       if (!confirm(v ? `Заблокировать «${u.login}»? Он не сможет входить и менять свои модели.` : `Разблокировать «${u.login}»?`)) return;
       btn.disabled = true;
       try { await api.setBlocked(id, v); toast('✓ Готово'); adminPage(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
+    } else if (act === 'pause') {
+      const v = btn.dataset.v === '1';
+      if (!confirm(v ? `Приостановить «${u.login}»? Новые модели загружать не сможет, уже загруженными будет пользоваться.` : `Разрешить «${u.login}» снова загружать модели?`)) return;
+      btn.disabled = true;
+      try { await api.setPaused(id, v); toast('✓ Готово'); adminPage(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
     } else if (act === 'role') {
       const v = btn.dataset.v;
       if (!confirm(v === 'admin' ? `Сделать «${u.login}» администратором? Он получит полный доступ.` : `Снять права администратора с «${u.login}»?`)) return;
@@ -3332,11 +3376,11 @@ async function adminPage() {
 }
 
 // «Модели папки»: слева в 3D — все модели владельца с картинками; щелчок — открыть. Сворачивается.
-async function worksBar(cur) {
+async function worksBar(cur, min = 2) {
   const bar = $('#worksBar'), btn = $('#wbShow'); if (!bar) return;
   let list = [];
   try { list = await api.listModels(cur.owner); } catch { return; }
-  if (list.length < 2) return;
+  if (list.length < min) return;
   let owner = me.id === cur.owner ? (me.first_name || me.display_name || me.login) : '';
   if (!owner) { try { const u = (await api.listUsers()).find(x => x.id === cur.owner); owner = u ? (u.first_name || u.display_name || u.login) : 'Пользователь'; } catch { owner = 'Пользователь'; } }
   $('#wbOwner').textContent = owner; $('#wbCount').textContent = 'Моделей: ' + list.length;
@@ -3345,7 +3389,7 @@ async function worksBar(cur) {
       <b>${esc(x.name)}</b><small>${x.ord ? esc(x.ord) + ' · ' : ''}${new Date(x.updated_at).toLocaleDateString('ru-RU')}</small></a>`).join('');
   const show = on => { bar.hidden = !on; btn.hidden = on; LS.set('bqr-works', on ? '1' : '0'); document.body.classList.toggle('works-open', on); if (viewer) setTimeout(() => viewer.resize(), 0); };
   const saved = LS.get('bqr-works');
-  show(saved ? saved === '1' : innerWidth > 1100);
+  if (min < 2) show(false); else show(saved ? saved === '1' : innerWidth > 1100);
   $('#wbHide').onclick = () => show(false); btn.onclick = () => show(true);
   const on = $('#wbList .on'); if (on) on.scrollIntoView({ block: 'nearest' });
 }
@@ -3513,7 +3557,8 @@ function buildOrder() {
 function blankCtx() {
   const own = REV.edit && REV.id, R0 = REV, key = 'bqr-blank:' + (model.id || model.name || '');
   if (own && !R0.blank) R0.blank = (R0.data && R0.data.blank) || {};
-  return { logo: drawLogo(), partUrl,
+  return { logo: drawLogo(), partUrl, markUrl: k => modelUrl(false) + '&mark=' + k,
+    brand: () => me ? brandDialog() : toast('Свой логотип — после входа в аккаунт'),
     editNote: own ? 'Правки сохраняются в модели.' : 'Правки сохраняются только в этом браузере.',
     get: () => own ? R0.blank : store.get(key, null) || (R0.data && R0.data.blank) || {},
     save: v => { if (own) { R0.blank = v; saveLater('blank', () => R0.blank, '✓ Бланк сохранён в модели'); } else store.set(key, v); } };
@@ -3998,9 +4043,10 @@ if (KAPP) {
   document.documentElement.classList.add('kapp');
   import('./kapp.js').then(m => m.start({
     get model() { return model; }, get viewer() { return viewer; }, get me() { return me; }, get tab() { return current; }, get client() { return CLIENT; },
-    showTab, saveAnyFile, fileDialog, devicesDialog, toast, store, dialog, closeDialog, isAdmin, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
+    showTab, loadWorks: async () => { if (!me) return false; await worksBar({ owner: me.id, id: params.get('id') || '' }, 1); return !!$('#wbList').children.length; }, saveAnyFile, fileDialog, devicesDialog, toast, store, dialog, closeDialog, isAdmin, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
   })).catch(e => console.warn('kapp', e));
 }
+{ const h = document.querySelector('header.top'); if (h && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--hdr', Math.round(h.offsetHeight) + 'px')).observe(h); }   // шапка бывает в два ряда — кнопки листов ниже неё
 (async function init() {
   await refreshMe();
   siteNews();
@@ -4016,7 +4062,7 @@ if (KAPP) {
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы.
   { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
-    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'cut', 'room'].some(k => sp.has(k));
+    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'cut', 'room', 'pdf', 'hinge', 'programs'].some(k => sp.has(k));
     if (nav && !onStart) {
       nav.hidden = false;
       if (W) $('#navHome').href = './?w=' + W;
@@ -4036,6 +4082,8 @@ if (KAPP) {
   if (params.get('scripts')) return scriptsPage();
   if (params.get('programs')) return programsPage();
   if (params.get('room')) { applyStyle(); $('#home').hidden = false; roomPage($('#home'), { logo: drawLogo(), toast }); return; }
+  if (params.get('hinge')) { applyStyle(); $('#home').hidden = false; hingePage($('#home')); return; }
+  if (params.get('pdf')) { applyStyle(); $('#home').hidden = false; pdfPage($('#home'), { toast }); return; }
   if (params.get('cut')) { applyStyle(); $('#home').hidden = false; cutListPage($('#home'), { logo: drawLogo(), toast }); return; }
   if (params.get('skp')) return sketchupBridge();
   if (params.get('p100')) return pro100Bridge(params.get('p100'), params.get('k') || '');

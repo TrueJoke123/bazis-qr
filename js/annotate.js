@@ -221,7 +221,8 @@ export function initAnnotations(root, store) {
     const dots = lines.map(l => { const n = l.nextElementSibling; return n && n.tagName.toLowerCase() === 'circle' ? n : null; });
     return { lines, groups: all('g'), dots };
   };
-  const textEls = sheet => [...sheet.querySelectorAll('.sc-head h1, .sc-meta, .sc-sub, .sct td, .sct th, .sc-foot')];
+  // ячейки бланков стекла и зеркал правятся сами по себе (сохраняются в модели) — пометки их не трогают
+  const textEls = sheet => [...sheet.querySelectorAll('.sc-head h1, .sc-meta, .sc-sub, .sct td, .sct th, .sc-foot')].filter(e => !e.closest('.bt tbody'));
   function applyColors(sheet, key) {
     const c = rec(key).c; if (!c) return;
     const { lines, groups } = calloutEls(sheet);

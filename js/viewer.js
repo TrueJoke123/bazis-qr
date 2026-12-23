@@ -3042,6 +3042,10 @@ export class Viewer {
         it.glowBar.renderOrder = this.xray ? 999 : 6;
       }
       mt.emissive.set(sel ? 0xff7a00 : 0x000000); mt.emissiveIntensity = sel ? 0.4 : 0;
+      if (this.mark) {                                       // детали бланка стекла или зеркал (ссылка &mark=)
+        if (this.mark.has(it.part)) { if (mt.map) { mt.map = null; mt.needsUpdate = true; } mt.color.set(0xff7a00); mt.emissive.set(0xff7a00); mt.emissiveIntensity = 0.55; mt.opacity = 0.96; mt.depthWrite = true; }
+        else if (!sel) { mt.opacity *= 0.2; mt.depthWrite = false; }
+      }
       if (bs === 'ghost') {                                  // ещё не собрано — прозрачный контур
         mt.opacity = 0.06; mt.depthWrite = false; if (mt.map) { mt.map = null; mt.needsUpdate = true; }
         mt.color.set(this.dark ? 0x9fd0ff : 0x8fb3d9); it.lines.material.opacity = 0.28; it.lines.material.color.set(this.dark ? 0x9fd0ff : 0x5b87b8);

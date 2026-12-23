@@ -386,6 +386,12 @@ export async function setBlocked(userId, blocked) {
   if (error) throw new Error(error.message);
 }
 
+// Приостановить: загрузка новых моделей закрыта, остальное работает (schema15.sql)
+export async function setPaused(userId, paused) {
+  const { error } = await sb.from('profiles').update({ paused }).eq('id', userId);
+  if (error) throw new Error(/paused/.test(error.message) ? 'в базе ещё не включена эта функция (schema15.sql)' : error.message);
+}
+
 export async function setRole(userId, role) {
   const { error } = await sb.from('profiles').update({ role }).eq('id', userId);
   if (error) throw new Error(error.message);

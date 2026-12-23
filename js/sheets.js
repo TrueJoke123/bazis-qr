@@ -1,6 +1,9 @@
 // Листы A4 в стиле сборочного чертежа: полный лист детали (чертёж, паспорт, контур, радиусы, отверстия),
 // вкладка «Деталировка» и бланки стекла и зеркал. Листы деталей использует и сам сборочный чертёж (assembly.js).
 import { edgesOf, fmtL, esc, toGlobal, polyArea } from './model.js';
+import { initAnnotations } from './annotate.js';
+import { initSheetZoom } from './sheetzoom.js';
+import { initSheetNav } from './sheetnav.js';
 import { drawingSVG, edgeLegend, holeTable, isCurved, contourTable, cutoutTable, cutoutsOf } from './drawing.js';
 
 const f2 = v => (v || 0).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -321,20 +324,24 @@ export function renderBlank(root, model, kind, ctx) {
 
   // Криволинейные и гнутые — сразу за бланком, каждое полным листом со всеми размерами и отверстиями; прямые — эскизами по четыре на лист.
   const shown = rows.filter(r => r.g), plain = shown.filter(r => !isCurved(r.g.p) && !r.g.p.bend), full = shown.filter(r => !plain.includes(r));
-  const m1 = { ...ctx, doc: K.title, date: fv('date') || today() }, sheets = [];
+  const m1 = { ...ctx, logo: ctx.logo || 'base', doc: K.title, date: fv('date') || today() }, sheets = [];
+  // Шапка как в сборочном: логотип слева, название по центру, справа QR — модель с подсвеченными деталями бланка.
+  const url = ctx.markUrl ? ctx.markUrl(kind) : '';
+  const bHead = (n, total, title, sub) => `<div class="sc-head sc-asm"><div class="sc-l">${logoHtml(m1.logo)}</div><h1>${esc(title)}</h1><div class="sc-r"><div class="sc-meta">лист ${n} из ${total} · ${esc(m1.date)}<br>${K.title}</div>
+    ${url ? `<div class="sc-qr" title="${esc(url)}">${qrSvg(url)}<small>${kind === 'glass' ? 'стекло' : 'зеркала'} в 3D</small></div>` : ''}</div></div><div class="sc-sub">${sub}</div>`;
   for (const r of full) sheets.push(...partSheets(r.g.p, { ...m1, parts: r.g.parts }));
-  for (let i = 0; i < plain.length; i += 4) sheets.push((n, total) => `<section class="sheet sc-sheet">${headHtml(n, total, 'Эскизы', esc(fv('order')), m1, '', '')}
+  for (let i = 0; i < plain.length; i += 4) sheets.push((n, total) => `<section class="sheet sc-sheet">${bHead(n, total, 'Эскизы', esc(fv('order')))}
     <div class="sc-body sk4">${plain.slice(i, i + 4).map(r => `<div class="sk"><b>${esc(val(r, 'pos'))} · ${esc(val(r, 'name'))}</b>
       <small>${esc(val(r, 'h'))} × ${esc(val(r, 'w'))} × ${esc(val(r, 't'))} мм · ${esc(val(r, 'q'))} шт.</small>
       ${changed(r, 'h') || changed(r, 'w') ? '<small class="warn">Размер в бланке изменён вручную, на эскизе — размер из модели</small>' : ''}<div class="skd">${drawingSVG(r.g.p)}</div></div>`).join('')}</div>
     <div class="sc-foot">${n} / ${total}</div></section>`);
   const total = sheets.length + 1, s0 = sum();
 
-  root.innerHTML = `<div class="dochead noprint"><h1>${K.title}</h1><span class="muted">${esc(model.name || '')} · ${rows.length} поз.</span>
+  root.innerHTML = `<div class="blank-ann"><div class="dochead noprint"><h1>${K.title}</h1><span class="muted">${esc(model.name || '')} · ${rows.length} поз.</span>
       <button class="primary" data-p="print">🖨 Печать в PDF</button></div>
     <p class="muted noprint"><span>Данные взяты из модели. Нажмите на любую ячейку, чтобы изменить её.</span> <span>${esc(ctx.editNote || '')}</span></p>
-    <div class="row noprint sh-set"><button data-p="add">+ Строка</button><button data-p="reset"${all[kind] ? '' : ' hidden'}>Вернуть данные модели</button></div>
-    <div class="sc"><section class="sheet sc-sheet sc-blank">${headHtml(1, total, K.title, '', m1, '', '')}
+    <div class="row noprint sh-set"><button data-p="add">+ Строка</button>${ctx.brand ? '<button data-p="brand">Сменить логотип</button>' : ''}<button data-p="reset"${all[kind] ? '' : ' hidden'}>Вернуть данные модели</button></div>
+    <div class="sc"><section class="sheet sc-sheet sc-blank">${bHead(1, total, K.title, '')}
       <div class="bf">${FIELDS.map(([k, t]) => `<div class="bf-${k}"><span>${t}</span><b ${ed} data-f="${k}">${esc(fv(k))}</b></div>`).join('')}</div>
       <table class="sct bt"><thead><tr><th>№</th>${COLS.map(([k, t]) => `<th class="c-${k}">${t}</th>`).join('')}<th class="noprint"></th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr data-id="${esc(r.id)}"><td>${i + 1}</td>${COLS.map(([k]) => k === 's' ? `<td class="c-s">${f2(one(r) * num(val(r, 'q')))}</td>`
@@ -342,10 +349,16 @@ export function renderBlank(root, model, kind, ctx) {
       ${rows.length ? '' : `<tr class="noprint"><td colspan="13" class="bn">${K.none}</td></tr>`}</tbody>
       <tfoot><tr class="tot"><td colspan="7">Итого</td><td data-t="q">${mm1(s0[0])}</td><td data-t="s">${f2(s0[1])}</td><td colspan="4"></td></tr></tfoot></table>
       <div class="bs"><span>Заказ сдал</span><span>Заказ принял</span></div>
-      <div class="sc-foot">1 / ${total}</div></section>${sheets.map((f, i) => f(i + 2, total)).join('')}</div>`;
+      <div class="sc-foot">1 / ${total}</div></section>${sheets.map((f, i) => f(i + 2, total)).join('')}</div></div>`;
 
   const again = () => renderBlank(root, model, kind, ctx), q = k => root.querySelector(`[data-p="${k}"]`);
   q('print').onclick = printSheets;
+  if (ctx.brand) q('brand').onclick = ctx.brand;
+  const wrap = root.firstElementChild, box = wrap.querySelector('.sc'), akey = `bqr-blank-ann:${kind}:${model.name || ''}`;
+  try {
+    initAnnotations(wrap, { get: () => { try { return JSON.parse(localStorage.getItem(akey)) || {}; } catch { return {}; } }, set: v => { try { localStorage.setItem(akey, JSON.stringify(v)); } catch { /* память браузера заполнена */ } } });
+    initSheetZoom(wrap, box); initSheetNav(box);
+  } catch (e) { console.warn('blank tools', e); }
   q('add').onclick = () => {
     const id = '+' + Date.now().toString(36); st.add = [...st.add, id]; put(); again();
     const c = root.querySelector(`tr[data-id="${id}"] [data-c="name"]`); if (c) c.focus();

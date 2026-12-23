@@ -7,6 +7,7 @@ import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets, logoHtml, flow 
 import { isCurved } from './drawing.js';
 import { initAnnotations } from './annotate.js';
 import { initSheetZoom } from './sheetzoom.js';
+import { initSheetNav } from './sheetnav.js';
 import { declutterSheets } from './declutter.js';
 import { cutSections } from './sections.js';
 
@@ -72,7 +73,7 @@ function callouts(shot, labelOf, fLabelOf, each, o2 = {}) {
     alls.push({ d, m: { ...m, f: l } });
   }
   let fm = [...far.values()];
-  if (each && !o2.uniq) {                                         // все выноски; не помещаются — объединяем соседние одинаковые шире
+  if (each && !o2.uniq && !o2.fnames) {                                         // все выноски; не помещаются — объединяем соседние одинаковые шире
     const room = Math.max(20, 90 - (labelOf ? (o2.uniq ? uniqMarks((shot.marks || []).filter(inV), o2.uniq, R) : (shot.marks || []).filter(inV)).length : 0));
     alls.sort((a, b) => b.d - a.d);
     for (let R0 = 2.5; ; R0 *= 1.6) {
@@ -85,8 +86,8 @@ function callouts(shot, labelOf, fLabelOf, each, o2 = {}) {
   const pts = own.concat(fm.map(o => o.m))
     .map(m => ({ m, x: m.x, y: m.y * R })).map(o => ({ ...o, a: Math.atan2((o.y - cy) / ry, (o.x - cx) / rx) }));
   const N = pts.length; if (!N && !dots) return '';
-  if (o2.names) {
-    const [ln, bl] = nameCallouts(pts.map(o => ({ ...o, t: o.m.f || o2.names(o.m) + (o.m.q > 1 ? ` — ${o.m.q} шт.` : '') })), H, NM);
+  if (o2.names || o2.fnames) {
+    const [ln, bl] = nameCallouts(pts.map(o => ({ ...o, t: o.m.f ? (o2.fnames ? o2.fnames(o.m.f) : o.m.f) : (o2.names ? o2.names(o.m) : String(labelOf(o.m))) + (o.m.q > 1 ? ` — ${o.m.q} шт.` : '') })), H, NM);
     return `<svg class="co" viewBox="${-NM} 0 ${100 + 2 * NM} ${H}" preserveAspectRatio="none">${dots}${ln}${bl}</svg>`;
   }
   // Номера — на эллипсе вокруг вида. Раскладываем по длине дуги: соседние кружки не ближе своего диаметра,
@@ -177,7 +178,7 @@ function dimsSvg(shot, vb) {
 function viewBox(shot, labelOf, fLabelOf, each, o2 = {}) {
   if (!shot || !shot.url) return '<div class="sc-view ph">Нет 3D-вида</div>';
   const H = 100 * (shot.ratio || 0.95), co = callouts(shot, labelOf, fLabelOf, each, o2);
-  const mx = o2.names && co ? NM : (shot.dims || []).length ? 8 : 0, my = o2.names || !mx ? 0 : 8, W = 100 + 2 * mx, HH = H + 2 * my, vb = `${-mx} ${-my} ${W} ${HH}`, pc = v => (v * 100).toFixed(3) + '%';
+  const wide = o2.names || o2.fnames, mx = wide && co ? NM : (shot.dims || []).length ? 8 : 0, my = wide || !mx ? 0 : 8, W = 100 + 2 * mx, HH = H + 2 * my, vb = `${-mx} ${-my} ${W} ${HH}`, pc = v => (v * 100).toFixed(3) + '%';
   return `<div class="sc-view${mx ? ' wide' : ''}" style="aspect-ratio:${(W / HH).toFixed(4)}"><img src="${shot.url}" alt=""${mx ? ` style="inset:auto;left:${pc(mx / W)};top:${pc(my / HH)};width:${pc(100 / W)};height:${pc(H / HH)}"` : ''}>${co}${openSvg(shot, vb)}${dimsSvg(shot, vb)}</div>`;
 }
 
@@ -185,7 +186,7 @@ function viewBox(shot, labelOf, fLabelOf, each, o2 = {}) {
 const VIEWS = [['isoR', '3/4 справа'], ['isoL', '3/4 слева'], ['front', 'Спереди'], ['back', 'Сзади'], ['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['cam', 'Как повёрнута 3D-модель']];
 const MODES = [['xray', 'Прозрачный'], ['color', 'В цвете'], ['line', 'Чёрно-белый'], ['xline', 'Чёрно-белый прозрачный']];
 const FLAGS = [['fac', 'Фасады'], ['furn', 'Фурнитура и крепёж'], ['pCall', 'Номера деталей'], ['fCall', 'Номера фурнитуры'], ['pTab', 'Таблица деталей'], ['fTab', 'Таблица фурнитуры'], ['curv', 'Листы криволинейных деталей'], ['cover', 'Лист общего вида'], ['report', 'Отчёт по проекту'], ['cuts', 'Разрезы фрезеровок и пазов'], ['front', 'Вид спереди с размерами полок'], ['opn', 'Открывание фасадов'], ['tip', 'Надпись «От нажатия» (Tip-On)'], ['uniq', 'Скрыть одинаковые позиции'], ['qr', 'QR-код'], ['logo', 'Логотип']];
-const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true, cuts: true, front: true, report: true, num: 'auto', call: 'n', opn: true, tip: true, uniq: false, lc: '', cc: '' };
+const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true, cuts: true, front: true, report: true, num: 'auto', call: 'n', fcall: 'n', opn: true, tip: true, uniq: false, lc: '', cc: '' };
 const HEX = /^#[0-9a-f]{6}$/i;
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } };
@@ -297,7 +298,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   } catch (e) { console.warn('title shots', e); }
   const names = cfg.call === 't' ? m => { const p = byNum.get(m.n) || {}; return String(p.name || p.label || lab(p)).split(/\r?\n/)[0]; } : null;
   const uniq = cfg.uniq ? m => { const p = byNum.get(m.n) || {}; return names ? names(m) : hier ? String(lab(p)) : [p.name, p.mat, rL(p.L), rL(p.W), p.t].join('|'); } : null;
-  const co2 = { names, uniq };
+  const co2 = { names, uniq }, fnOf = list => (cfg.fcall === 't' ? l => { const o = list.find(x => x.pos === l); return o ? o.title + (o.q > 1 ? ` — ${o.q} шт.` : '') : l; } : null);
   const shotOf = b => shots.find(s => s.block === b);
   const sizeOf = b => { const s = shotOf(b); if (s && s.size) return s.size; return bbOf(b ? own.filter(p => bk(p) === b) : own) || [0, 0, 0]; };
 
@@ -328,7 +329,8 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       <div class="row"><label>Ракурс <select data-k="view">${opts(VIEWS, cfg.view)}</select></label><label>Стиль <select data-k="mode">${opts(MODES, cfg.mode)}</select></label></div>
       <div class="row"><label>Номера деталей <select data-k="num">${opts([['auto', 'Как в Базисе, если есть иерархия'], ['b', 'Позиции из Базиса (01.05)'], ['n', 'Сквозные (1, 2, 3…)']], cfg.num)}</select></label>
         <label>Выноски фурнитуры <select data-k="fMode">${opts([['each', 'У каждой'], ['type', 'Одна на вид изделия']], cfg.fMode)}</select></label>
-        <label>Выноски деталей <select data-k="call">${opts([['n', 'Цифры'], ['t', 'Названия деталей']], cfg.call)}</select></label></div>
+        <label>Выноски деталей <select data-k="call">${opts([['n', 'Цифры'], ['t', 'Названия деталей']], cfg.call)}</select></label>
+        <label>Подписи фурнитуры <select data-k="fcall">${opts([['n', 'Цифры'], ['t', 'Название фурнитуры']], cfg.fcall)}</select></label></div>
       <div class="row"><label class="chk"><input type="checkbox" data-tt="on"${per.title.on ? ' checked' : ''}> Титульный лист</label></div>
       ${per.title.on ? `<div class="ttf">${[['kind', 'Вид документа', 'Сборочный чертёж'], ['name', 'Название', model.name], ['ord', 'Заказ', model.order || ''], ['firm', 'Компания', ''], ['cust', 'Заказчик', ''], ['addr', 'Адрес', ''], ['tel', 'Телефон', ''], ['auth', 'Конструктор', ''], ['date', 'Дата', date], ['note', 'Примечание', '']].map(([k, t, ph]) => `<label>${t}<input type="text" data-tt="${k}" value="${esc(per.title[k] || '')}" placeholder="${esc(ph)}" maxlength="200"></label>`).join('')}</div>${ttExtra()}` : ''}
       <div class="row cols"><label>Контуры деталей <input type="color" data-k="lc" value="${HEX.test(cfg.lc) ? cfg.lc : '#1b1f24'}"></label>
@@ -430,7 +432,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const label = title, sub = () => `${sub0()} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`;
     const hid = new Set(per.hideF[key] || []), fl = cfg.furn && cfg.fCall ? fall : null;
     const qr = [[meta.block ? meta.block(rb(b)) : '', 'Блок в 3D'], [meta.build ? meta.build(rb(b)) : '', '3D-сборка блока']], view = viewBox(shotOf(key), cfg.pCall ? m => labN(m.n) : null,
-      cfg.furn && cfg.fCall ? m => { const o = fm.get(m.key); return o && !hid.has(o.nk) ? o.pos : null; } : null, cfg.fMode === 'each', co2);
+      cfg.furn && cfg.fCall ? m => { const o = fm.get(m.key); return o && !hid.has(o.nk) ? o.pos : null; } : null, cfg.fMode === 'each', { ...co2, fnames: fnOf(fall) });
     const fLines = frows.reduce((a, o) => a + (o.kits ? Math.min(6, o.kits.size) : 0), frows.length);
     const lines = rows.length + (frows.length ? fLines + 3 : 0) + (gset.length ? gset.length + 3 : 0) + 2;   // сколько строк займут таблицы
     const first = 'v:' + key;
@@ -723,4 +725,5 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   } catch (e) { console.warn('annotate', e); }
   try { initSheetZoom(root, root.querySelector('.sc')); } catch (e) { console.warn('zoom', e); }
   try { declutterSheets(root); } catch (e) { console.warn('declutter', e); }
+  try { initSheetNav(root.querySelector('.sc')); } catch (e) { console.warn('nav', e); }
 }

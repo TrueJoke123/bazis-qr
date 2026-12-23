@@ -178,3 +178,24 @@ export function cutSections(p, max = 4) {
   for (const o of out) o.text = `${o.kind === 'выборка' ? 'Выборка' : o.kind === 'четверть' ? 'Четверть' : 'Паз'} ${r1(o.w)} × ${r1(o.d)} мм${o.e > 0.6 ? ', от края ' + r1(o.e) : ''}${o.n > 1 ? ' — ' + o.n + ' шт.' : ''} · М ${String(o.scale).replace('.', ',')}:1`;
   return out;
 }
+
+// Прямоугольные пазы, четверти и выборки детали для программы ЧПУ (cnc.js):
+// [{ x0, y0, x1, y1, d — глубина, up — открыт к верхней пласти (z1), rect — прямоугольный ли }], координаты детали.
+export function grooves(p) {
+  const m = p && p.mesh; if (!m || !m.v || !m.f || !m.v.length) return [];
+  const v = m.v, f = m.f; let z0 = Infinity, z1 = -Infinity;
+  for (let i = 2; i < v.length; i += 3) { z0 = Math.min(z0, v[i]); z1 = Math.max(z1, v[i]); }
+  if (!(z1 - z0 > 1)) return [];
+  const out = [];
+  for (const b of bottoms(v, f, z0, z1)) {
+    const w = b.x1 - b.x0, h = b.y1 - b.y0; if (w < 0.5 || h < 0.5) continue;
+    let area = 0; for (const i of b.f) { const [A, B, C] = [f[i] * 3, f[i + 1] * 3, f[i + 2] * 3]; area += Math.abs((v[B] - v[A]) * (v[C + 1] - v[A + 1]) - (v[C] - v[A]) * (v[B + 1] - v[A + 1])) / 2; }
+    const axis = w >= h ? 0 : 1, c = (axis ? b.y0 + b.y1 : b.x0 + b.x1) / 2 + 0.0137, segs = slice(v, f, axis, c); if (segs.length < 3) continue;
+    const bf = []; for (const i of b.f) bf.push(f[i], f[i + 1], f[i + 2]);
+    const bu = slice(v, bf, axis, c).flat().map(q => q[0]); if (!bu.length) continue;
+    const polys = loops(segs), um = (Math.min(...bu) + Math.max(...bu)) / 2, up = !inside(polys, um, b.z + 0.3), dn = !inside(polys, um, b.z - 0.3);
+    if (up === dn) continue;
+    out.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, d: up ? z1 - b.z : b.z - z0, up, rect: area > w * h * 0.97 });
+  }
+  return out;
+}

@@ -234,3 +234,17 @@
 }
 .kapp .odot { width: 11px; height: 11px; margin: 0 4px 0 2px; }
 .kapp #kBoot { position: fixed; inset: 0; z-index: 499; background: var(--bg); }
+
+/* 2026-12-23: «Редактировать» и масштаб листа — рядом с «Поделиться»; «Работы» — список с прокруткой */
+.kapp .kdt { display: flex; gap: 4px; } .kapp .kdt[hidden] { display: none; }
+.kapp .kdt .kb { width: 36px; font-size: 18px; font-weight: 700; } .kapp .kdt .kb.on { background: var(--kacc); color: #fff; }
+.kapp.k-dtools .szoom, .kapp.k-dtools .annbar .annedit { display: none; }
+.kapp.k-dtools #kTtl { display: none; }
+.kapp.k-docs .snav { top: calc(var(--kt) + 58px); }
+.kapp .markchip { top: calc(var(--kt) + 10px); }
+.kapp.k-3d.k-wks .worksbar { display: flex; flex-direction: column; overflow: hidden; }
+.kapp.k-3d.k-wks .wbl { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.kapp.k-dtools #kTop .brand .bname { display: none; } .kapp.k-dtools #kTop .kdt .kb { width: 32px; } .kapp.k-dtools #kTop .ticker, .kapp.k-dtools #kTop #ticker { display: none; }
+.kapp.k-3d.k-wks #wbList { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; align-content: start; gap: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.kapp.k-3d.k-wks #wbList .wbc { height: auto; min-height: 0; } .kapp.k-3d.k-wks #wbList .wbp { height: 92px; }
+.kapp.k-dtools #kTop .brand.klogo { flex: 0 0 38px; width: 38px; max-width: 38px; overflow: hidden; }
