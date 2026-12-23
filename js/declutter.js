@@ -3,7 +3,7 @@
 // поставленной надписью или с препятствием, сдвигаем на ближайшее свободное место (вверх/вниз/вбок).
 // Сдвиг — transform="translate(...)" у надписи (или у группы размера g.dmg вместе с линией).
 
-const PAD = 1.5;
+const GAP = 1.5; let PAD = GAP;   // отступы — в размерах самого листа: на экране лист растянут, а печать от этого меняться не должна
 const hit = (a, b) => a.left < b.right + PAD && a.right > b.left - PAD && a.top < b.bottom + PAD && a.bottom > b.top - PAD;
 const moveR = (r, dx, dy) => ({ left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy });
 
@@ -26,9 +26,10 @@ export function declutter(sheet) {
   if (!sheet || sheet.dataset.dcl) return;
   const sr = sheet.getBoundingClientRect(); if (!sr.width) return;
   sheet.dataset.dcl = '1';
+  const q = sheet.offsetWidth ? sr.width / sheet.offsetWidth : 1; PAD = GAP * q;
   const obst = [];
   sheet.querySelectorAll('svg.co g circle').forEach(c => obst.push(c.getBoundingClientRect()));
-  sheet.querySelectorAll('svg.co circle.fdot').forEach(c => { const r = c.getBoundingClientRect(), k = 3; obst.push({ left: r.left - k, right: r.right + k, top: r.top - k, bottom: r.bottom + k }); });
+  sheet.querySelectorAll('svg.co circle.fdot').forEach(c => { const r = c.getBoundingClientRect(), k = 3 * q; obst.push({ left: r.left - k, right: r.right + k, top: r.top - k, bottom: r.bottom + k }); });
   // надписи по одной: группа размера — целиком (подпись едет вместе с линией), иначе — сам текст
   const items = [];
   for (const t of sheet.querySelectorAll('svg:not(.co) text')) {
@@ -43,7 +44,7 @@ export function declutter(sheet) {
     const busy = r => placed.some(p => hit(r, p)) || obst.some(o => hit(r, o));
     if (!busy(it.r)) { placed.push(it.r); continue; }
     const w = it.r.right - it.r.left, h = it.r.bottom - it.r.top, vert = h > w * 1.3;   // повёрнутая надпись — двигаем поперёк неё
-    const a = vert ? [w + 2, 0] : [0, h + 2], b = vert ? [0, h * 0.6] : [w * 0.6, 0];
+    const a = vert ? [w + 2 * q, 0] : [0, h + 2 * q], b = vert ? [0, h * 0.6] : [w * 0.6, 0];
     let best = null;
     for (let s = 1; s <= 6 && !best; s++)
       for (const [dx, dy] of [[-a[0] * s, -a[1] * s], [a[0] * s, a[1] * s], [b[0] * s, b[1] * s], [-b[0] * s, -b[1] * s]]) {

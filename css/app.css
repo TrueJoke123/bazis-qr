@@ -1707,6 +1707,7 @@ svg.cutsec .dt.l { text-anchor: start; }
 /* Сборочный: правка любого текста листа в режиме «Редактировать» */
 .ann-edit .sc-sheet :is(.sc-head h1, .sc-meta, .sc-sub, .sct td, .sct th, .sc-foot, .sc-tabs h3, .sc-tabs p):hover { outline: 1px dashed #a855f7; outline-offset: 1px; cursor: text; }
 .ann-edit .sc-sheet svg text { cursor: text; pointer-events: auto; }
+.ann-edit .sc-sheet svg.op { pointer-events: none; }   /* слой линий открывания не закрывает выноски под ним */
 .ann-edit .sc-sheet svg text:hover { fill: #a855f7 !important; }
 /* Нижняя панель инструментов: при «⋮» кнопки переносятся в несколько рядов и не уходят за край */
 .dock.open { flex-wrap: wrap; justify-content: center; row-gap: 4px; width: max-content; max-width: min(calc(100vw - 24px), 1160px) !important; border-radius: 20px; }
@@ -2029,7 +2030,7 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .snav-wrap .sc-zw { scroll-margin-top: 58px; }
 @media (max-width: 900px) {
   .snav-wrap, .snav-wrap.shut { display: block; }
-  .snav { position: fixed; left: 0; top: 110px; width: 178px; max-height: calc(100vh - 220px); border-radius: 0 14px 14px 0; z-index: 45; }
+  .snav { position: fixed; left: 0; top: calc(var(--hdr, 56px) + 56px); width: 178px; max-height: calc(100vh - var(--hdr, 56px) - 140px); border-radius: 0 14px 14px 0; z-index: 45; }
   .snav-wrap.shut .snav { width: auto; }
 }
 .szoom { left: auto; right: 212px; flex-direction: row; width: auto; align-items: center; }
@@ -2085,7 +2086,7 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .ucard { position: relative; } .uact { position: absolute; top: 8px; right: 10px; z-index: 2; font-style: normal; font-size: 18px; line-height: 1; } .ucard .uhead { padding-right: 34px; }
 .btn.b-red { border: 1.5px solid #ef4444; } .btn.b-blue { border: 1.5px solid #3b82f6; } .btn.b-green { border: 1.5px solid #22c55e; } .badge.psd { background: #1d4ed8; color: #fff; }
 .annbar, .szoom { top: calc(var(--hdr, 62px) + 10px); } @media (max-width: 640px) { .annbar, .szoom { top: calc(var(--hdr, 56px) + 8px); } }
-@media screen { html:not(.kapp) .page.doc:has(.annbar) { padding-top: 66px; } html:not(.kapp) .page.doc:has(.annbar) .snav { top: -32px; } }
+@media screen { html:not(.kapp) .page.doc:has(.annbar) { padding-top: 66px; } }
 
 /* Листы на всю ширину страницы */
 .sc-body.part { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
@@ -2106,3 +2107,18 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 #nySnow { display: none; pointer-events: none; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: -1; }
 .ny #nySnow { display: block; }
 @media print { #nySnow { display: none !important; } }
+/* Документы с листами — на всю ширину окна, как «Управление»; лист растягивает sheetzoom.js */
+@media screen and (min-width: 901px) {
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut), html:not(.kapp) .doc.cl { max-width: none; --wp: clamp(14px, 2.2vw, 44px); padding-left: var(--wp); padding-right: var(--wp); }
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut) .sc-tools, html:not(.kapp) .doc.cl .sc-tools { width: 100%; }
+  /* полоска под кнопками «Редактировать» и масштаба: листы уходят под неё, а не под сами кнопки */
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut):has(.szoom, .annbar)::before { content: ''; display: block; position: sticky; top: -66px; z-index: 29; height: 58px; margin: -66px calc(-1 * var(--wp)) 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); }
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut):has(.annbar) .snav { top: 0; max-height: calc(100vh - 150px); }
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut) .sc-zw { scroll-margin-top: 66px; }
+  /* открытая панель «Редактировать» стоит справа от листа, а не на нём */
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut).ann-edit, html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut) .ann-edit { padding-right: 214px; }
+  html:not(.kapp) .doc.cl #clRes:has(.szoom, .annbar)::before { content: ''; display: block; position: sticky; top: 0; z-index: 29; height: 58px; margin: 0 calc(-1 * var(--wp)) 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); }
+  html:not(.kapp) .doc.cl #clRes .snav { top: 66px; max-height: calc(100vh - 150px); }
+  html:not(.kapp) .doc.cl #clRes .sc-zw { scroll-margin-top: 66px; }
+  html:not(.kapp) .doc.cl .ann-edit { padding-right: 214px; }
+}
