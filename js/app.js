@@ -1949,6 +1949,7 @@ function blockOptions(sel, val) {
 function partCard(p) {
   const card = $('#card');
   if (!p) { card.hidden = true; return; }
+  if (TEX) { card.hidden = true; TEX.pick(p); return; }       // открыты «Материалы» — нажатие на деталь выбирает её там
   const ed = edgesOf(p);
   const emat = [...new Set(ed.map(e => e.mat + (e.t ? ' ' + fmt(e.t) : '')))].join(', ');
   const chk = store.get('bqr-check-' + wq + model.id, {});
@@ -1965,16 +1966,17 @@ function partCard(p) {
     card.innerHTML = `<div class="ch"><span class="num">${p.n}</span><b>${esc(p.label)}</b>${chk[p.n] ? '<span class="ok">✓ есть</span>' : ''}<button class="x" data-act="close">✕</button></div>
       ${p.des && p.name && p.des !== p.name ? `<div class="cm">${esc(p.name)}</div>` : ''}
       <div class="cd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
-      <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>
+      <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>${viewer.matName(p) ? `<div class="cm">На 3D: ${esc(viewer.matName(p))}</div>` : ''}
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
       <div class="cm">Блок: ${esc(p.block)}${p.group && p.group !== p.block ? ' / ' + esc(p.group) : ''} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
-      <div class="cb">${hasDrill(p) ? '<button data-act="drill" class="drillbtn">Показать присадку</button>' : ''}<button data-act="draw">Чертёж</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}${opBox(p)}`;
+      <div class="cb">${hasDrill(p) ? '<button data-act="drill" class="drillbtn">Показать присадку</button>' : ''}<button data-act="draw">Чертёж</button><button data-act="tex">Материал</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}${opBox(p)}`;
   }
   if (card.hidden) { card.hidden = false; } else card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' });
   card.onclick = e => {
     const a = e.target.dataset.act; if (!a) return;
     if (a === 'close') { viewer.select(null); partCard(null); }
     if (a === 'draw') openDrawing(p);
+    if (a === 'tex') openTex(p);
     if (a === 'drill') openDrill(p);
     if (a === 'note') notesDialog(p);
     if (a === 'ghost') { viewer.select(p, { ghost: !viewer.ghost }); partCard(p); }
@@ -2745,6 +2747,8 @@ async function openModel(id, opts = {}) {
   viewer.onVis = n => { const b = $('#bUnhide'); if (!b) return; b.hidden = !n; $('#bUnhideN').textContent = n ? String(n) : ''; };
   $('#bUnhide').onclick = () => { viewer.showAll(); refreshTree(); toast('Скрытые элементы снова показаны', 2200); };
   // Найти деталь по номеру позиции (номер на бирке / в списке деталей), также по обозначению.
+  { const b = $('#bTex'), old = $('#texPanel'); if (old) old.remove(); TEX = null; b.hidden = CLIENT; b.classList.remove('on'); b.onclick = () => openTex();
+    for (const s of ['#bObj', '#bDimPanel', '#bCheck']) $(s).addEventListener('click', () => { if (TEX) TEX.close(); }); }
   { const b = $('#bCheck'), old = $('#chkPanel'); if (old) old.remove(); b.hidden = CLIENT; b.classList.remove('on'); let chk = null, opening = false;
     b.onclick = async () => {
       if (chk) { chk.close(); return; } if (opening) return; opening = true;
@@ -3548,7 +3552,8 @@ function saveRev(patch, R0 = REV) {
     if (!d.blank || !Object.keys(d.blank).length) delete d.blank;
     if (!d.render) delete d.render;
     if (!d.dims || !Object.keys(d.dims).length) delete d.dims;
-    const val = d.steps.length || d.anim || d.see || d.blank || d.render || d.dims || (d.build && Object.keys(d.build).length) ? d : null;
+    if (!d.mat) delete d.mat;
+    const val = d.steps.length || d.mat || d.anim || d.see || d.blank || d.render || d.dims || (d.build && Object.keys(d.build).length) ? d : null;
     await api.setReview(R0.id, val);
     R0.data = val;
   };
@@ -3623,6 +3628,40 @@ function dimsMoved() {
   if (REV.edit && REV.id) saveLater('dims', () => viewer.dimPosState(), '✓ Места размеров сохранены в модели');
   else store.set(dimPosKey(), viewer.dimPosState());
 }
+// Картинки и направление материалов («Материалы», js/textures.js): владелец и админ — в модель, остальные — в свой браузер.
+let TEX = null;
+const texKey = () => 'bqr-tex:' + (model.id || model.name || '');
+const texState = () => { const inM = (REV.data && REV.data.mat) || null; if (REV.edit && REV.id) return REV.mat !== undefined ? REV.mat : inM; try { return JSON.parse(localStorage.getItem(texKey())) || inM; } catch { return inM; } };
+function applyTex() { const s = viewer && viewer.applyMats && texState(); if (s && s.r) { try { viewer.applyMats(s); } catch (e) { console.warn('mats', e); } } }
+function texChanged(S, M) {
+  const R0 = REV, own = R0.edit && R0.id, key = texKey(), v = { t: { ...S.t }, r: JSON.parse(JSON.stringify(S.r)) }; if (own) R0.mat = v;
+  clearTimeout(R0.t.mat);
+  R0.t.mat = setTimeout(async () => {
+    try {
+      const full = await M.pack(v, null);
+      if (!own) {
+        try { if (full) localStorage.setItem(key, JSON.stringify(full)); else if (REV.data && REV.data.mat) localStorage.setItem(key, '{"t":{},"r":{}}'); else localStorage.removeItem(key); }
+        catch { localStorage.setItem(key, JSON.stringify(await M.pack(v, 300000))); }
+        return;
+      }
+      try { await saveRev({ mat: full }, R0); toast('✓ Материалы сохранены в модели'); }
+      catch (e) {
+        if (!/models_review_size/.test(e.message)) throw e;    // в базе мало места под картинки — уменьшаем их
+        const rest = JSON.stringify({ ...(R0.data || {}), mat: null }).length;
+        await saveRev({ mat: await M.pack(v, 56000 - rest) }, R0); toast('✓ Сохранено. Картинки уменьшены, чтобы поместились в модель', 4000);
+      }
+    } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }
+  }, 900);
+}
+async function openTex(part) {
+  if (TEX) { if (part) TEX.pick(part); else TEX.close(); return; } if (openTex.busy) return; openTex.busy = true;
+  try {
+    const M = await import('./textures.js'); openTree(false); if ($('#dimPanel') && !$('#dimPanel').hidden) $('#dimClose').click();
+    const c = $('#chkPanel [data-a="x"]'); if (c) c.click(); if (viewer.selected) viewer.select(null); $('#card').hidden = true;
+    TEX = M.openTextures({ host: $('#tab-3d'), model, viewer, esc, toast: t => toast(t, 4000), state: texState(), own: !!(REV.edit && REV.id), part, onChange: S => texChanged(S, M), onClose: () => { TEX = null; $('#bTex').classList.remove('on'); viewer.select(null); } });
+    $('#bTex').classList.add('on');
+  } catch (e) { toast('Материалы не открылись: ' + (e.message || e), 4000); } finally { openTex.busy = false; }
+}
 function applyDimPos() {
   if (!viewer || !viewer.setDimPos) return;
   const own = REV.edit && REV.id, inM = (REV.data && REV.data.dims) || {};
@@ -3638,7 +3677,7 @@ function setupReview(review, canEdit, id) {
   REV = { id, edit: !!canEdit && !!id, data: review || null, t: {} };
   if (viewer && viewer.applySee && review && review.see) viewer.applySee(review.see);
   if (viewer && viewer.applyAnim && review && review.anim) { try { viewer.applyAnim(review.anim); } catch (e) { console.warn('anim', e); } openBtn(); }
-  applyDimPos();
+  applyDimPos(); applyTex();
   const b = $('#bReview'); if (!b || !viewer || !viewer.blockBoxOf) return;
   let cur = review && review.steps && review.steps.length ? review : null;
   // Обзор не настроен — гостю показываем простой: шкафы по очереди, с открытыми дверями.
@@ -4150,7 +4189,7 @@ if (KAPP) {
   if (params.get('skp')) return sketchupBridge();
   if (params.get('p100')) return pro100Bridge(params.get('p100'), params.get('k') || '');
   if (params.get('id')) return openSupaModel(params.get('id'));
-  if (mid) return openModel(mid);
+  if (mid) return openModel(mid).then(applyTex);
   return home();
 })();
 

@@ -628,7 +628,7 @@ export async function setSetting(key, value) {
 // «Обзор» модели (колонка models.review, schema7.sql): владелец или админ.
 export async function setReview(id, review) {
   const { error } = await sb.from('models').update({ review }).eq('id', id);
-  if (error) throw new Error(/review/.test(error.message) ? 'Обзор ещё не включён на сервере: нужно выполнить backend/schema7.sql в Supabase.' : error.message);
+  if (error) throw new Error(/models_review_size/.test(error.message) ? 'не хватает места в модели (models_review_size)' : /review/.test(error.message) ? 'Обзор ещё не включён на сервере: нужно выполнить backend/schema7.sql в Supabase.' : error.message);
 }
 
 // «Выноски» в 3D (таблица callouts, backend/schema-callouts.sql): ставят все, кто открыл модель;

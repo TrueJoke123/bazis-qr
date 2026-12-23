@@ -194,6 +194,7 @@ export class Viewer {
       }
       return texCache.get(key);
     };
+    this._texOf = texOf;                                      // «Материалы» (applyMats) — та же загрузка картинок
     // Геометрия детали: плавные скругления, текстура по поверхности, контуры без лишних линий.
     const surface = (pos, idx, bent) => {
       const s = prepareSurface(pos, idx, bent), geo = new THREE.BufferGeometry(), edges = new THREE.BufferGeometry();
@@ -270,7 +271,7 @@ export class Viewer {
       const inner = new THREE.Group(); inner.matrixAutoUpdate = false; inner.matrix.copy(M); inner.add(g);
       const outer = new THREE.Group(); outer.add(inner);
       this.root.add(outer);
-      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? glassOp : 1, cat: matCategory(p), led: isLed(p) };
+      mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? glassOp : 1, cat: matCategory(p), led: isLed(p), geo0: geo };
       this.items.push(mesh.userData.item);
     }
     // Фурнитура без своей геометрии — полупрозрачный габарит.
@@ -1072,6 +1073,42 @@ export class Viewer {
     this.applyVisibility();
   }
   seeOf(part) { const it = this.items.find(i => i.part === part); return (it && it.see) || 0; }
+  // «Материалы» (js/textures.js): своя картинка и направление рисунка — для материала, блока или детали.
+  applyMats(st) {
+    const R = (st && st.r) || {}, T = (st && st.t) || {}, mats = this.model.mats || {}, one = new Map(); this._matSt = st || null;
+    for (const k in R) if (k.startsWith('p:')) { const it = this._savedItem({ i: +k.slice(2), k: R[k].k || '' }); if (it) one.set(it, R[k]); }
+    const rotated = this._rotGeo || (this._rotGeo = new Map());
+    for (const it of this.items) {
+      const p = it.part, mesh = it.mesh, mt = mesh.material;
+      const r = p.buy ? {} : { ...R['m:' + p.mat], ...R[`b:${p.block || ''}|${p.mat}`], ...one.get(it) };
+      if (!it.o0) { if (!r.t && !r.g && !r.q) continue; it.o0 = { geo: mesh.geometry, map: it.map, base: it.base, flat: it.flat, op: it.baseOp, r: mt.roughness, m: mt.metalness, e: mt.envMapIntensity }; }
+      const o = it.o0; let map = o.map, flat = o.flat, look = o, info = mats[p.mat];
+      if (r.t && r.t[0] === '@') {
+        const src = this.items.find(x => x.part.mat === r.t.slice(1) && !x.part.buy), so = src && (src.o0 || { map: src.map, flat: src.flat, op: src.baseOp, r: src.mesh.material.roughness, m: src.mesh.material.metalness, e: src.mesh.material.envMapIntensity });
+        if (so) { info = mats[r.t.slice(1)]; map = so.map; flat = so.flat; look = so; }
+      } else if (r.t && T[r.t] && /^data:image\/(webp|jpeg|png);base64,/.test(T[r.t].u || '')) {
+        const x = T[r.t], w = Math.min(10000, Math.max(20, +r.w || 1000)); info = { tex: x.u, tw: w, th: w * (x.a > 0 ? x.a : 1) };
+        map = this._texFor(r.t, info); flat = /^#[0-9a-f]{6}$/i.test(x.c || '') ? x.c : '#cccccc'; look = { op: 1, r: 0.65, m: 0, e: 0.4 };
+      }
+      const tall = ((info && (info.th || info.ph)) || 0) >= ((info && (info.tw || info.pw)) || 0), g = r.g || p.grain;
+      const rot = !!map && (g === 1 ? tall : g === 2 ? !tall : false) !== !!r.q;
+      let geo = it.geo0;
+      if (rot && geo.attributes.uv) {
+        if (!rotated.has(geo)) { const c = geo.clone(), uv = c.attributes.uv; for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i), -u); } rotated.set(geo, c); }
+        geo = rotated.get(geo);
+      }
+      mesh.geometry = geo; it.map = map; it.flat = flat; it.base = map ? '#ffffff' : flat; it.baseOp = look.op; mt.roughness = look.r; mt.metalness = look.m; mt.envMapIntensity = look.e;
+    }
+    this.applyVisibility(); this.render();
+  }
+  // Размер картинки меняют ползунком: одна текстура на картинку и размер, лишние не копим
+  _texFor(id, info) {
+    const C = this._ownTex || (this._ownTex = new Map()), key = id + '|' + info.tw; if (C.has(key)) return C.get(key);
+    let t = [...C].find(([k]) => k.startsWith(id + '|')); t = t ? t[1].clone() : this._texOf(info);
+    t.repeat.set(1 / info.tw, 1 / info.th); if (t.image) t.needsUpdate = true; C.set(key, t); return t;
+  }
+  matName(p) { const st = this._matSt; if (!st) return ''; const it = this.items.find(x => x.part === p), i = this.items.indexOf(it), r = { ...st.r['m:' + p.mat], ...st.r[`b:${p.block || ''}|${p.mat}`], ...st.r['p:' + i] }; return !r.t ? '' : r.t[0] === '@' ? r.t.slice(1) : (st.t[r.t] || {}).n || ''; }
+  flatOf(mat) { const it = this.items.find(x => x.part.mat === mat && !x.part.buy); return it ? (it.o0 || it).flat : ''; }
   seeState() { return this.items.map((it, i) => it.see ? { i, k: it.part.name || '', v: it.see } : null).filter(Boolean); }
   applySee(list) {
     for (const s of Array.isArray(list) ? list : []) {

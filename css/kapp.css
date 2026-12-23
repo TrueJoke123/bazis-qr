@@ -191,7 +191,7 @@
 .kapp.k-3d #canvas .matlegend { left: 12px; right: auto; top: auto; bottom: calc(var(--kb) + 46px); font-size: 13px; padding: 6px 11px; }
 .kapp.k-panel #kSide, .kapp.k-panel #canvas .matlegend, .kapp.k-panel #kInfo { display: none !important; }
 .kapp.k-full #kSide, .kapp.k-full #kBar, .kapp.k-full #kInfo, .kapp.k-full #canvas .matlegend { display: none !important; }
-.kapp.k-3d #objPanel, .kapp.k-3d #dimPanel, .kapp.k-3d #chkPanel, .kapp.k-3d #card { left: 8px !important; right: 8px !important; top: auto !important; width: auto !important; max-width: none;
+.kapp.k-3d #objPanel, .kapp.k-3d #dimPanel, .kapp.k-3d #chkPanel, .kapp.k-3d #texPanel, .kapp.k-3d #card { left: 8px !important; right: 8px !important; top: auto !important; width: auto !important; max-width: none;
   bottom: calc(var(--kb) + 14px) !important; max-height: min(58vh, calc(100vh - var(--kt) - var(--kb) - 110px)) !important; overflow: auto; box-sizing: border-box; }
 .kapp.k-3d.k-more .view3d .dock { bottom: calc(var(--kb) + 14px); max-width: none; box-sizing: border-box; max-height: min(62vh, calc(100vh - var(--kt) - var(--kb) - 30px)); padding: 8px; align-content: flex-start; }
 .kapp.k-3d .dock #bMore { display: none !important; }
@@ -250,4 +250,4 @@
 .kapp.k-3d.k-wks #wbList .wbc { height: auto; min-height: 0; } .kapp.k-3d.k-wks #wbList .wbp { height: 92px; }
 .kapp.k-dtools #kTop .brand.klogo { flex: 0 0 38px; width: 38px; max-width: 38px; overflow: hidden; }
 /* анализ модели: панель ниже, чтобы модель с подсветкой была видна */
-.kapp.k-3d #chkPanel { max-height: 46vh !important; overflow: hidden; }
+.kapp.k-3d #chkPanel, .kapp.k-3d #texPanel { max-height: 46vh !important; overflow: hidden; }

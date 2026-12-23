@@ -228,6 +228,7 @@ const PANELS = {
   view: { on: () => { const p = $('#navPad'); return !!p && getComputedStyle(p).display !== 'none'; }, off: () => click('#bNav') },
   obj: { on: () => visible($('#objPanel')), off: () => click('#objClose') },
   chk: { on: () => visible($('#chkPanel')), off: () => click('#chkPanel [data-a="x"]') },
+  tex: { on: () => visible($('#texPanel')), off: () => click('#texPanel [data-a="x"]') },
   dim: { on: () => visible($('#dimPanel')), off: () => click('#dimClose') },
   card: { on: () => visible($('#card')), off: () => click('#card .x') },
 };
