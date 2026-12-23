@@ -2,7 +2,8 @@
 // Само включается 15 декабря и пропадает после 14 января. Отключается в «Оформлении» (localStorage bqr-ny = '0').
 // Нет на 3D и в печати; на листах документов снег виден только вокруг листов.
 const KEY = 'bqr-ny', SP = 96;           // SP — размер заготовки снежинки, px
-const still = matchMedia('(prefers-reduced-motion: reduce)');
+// prefers-reduced-motion намеренно не учитываем: на телефонах его включает экономия заряда, и снег замирал
+// (просьба пользователя 2026-12-23, как у логотипа в orb.js). Кому движение мешает — выключатель в «Оформлении».
 let cv = null, raf = 0, flakes = [], last = 0, pages = [], sprites = null, tint = '';
 
 export const nySeason = (d = new Date()) => { const m = d.getMonth(), n = d.getDate(); return (m === 11 && n >= 15) || (m === 0 && n <= 14); };
@@ -67,14 +68,13 @@ function sync() {
   }
   document.documentElement.classList.toggle('ny', on);
   cancelAnimationFrame(raf); raf = 0;
-  if (on && !document.hidden) { if (still.matches) paint(0, 0); else raf = requestAnimationFrame(loop); }
+  if (on && !document.hidden) raf = requestAnimationFrame(loop);
 }
 export function startNy() {
   if (!nySeason()) return;
   pages = [...document.querySelectorAll('#app > .page')];
   const mo = new MutationObserver(sync); for (const p of pages) mo.observe(p, { attributes: true, attributeFilter: ['hidden'] });
-  new MutationObserver(() => { if (still.matches) sync(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  document.addEventListener('visibilitychange', sync); still.addEventListener('change', sync);
+  document.addEventListener('visibilitychange', sync);
   let tm = 0; addEventListener('resize', () => { clearTimeout(tm); tm = setTimeout(() => { if (cv) { sizeSnow(); sync(); } }, 150); });
   sync();
 }
