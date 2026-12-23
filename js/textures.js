@@ -33,6 +33,7 @@ const lib = async (mode, f) => { const d = await db(); try { return await new Pr
 // ctx: { host, model, viewer, esc, toast, state, own, part, onChange(state), onClose() }
 export function openTextures({ host, model, viewer, esc, toast, state, own, part, onChange, onClose }) {
   const S = { t: { ...((state || {}).t || {}) }, r: JSON.parse(JSON.stringify((state || {}).r || {})) };
+  for (const id in S.t) if (!Object.values(S.r).some(r => r.t === id)) delete S.t[id];   // не используется — в списке не нужна
   const parts = viewer.items.map((it, i) => ({ p: it.part, i })).filter(x => !x.p.buy && x.p.mat), byMat = new Map();
   for (const x of parts) { if (!byMat.has(x.p.mat)) byMat.set(x.p.mat, []); byMat.get(x.p.mat).push(x); }
   const names = [...byMat.keys()].sort((a, b) => byMat.get(b).length - byMat.get(a).length);
@@ -65,12 +66,12 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     const opt = (v, t) => `<option value="${esc(v)}" ${v === scope ? 'selected' : ''}>${esc(t)}</option>`;
     const own2 = Object.entries(S.t).map(([id, x]) => ({ id, ...x })), pics = [...mine, ...own2.filter(x => !mine.some(y => y.id === x.id))];
     const hasMap = !!((R.t && R.t[0] !== '@') || info(R.t ? R.t.slice(1) : mat).tex), pic = R.t && R.t[0] !== '@' && S.t[R.t];
-    const tile = (t, n, del) => `<div class="tex-t ${(R.t || '') === t ? 'on' : ''}"><button data-t="${esc(t)}" title="${esc(n)}"><i style="${bg(t, mat)}"></i><span>${esc(n)}</span></button>${del ? `<button class="del" data-del="${esc(t)}" title="Убрать из моих картинок">✕</button>` : ''}</div>`;
+    const tile = (t, n, del) => `<div class="tex-t ${(R.t || '') === t ? 'on' : ''}"><button data-t="${esc(t)}" title="${esc(n)}"><i style="${bg(t, mat)}"></i><span>${esc(n)}</span></button>${del ? `<button class="del" data-del="${esc(t)}" title="Удалить картинку" aria-label="Удалить картинку">✕</button>` : ''}</div>`;
     const dir = (g, t) => `<button data-g="${g}" class="${(R.g || 0) === g ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>${t}</button>`;
     body.innerHTML = `<h4>${esc(mat)}</h4>
       <label class="tex-f"><span>Где менять</span><select data-s>${opt('m:' + mat, `Всё изделие (${L.length} дет.)`)}${sel ? opt('p:' + sel.i, 'Только деталь: ' + (sel.p.label || sel.p.name || '№ ' + sel.p.n)) : ''}${bl.map(b => opt(`b:${b}|${mat}`, 'Блок: ' + b)).join('')}</select></label>
       ${sel ? '' : '<p class="hint">Чтобы поменять одну деталь, нажмите на неё в 3D.</p>'}
-      <h4>Картинка</h4><div class="tex-g">${tile('', 'Как в Базисе')}<div class="tex-t add"><button data-a="add"><i>＋</i><span>Добавить картинку</span></button></div>${pics.map(x => tile(x.id, x.n, mine.some(y => y.id === x.id))).join('')}</div>
+      <h4>Картинка</h4><div class="tex-g">${tile('', 'Как в Базисе')}<div class="tex-t add"><button data-a="add"><i>＋</i><span>Добавить картинку</span></button></div>${pics.map(x => tile(x.id, x.n, true)).join('')}</div>
       ${names.length > 1 ? `<details ${R.t && R.t[0] === '@' ? 'open' : ''}><summary>Материалы этой модели</summary><div class="tex-g">${names.filter(m => m !== mat).map(m => tile('@' + m, m)).join('')}</div></details>` : ''}
       <h4>Направление рисунка</h4><div class="tex-d">${dir(2, '↕ Вертикально')}${dir(1, '↔ Горизонтально')}${dir(0, 'Как в Базисе')}<button data-a="rot" class="${R.q ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>⟳ Повернуть на 90°</button></div>
       ${hasMap ? '' : '<p class="hint">У этого материала нет картинки, только цвет. Добавьте картинку, тогда заработает и направление.</p>'}
@@ -87,6 +88,8 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
       const url = URL.createObjectURL(f);
       try {
         const x = await shrink(url, 1024, 0.82), long = x.px >= 1500 ? 2800 : 1000;
+        const same = mine.find(y => y.u === x.u) || Object.entries(S.t).map(([id, y]) => ({ id, ...y })).find(y => y.u === x.u);
+        if (same) { last = same; toast('Такая картинка уже есть, второй раз не добавляю'); continue; }
         const it = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), n: f.name.replace(/\.[^.]+$/, '').slice(0, 60), u: x.u, a: x.a, c: x.c, w: Math.round(x.a >= 1 ? long / x.a : long) };
         mine.unshift(it); last = it; await lib('readwrite', s => s.put(it)).catch(() => {});
       } catch (e) { toast(f.name + ': ' + (e.message || e)); } finally { URL.revokeObjectURL(url); }
@@ -97,12 +100,21 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     const x = t && t[0] !== '@' && mine.find(y => y.id === t); if (x) S.t[t] = { u: x.u, n: x.n, a: x.a, c: x.c };
     put({ t, ...(x ? { w: x.w } : {}) }); edit();
   };
+  // Удалить картинку совсем: из моих и из этой модели. В других моделях лежат свои копии, их не трогаем.
+  const drop = id => {
+    const used = Object.keys(S.r).filter(k => S.r[k].t === id);
+    if (used.length && !confirm('Эта картинка стоит на модели. Удалить её? Там, где она стояла, вернётся прежний вид.')) return;
+    mine = mine.filter(x => x.id !== id); delete S.t[id];
+    lib('readwrite', s => s.delete(id)).catch(() => toast('Картинка не удалилась из браузера, попробуйте ещё раз'));
+    if (used.length) { for (const k of used) { delete S.r[k].t; delete S.r[k].w; } commit(); }
+    edit();
+  };
   const close = () => { box.remove(); onClose(); };
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.a === 'x') close(); else if (d.a === 'back') list(); else if (d.m) open(names[+d.m]);
     else if (d.a === 'add') file.click(); else if (d.t != null) use(d.t);
-    else if (d.del) { mine = mine.filter(x => x.id !== d.del); lib('readwrite', s => s.delete(d.del)).catch(() => {}); edit(); }
+    else if (d.del) drop(d.del);
     else if (d.g) { put({ g: +d.g }); edit(); } else if (d.a === 'rot') { put({ q: eff().q ? 0 : 1 }); edit(); }
     else if (d.a === 'undo') { delete S.r[scope]; commit(); edit(); }
     else if (d.a === 'clear') { S.r = {}; commit(); list(); }
