@@ -3145,6 +3145,7 @@ export class Viewer {
         it.glowBar.renderOrder = this.xray ? 999 : 6;
       }
       mt.emissive.set(sel ? 0xff7a00 : 0x000000); mt.emissiveIntensity = sel ? 0.4 : 0;
+      if (this.picked && this.picked.has(p)) { mt.emissive.set(0xff7a00); mt.emissiveIntensity = 0.28; it.lines.visible = true; it.lines.material.color.set(0xff7a00); it.lines.material.opacity = 1; }   // выбраны в «Материалах»: рисунок остаётся виден
       if (this.mark) {                                       // детали бланка стекла или зеркал (ссылка &mark=)
         if (this.mark.has(it.part)) { if (mt.map) { mt.map = null; mt.needsUpdate = true; } mt.color.set(0xff7a00); mt.emissive.set(0xff7a00); mt.emissiveIntensity = 0.55; mt.opacity = 0.96; mt.depthWrite = true; }
         else if (!sel) { mt.opacity *= 0.2; mt.depthWrite = false; }

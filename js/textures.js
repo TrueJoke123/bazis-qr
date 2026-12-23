@@ -37,42 +37,58 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
   const parts = viewer.items.map((it, i) => ({ p: it.part, i })).filter(x => !x.p.buy && x.p.mat), byMat = new Map();
   for (const x of parts) { if (!byMat.has(x.p.mat)) byMat.set(x.p.mat, []); byMat.get(x.p.mat).push(x); }
   const names = [...byMat.keys()].sort((a, b) => byMat.get(b).length - byMat.get(a).length);
-  let mat = null, scope = '', sel = null, mine = [];
+  let mat = null, scope = '', sel = null, mine = [], multi = null;   // multi — выбранные детали (Set) в режиме «Выбрать несколько»
   const box = document.createElement('div'); box.id = 'texPanel'; box.className = 'objpanel glass tex'; host.appendChild(box);
   box.innerHTML = '<div class="oph"><button class="btn ghost icon" data-a="back" title="Все материалы" hidden>‹</button><b>Материалы</b><span class="sp"></span><button class="btn ghost icon" data-a="x" title="Закрыть">✕</button></div><div class="tex-b"></div><input type="file" accept="image/*" multiple hidden>';
   const body = box.querySelector('.tex-b'), file = box.querySelector('input[type=file]'), back = box.querySelector('[data-a=back]');
   const info = m => (model.mats || {})[m] || {};
   const bg = (t, m) => { const x = t && t[0] !== '@' ? S.t[t] || mine.find(y => y.id === t) : null; if (x) return `background-image:url(${x.u})`; const i = info(t ? t.slice(1) : m); return i.tex ? `background-image:url(${esc(i.tex)})` : `background-color:${esc(i.c || viewer.flatOf(t ? t.slice(1) : m) || '#ccc')}`; };
-  const eff = () => { const [k, v] = [scope[0], S.r]; return { ...(v['m:' + mat] || {}), ...(k === 'b' ? v[scope] : k === 'p' ? { ...(sel && v[`b:${sel.p.block || ''}|${mat}`]), ...v[scope] } : {}) }; };
+  const effOf = ({ p, i }) => ({ ...S.r['m:' + p.mat], ...S.r[`b:${p.block || ''}|${p.mat}`], ...S.r['p:' + i] });
+  // У выбранных деталей всё может быть разным: t = null, g = -1 — ничего не отмечено
+  const effMulti = () => { const a = [...multi].map(effOf), all = f => a.every(r => f(r) === f(a[0])), t = r => r.t || '', g = r => r.g || 0;
+    return { t: all(t) ? t(a[0]) : null, g: all(g) ? g(a[0]) : -1, q: a.every(r => r.q) ? 1 : 0, w: a[0].w }; };
+  const eff = () => { if (multi) return effMulti(); const [k, v] = [scope[0], S.r]; return { ...(v['m:' + mat] || {}), ...(k === 'b' ? v[scope] : k === 'p' ? { ...(sel && v[`b:${sel.p.block || ''}|${mat}`]), ...v[scope] } : {}) }; };
   const tname = t => !t ? 'как в Базисе' : t[0] === '@' ? t.slice(1) : (S.t[t] || {}).n || 'картинка';
   const commit = () => { for (const k in S.r) if (!Object.keys(S.r[k]).some(x => x !== 'k')) delete S.r[k]; viewer.applyMats(S); onChange(S); };
   const put = o => {
+    if (multi) { for (const x of multi) Object.assign(S.r['p:' + x.i] || (S.r['p:' + x.i] = {}), o, { k: x.p.name || '' }); commit(); return; }
     const r = S.r[scope] || (S.r[scope] = {}); Object.assign(r, o);
     if (scope[0] === 'm') for (const k of ['t', 'g', 'q']) if (!r[k]) delete r[k];
     if (!r.t && scope[0] === 'm') delete r.w; if (scope[0] === 'p') r.k = sel.p.name || '';
     commit();
   };
+  const paint = () => { viewer.picked = multi && multi.size ? new Set([...multi].map(x => x.p)) : null; viewer.applyVisibility(); viewer.render(); };
+  const manyBtn = '<button class="btn ghost tex-many" data-a="many">☑ Выбрать несколько деталей</button>';
+  const many = () => { multi = new Set(sel ? [sel] : []); sel = null; if (viewer.selected) viewer.select(null); paint(); body.scrollTop = 0; edit(); };
+  const endMany = () => { if (multi) { multi = null; paint(); } };
   const list = () => {
-    mat = null; back.hidden = true;
+    endMany(); sel = null; mat = null; back.hidden = true;
     const n = Object.keys(S.r).length;
-    body.innerHTML = '<p class="hint">Выберите материал или нажмите на деталь в 3D.</p>'
+    body.innerHTML = '<p class="hint">Выберите материал или нажмите на деталь в 3D.</p>' + manyBtn
       + names.map((m, i) => { const r = S.r['m:' + m] || {}, more = Object.keys(S.r).some(k => k[0] === 'b' ? k.endsWith('|' + m) : k[0] === 'p' && (byMat.get(m) || []).some(x => 'p:' + x.i === k));
         return `<button class="tex-m" data-m="${i}"><i style="${bg(r.t, m)}"></i><span><b>${esc(m)}</b><small>${byMat.get(m).length} дет.${r.t ? ' · ' + esc(tname(r.t)) : ''}${more ? ' · есть отдельные детали' : ''}</small></span></button>`; }).join('')
       + (n ? '<button class="btn ghost" data-a="clear">Вернуть всё как в Базисе</button>' : '');
   };
   const edit = () => {
-    back.hidden = false; const L = byMat.get(mat), R = eff(), own1 = S.r[scope], keep = body.scrollTop;
+    back.hidden = false; const keep = body.scrollTop;
+    const chosen = multi ? `<h4>Выбрано деталей: ${multi.size}</h4><p class="hint">Нажимайте на детали в 3D: первое нажатие выбирает, второе снимает выбор.</p>
+      ${multi.size ? `<div class="tex-c">${[...multi].map(x => `<button data-off="${x.i}" title="Убрать из выбора">${esc(x.p.label || x.p.name || '№ ' + x.p.n)} ✕</button>`).join('')}</div>` : ''}
+      <div class="tex-d">${multi.size ? '<button data-a="none">Снять выбор</button>' : ''}<button data-a="back">Закончить выбор</button></div>` : '';
+    if (multi && !multi.size) { body.innerHTML = chosen; return; }
+    if (multi) mat = [...multi][0].p.mat;
+    const L = byMat.get(mat), R = eff(), own1 = multi ? [...multi].some(x => S.r['p:' + x.i]) : S.r[scope];
     const bl = [...new Set(L.map(x => x.p.block || ''))].filter(Boolean);
     const opt = (v, t) => `<option value="${esc(v)}" ${v === scope ? 'selected' : ''}>${esc(t)}</option>`;
     const own2 = Object.entries(S.t).map(([id, x]) => ({ id, ...x })), pics = [...mine, ...own2.filter(x => !mine.some(y => y.id === x.id))];
-    const hasMap = !!((R.t && R.t[0] !== '@') || info(R.t ? R.t.slice(1) : mat).tex), pic = R.t && R.t[0] !== '@' && S.t[R.t];
-    const tile = (t, n, del) => `<div class="tex-t ${(R.t || '') === t ? 'on' : ''}"><button data-t="${esc(t)}" title="${esc(n)}"><i style="${bg(t, mat)}"></i><span>${esc(n)}</span></button>${del ? `<button class="del" data-del="${esc(t)}" title="Удалить картинку" aria-label="Удалить картинку">✕</button>` : ''}</div>`;
+    const mapOf = (t, m) => !!((t && t[0] !== '@') || info(t ? t.slice(1) : m).tex), hasMap = multi ? [...multi].some(x => mapOf(effOf(x).t, x.p.mat)) : mapOf(R.t, mat), pic = R.t && R.t[0] !== '@' && S.t[R.t];
+    const tile = (t, n, del) => `<div class="tex-t ${(R.t === null ? null : R.t || '') === t ? 'on' : ''}"><button data-t="${esc(t)}" title="${esc(n)}"><i style="${bg(t, mat)}"></i><span>${esc(n)}</span></button>${del ? `<button class="del" data-del="${esc(t)}" title="Удалить картинку" aria-label="Удалить картинку">✕</button>` : ''}</div>`;
     const dir = (g, t) => `<button data-g="${g}" class="${(R.g || 0) === g ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>${t}</button>`;
-    body.innerHTML = `<h4>${esc(mat)}</h4>
+    body.innerHTML = `${multi ? chosen : `<h4>${esc(mat)}</h4>
       <label class="tex-f"><span>Где менять</span><select data-s>${opt('m:' + mat, `Всё изделие (${L.length} дет.)`)}${sel ? opt('p:' + sel.i, 'Только деталь: ' + (sel.p.label || sel.p.name || '№ ' + sel.p.n)) : ''}${bl.map(b => opt(`b:${b}|${mat}`, 'Блок: ' + b)).join('')}</select></label>
       ${sel ? '' : '<p class="hint">Чтобы поменять одну деталь, нажмите на неё в 3D.</p>'}
+      ${manyBtn}`}
       <h4>Картинка</h4><div class="tex-g">${tile('', 'Как в Базисе')}<div class="tex-t add"><button data-a="add"><i>＋</i><span>Добавить картинку</span></button></div>${pics.map(x => tile(x.id, x.n, true)).join('')}</div>
-      ${names.length > 1 ? `<details ${R.t && R.t[0] === '@' ? 'open' : ''}><summary>Материалы этой модели</summary><div class="tex-g">${names.filter(m => m !== mat).map(m => tile('@' + m, m)).join('')}</div></details>` : ''}
+      ${names.length > 1 || multi ? `<details ${R.t && R.t[0] === '@' ? 'open' : ''}><summary>Материалы этой модели</summary><div class="tex-g">${names.filter(m => multi || m !== mat).map(m => tile('@' + m, m)).join('')}</div></details>` : ''}
       <h4>Направление рисунка</h4><div class="tex-d">${dir(2, '↕ Вертикально')}${dir(1, '↔ Горизонтально')}${dir(0, 'Как в Базисе')}<button data-a="rot" class="${R.q ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>⟳ Повернуть на 90°</button></div>
       ${hasMap ? '' : '<p class="hint">У этого материала нет картинки, только цвет. Добавьте картинку, тогда заработает и направление.</p>'}
       ${pic ? `<label class="tex-f"><span>Ширина картинки, мм</span><input type="number" min="20" max="10000" step="10" data-w value="${Math.round(R.w || 1000)}"></label><input type="range" min="50" max="4000" step="10" data-w value="${Math.round(R.w || 1000)}"><p class="hint tex-sz">Меньше число — мельче рисунок.</p>` : ''}
@@ -80,7 +96,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
       <p class="hint">${own ? 'Сохраняется в модели: клиент увидит это по ссылке.' : 'Сохраняется только в этом браузере.'} В спецификации, смете и раскрое остаётся материал из Базиса.</p>`;
     body.scrollTop = keep;
   };
-  const open = (m, p) => { mat = m; sel = p || null; scope = p ? 'p:' + p.i : 'm:' + m; body.scrollTop = 0; edit(); };
+  const open = (m, p) => { endMany(); mat = m; sel = p || null; scope = p ? 'p:' + p.i : 'm:' + m; body.scrollTop = 0; edit(); };
   const addFiles = async fs => {
     const im = [...fs].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|gif)$/i.test(f.name)); if (!im.length) { toast('Нужна картинка: JPG, PNG или WEBP'); return; }
     let last = null;
@@ -109,14 +125,17 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     if (used.length) { for (const k of used) { delete S.r[k].t; delete S.r[k].w; } commit(); }
     edit();
   };
-  const close = () => { box.remove(); onClose(); };
+  const close = () => { endMany(); box.remove(); onClose(); };
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.a === 'x') close(); else if (d.a === 'back') list(); else if (d.m) open(names[+d.m]);
     else if (d.a === 'add') file.click(); else if (d.t != null) use(d.t);
     else if (d.del) drop(d.del);
     else if (d.g) { put({ g: +d.g }); edit(); } else if (d.a === 'rot') { put({ q: eff().q ? 0 : 1 }); edit(); }
-    else if (d.a === 'undo') { delete S.r[scope]; commit(); edit(); }
+    else if (d.a === 'many') many();
+    else if (d.a === 'none') { multi.clear(); paint(); edit(); }
+    else if (d.off) { for (const x of multi) if (x.i === +d.off) multi.delete(x); paint(); edit(); }
+    else if (d.a === 'undo') { if (multi) for (const x of multi) delete S.r['p:' + x.i]; else delete S.r[scope]; commit(); edit(); }
     else if (d.a === 'clear') { S.r = {}; commit(); list(); }
   });
   box.addEventListener('input', e => {
@@ -126,8 +145,8 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
   });
   box.addEventListener('change', e => { if (e.target === file) { addFiles(file.files).finally(() => { file.value = ''; }); } else if (e.target.dataset.s != null) { scope = e.target.value; edit(); } });
   box.addEventListener('dragover', e => e.preventDefault());
-  box.addEventListener('drop', e => { e.preventDefault(); if (!mat) { toast('Сначала выберите материал'); return; } addFiles(e.dataTransfer.files); });
-  const pick = p => { const x = parts.find(y => y.p === p); if (x) open(p.mat, x); else toast('У фурнитуры материал не меняется'); };
+  box.addEventListener('drop', e => { e.preventDefault(); if (!mat || (multi && !multi.size)) { toast(multi ? 'Сначала выберите детали' : 'Сначала выберите материал'); return; } addFiles(e.dataTransfer.files); });
+  const pick = p => { const x = parts.find(y => y.p === p); if (x && multi) { if (viewer.selected) viewer.select(null); if (!multi.delete(x)) multi.add(x); paint(); edit(); } else if (x) open(p.mat, x); else toast('У фурнитуры материал не меняется'); };
   if (part) pick(part); if (!mat) list();
   lib('readonly', s => s.getAll()).then(a => { mine = (a || []).sort((x, y) => (x.id < y.id ? 1 : -1)); if (box.isConnected && mat) edit(); }).catch(() => {});
   return { close, pick };
