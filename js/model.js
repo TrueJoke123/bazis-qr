@@ -102,7 +102,7 @@ function distPoly(x, y, p) {
 export function toGlobal(m, x, y, z) {
   return [m[0] + x * m[3] + y * m[6] + z * m[9], m[1] + x * m[4] + y * m[7] + z * m[10], m[2] + x * m[5] + y * m[8] + z * m[11]];
 }
-function toLocal(m, p) {
+export function toLocal(m, p) {
   const dx = p[0] - m[0], dy = p[1] - m[1], dz = p[2] - m[2];
   return [dx * m[3] + dy * m[4] + dz * m[5], dx * m[6] + dy * m[7] + dz * m[8], dx * m[9] + dy * m[10] + dz * m[11]];
 }

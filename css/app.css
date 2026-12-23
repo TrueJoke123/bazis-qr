@@ -2141,3 +2141,32 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
   html:not(.kapp) .doc.cl #clRes .sc-zw { scroll-margin-top: 66px; }
   html:not(.kapp) .doc.cl .ann-edit { padding-right: 214px; }
 }
+/* «Анализ модели»: кнопки-проверки с числом ошибок */
+.objpanel.chk { width: min(380px, calc(100% - 28px)); }
+.chk-b { overflow: auto; padding: 10px 14px 14px; min-height: 0; }
+.chk-h { font-weight: 700; margin-bottom: 8px; }
+.chk-c { display: flex; flex-wrap: wrap; gap: 7px; }
+.chk-c button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 7px 6px 12px; border-radius: 18px; font-size: 13px; line-height: 1.2; text-align: left; border: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
+.chk-c i { font-style: normal; font-weight: 700; font-size: 12px; min-width: 22px; padding: 2px 6px; border-radius: 11px; background: #e03131; color: #fff; text-align: center; flex: none; }
+.chk-c button:disabled { opacity: .5; cursor: default; } .chk-c button:disabled i { background: color-mix(in srgb, var(--ink) 18%, transparent); color: var(--ink); }
+.chk-c button.on { border-color: #ff7a00; background: color-mix(in srgb, #ff7a00 22%, transparent); }
+.chk-c .all { font-weight: 700; }
+.chk-l h4 { margin: 14px 0 4px; font-size: 13px; color: var(--muted); }
+.chk-l .hint, .chk-s .hint { margin: 10px 0; }
+.chk-r { display: flex; align-items: center; gap: 4px; border-radius: 8px; } .chk-r.on { background: color-mix(in srgb, #ff7a00 18%, transparent); }
+.chk-r > [data-a=go] { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; color: inherit; padding: 6px 8px; display: block; } .chk-r > [data-a=go] b, .chk-r > [data-a=go] small { display: block; font-size: 13px; overflow-wrap: anywhere; } .chk-r > [data-a=go] small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.chk-r .icon { flex: none; width: 30px; height: 30px; padding: 0; font-weight: 700; }
+.chk-o { border-top: 1px solid var(--line); padding: 9px 0; }
+.chk-t { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; } .chk-t input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); flex: none; } .chk-t b, .chk-t small { display: block; font-size: 13.5px; } .chk-t small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.chk-v { display: flex; align-items: center; gap: 8px; margin: 6px 0 0 27px; font-size: 13px; } .chk-v span { flex: 1; } .chk-v input { width: 82px; padding: 5px 7px; font-size: 13px; }
+@media (max-width: 760px) { .objpanel.chk { width: auto; max-height: 52%; } }
+/* «Рендер»: сброс у каждого ползунка, исходник по удержанию, масштаб в обработке */
+.photo-dlg .r0 { width: 24px; height: 24px; padding: 0 !important; border-radius: 7px; font-size: 14px !important; line-height: 1; flex: none; } .photo-dlg .r0:disabled { opacity: .3; cursor: default; }
+.photo-dlg .ph-pic, .photo-dlg .ph-lb, .pp-v { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.ph-raw { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 5; padding: 4px 12px; border-radius: 10px; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; pointer-events: none; }
+.pp-v { position: relative; overflow: hidden; touch-action: none; cursor: grab; } .pp-v.grab { cursor: grabbing; }
+.pp-lamp { transform: scale(calc(1 / var(--z, 1))); }
+.pp-z { position: absolute; right: 10px; bottom: 10px; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; } .pp-z button { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 9px; background: rgba(255,255,255,.16); color: #fff; font-size: 18px; line-height: 1; } .pp-z b { min-width: 42px; text-align: center; }
+.pp label { grid-template-columns: 108px 1fr 32px 24px; gap: 7px; }
+.chk-v input { background: color-mix(in srgb, var(--ink) 8%, var(--panel)); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
+.chk .oph [data-a=set].on { background: var(--accent); color: #fff; }

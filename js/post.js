@@ -1,6 +1,7 @@
 // Обработка готового рендера: свет, лампы, цвет, детали, кадр — без нового расчёта. Считает видеокарта (WebGL2),
 // поэтому ползунки действуют сразу, а сохраняется картинка в полном размере.
 // nrm — карта поверхностей кадра (photoNormals в photo.js): по ней свет ложится на грани, а не пятном на картинку.
+import { holdPeek } from './photo.js';
 const VS = `#version 300 es
 in vec2 p; out vec2 uv; void main() { uv = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }`;
 const FS = `#version 300 es
@@ -87,8 +88,10 @@ export async function openPost(host, { url, nrm, saved, filter, onApply }) {
   const p = { ...ZERO(), ...(saved || {}) }; p.lamps = (p.lamps || []).map(l => ({ ...l }));
   const g = engine(img, nrm);
   const el = document.createElement('div'); el.className = 'pp';
-  const sl = (k, d, v, attr) => `<label><span>${d[0]}</span><input type="range" min="${d[1]}" max="${d[2]}" value="${v}" ${attr}="${k}"><b>${v}</b></label>`;
-  el.innerHTML = `<div class="pp-v"><div class="pp-c"></div></div>
+  const sl = (k, d, v, attr) => `<label><span>${d[0]}</span><input type="range" min="${d[1]}" max="${d[2]}" value="${v}" ${attr}="${k}"><b>${v}</b><button type="button" class="r0" data-r0="${k}" title="Сбросить" aria-label="Сбросить">↺</button></label>`;
+  const LD = { s: 60, r: 22, w: 30 }, Z0 = ZERO();        // значения «по умолчанию» для кнопок сброса
+  const r0sync = () => el.querySelectorAll('.r0').forEach(b => { const i = b.parentNode.querySelector('input'); b.disabled = +i.value === (i.dataset.lf ? LD[i.dataset.lf] : Z0[i.dataset.f]); });
+  el.innerHTML = `<div class="pp-v"><div class="pp-c"></div><div class="pp-z"><button data-z="-" title="Отдалить">−</button><b>100%</b><button data-z="+" title="Приблизить">+</button><button data-z="0" title="Вся картинка">⤢</button></div></div>
     <div class="pp-p"><div class="pp-h"><b>Обработка рендера</b><button class="pp-x" title="Закрыть без сохранения">✕</button></div>
       <div class="pp-s">
         <div class="pp-pre">${Object.keys(PRESETS).map(k => `<button data-pre="${k}">${k}</button>`).join('')}</div>
@@ -100,8 +103,21 @@ export async function openPost(host, { url, nrm, saved, filter, onApply }) {
   const $ = s => el.querySelector(s), box = $('.pp-c'); box.appendChild(g.cv); g.cv.style.filter = filter || '';
   let sel = p.lamps.length ? 0 : -1, raf = 0, was = false;
   const draw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; g.draw(was ? ZERO() : p); }); };
+  // «Было» и удержание: совсем исходная картинка — и без коррекции цвета
+  const peekShow = on => { was = on; g.cv.style.filter = on ? '' : filter || ''; el.querySelectorAll('.ph-raw').forEach(x => x.remove()); if (on) pv.insertAdjacentHTML('beforeend', '<span class="ph-raw">Исходник</span>'); draw(); };
+  // ---- масштаб и перемещение: колёсико, щипок, кнопки; тянуть — сдвиг
+  const pv = $('.pp-v'), T = { z: 1, x: 0, y: 0 };
+  const place = () => {
+    const r = pv.getBoundingClientRect(), w = box.offsetWidth * T.z, h = box.offsetHeight * T.z, mx = Math.max(0, (w - r.width) / 2) + r.width * 0.3, my = Math.max(0, (h - r.height) / 2) + r.height * 0.3;
+    T.x = Math.min(mx, Math.max(-mx, T.x)); T.y = Math.min(my, Math.max(-my, T.y));
+    box.style.transform = `translate(${T.x}px, ${T.y}px) scale(${T.z})`; box.style.setProperty('--z', T.z); $('.pp-z b').textContent = Math.round(T.z * 100) + '%';
+  };
+  const zoomAt = (k, cx, cy) => {                          // точка под курсором остаётся на месте
+    const r = pv.getBoundingClientRect(), z = Math.min(10, Math.max(1, T.z * k)), q = z / T.z, X = (cx ?? r.left + r.width / 2) - r.left - r.width / 2, Y = (cy ?? r.top + r.height / 2) - r.top - r.height / 2;
+    T.x = X - (X - T.x) * q; T.y = Y - (Y - T.y) * q; T.z = z; if (z === 1 && k < 1) T.x = T.y = 0; place();
+  };
   // холст вписываем сами: точки ламп считаются от его рамки
-  const fit = () => { const r = $('.pp-v').getBoundingClientRect(), k = Math.min((r.width - 16) / g.cv.width, (r.height - 16) / g.cv.height); if (k > 0) { box.style.width = g.cv.width * k + 'px'; box.style.height = g.cv.height * k + 'px'; } };
+  const fit = () => { const r = $('.pp-v').getBoundingClientRect(), k = Math.min((r.width - 16) / g.cv.width, (r.height - 16) / g.cv.height); if (k > 0) { box.style.width = g.cv.width * k + 'px'; box.style.height = g.cv.height * k + 'px'; place(); } };
   const crop = () => { const [x, y] = cropOf(g.cv.width, g.cv.height, p.ar); g.cv.style.clipPath = p.ar ? `inset(${y * 100}% ${x * 100}%)` : ''; el.querySelectorAll('[data-ar]').forEach(b => b.classList.toggle('on', b.dataset.ar === p.ar)); };
   const lamps = () => {
     box.querySelectorAll('.pp-lamp').forEach(x => x.remove());
@@ -109,18 +125,21 @@ export async function openPost(host, { url, nrm, saved, filter, onApply }) {
     const l = p.lamps[sel];
     $('.pp-l').innerHTML = `<div class="pp-pre">${p.lamps.map((_, i) => `<button data-li="${i}"${i === sel ? ' class="on"' : ''}>Лампа ${i + 1}</button>`).join('')}${p.lamps.length < 4 ? '<button data-add>＋ Лампа</button>' : ''}${l ? '<button data-del title="Убрать лампу">🗑</button>' : ''}</div>`
       + (l ? '<small>Перетащите кружок на картинке туда, где нужен свет. Сила меньше нуля — затемнение.</small>' + Object.entries(LAMP).map(([k, d]) => sl(k, d, l[k], 'data-lf')).join('') : '<small>Добавьте лампу и осветите нужное место.</small>');
+    r0sync();
   };
-  const all = () => { el.querySelectorAll('[data-f]').forEach(i => { i.value = p[i.dataset.f]; i.nextElementSibling.textContent = i.value; }); lamps(); crop(); draw(); };
+  const all = () => { el.querySelectorAll('[data-f]').forEach(i => { i.value = p[i.dataset.f]; i.nextElementSibling.textContent = i.value; }); lamps(); crop(); draw(); r0sync(); };
   el.addEventListener('input', e => {
     const t = e.target, v = +t.value; if (t.nextElementSibling) t.nextElementSibling.textContent = v;
     if (t.dataset.f) p[t.dataset.f] = v; else if (t.dataset.lf && p.lamps[sel]) p.lamps[sel][t.dataset.lf] = v;
-    draw();
+    draw(); r0sync();
   });
   const close = () => { removeEventListener('resize', fit); document.removeEventListener('keydown', key, true); g.free(); el.remove(); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   el.addEventListener('click', async e => {
     e.stopPropagation(); const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-    if (d.pre) { Object.assign(p, ZERO(), PRESETS[d.pre], { lamps: p.lamps, ar: p.ar }); all(); }
+    if (d.r0) { e.preventDefault(); const i = b.parentNode.querySelector('input'); i.value = i.dataset.lf ? LD[d.r0] : Z0[d.r0]; i.dispatchEvent(new Event('input', { bubbles: true })); }
+    else if (d.z) { if (d.z === '0') { T.z = 1; T.x = T.y = 0; place(); } else zoomAt(d.z === '+' ? 1.4 : 1 / 1.4); }
+    else if (d.pre) { Object.assign(p, ZERO(), PRESETS[d.pre], { lamps: p.lamps, ar: p.ar }); all(); }
     else if (d.ar != null) { p.ar = d.ar; crop(); }
     else if (d.li) { sel = +d.li; lamps(); }
     else if ('add' in d) { p.lamps.push({ x: 0.5, y: 0.4, s: 60, r: 22, w: 30 }); sel = p.lamps.length - 1; lamps(); draw(); }
@@ -135,13 +154,36 @@ export async function openPost(host, { url, nrm, saved, filter, onApply }) {
       const out = c.toDataURL('image/png'); close(); onApply(out, p);
     }
   });
-  const wb = $('.pp-was'); wb.onpointerdown = () => { was = true; draw(); }; wb.onpointerup = wb.onpointerleave = wb.onpointercancel = () => { was = false; draw(); };
+  const wb = $('.pp-was'); wb.onpointerdown = () => peekShow(true); wb.onpointerup = wb.onpointerleave = wb.onpointercancel = () => { if (was) peekShow(false); };
+  // картинка: держать палец или правую кнопку — исходник; тянуть — сдвиг; два пальца — масштаб
+  const hold = holdPeek(pv, on => { if (on && (lampDrag || F2.size > 1)) return false; if (on) drag = null; peekShow(on); });
+  const F2 = new Map(); let drag = null, moved = false, lampDrag = false, pin = null;
+  const pair = () => { const [a, b] = [...F2.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+  pv.addEventListener('contextmenu', e => e.preventDefault());
+  pv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0022), e.clientX, e.clientY); }, { passive: false });
+  pv.addEventListener('dblclick', e => { if (e.target.closest('.pp-lamp, .pp-z')) return; if (T.z > 1) { T.z = 1; T.x = T.y = 0; place(); } else zoomAt(2.5, e.clientX, e.clientY); });
+  pv.addEventListener('pointerdown', e => {
+    if (e.target.closest('.pp-lamp, .pp-z')) return;
+    F2.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (F2.size === 1) moved = false;
+    if (F2.size === 2) { pin = pair(); drag = null; moved = true; return; }
+    if (e.button === 2) return;
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; pv.setPointerCapture(e.pointerId);
+  });
+  pv.addEventListener('pointermove', e => {
+    if (!F2.has(e.pointerId)) return; F2.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (F2.size === 2 && pin) { const q = pair(); T.x += q.x - pin.x; T.y += q.y - pin.y; zoomAt(q.d / pin.d, q.x, q.y); pin = q; return; }
+    if (!drag || e.pointerId !== drag.id || hold.on) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!moved && Math.hypot(dx, dy) < 5) return;
+    moved = true; pv.classList.add('grab'); T.x += dx; T.y += dy; drag.x = e.clientX; drag.y = e.clientY; place();
+  });
+  const pUp = e => { F2.delete(e.pointerId); pin = null; const f = [...F2][0]; drag = f ? { ...f[1], id: f[0] } : null; if (!f) pv.classList.remove('grab'); };
+  pv.addEventListener('pointerup', pUp); pv.addEventListener('pointercancel', pUp);
   box.addEventListener('pointerdown', e => {
-    const h = e.target.closest('.pp-lamp'); if (!h) return; e.preventDefault();
+    const h = e.target.closest('.pp-lamp'); if (!h) return; e.preventDefault(); lampDrag = true;
     const i = +h.dataset.i, l = p.lamps[i]; if (sel !== i) { sel = i; lamps(); }
     const move = m => { const r = g.cv.getBoundingClientRect(); l.x = Math.min(1, Math.max(0, (m.clientX - r.left) / r.width)); l.y = Math.min(1, Math.max(0, (m.clientY - r.top) / r.height));
       const q = box.querySelector(`.pp-lamp[data-i="${i}"]`); q.style.left = l.x * 100 + '%'; q.style.top = l.y * 100 + '%'; draw(); };
-    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+    const up = () => { lampDrag = false; removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
   document.addEventListener('keydown', key, true); addEventListener('resize', fit);

@@ -2711,6 +2711,16 @@ async function openModel(id, opts = {}) {
   viewer.onVis = n => { const b = $('#bUnhide'); if (!b) return; b.hidden = !n; $('#bUnhideN').textContent = n ? String(n) : ''; };
   $('#bUnhide').onclick = () => { viewer.showAll(); refreshTree(); toast('Скрытые элементы снова показаны', 2200); };
   // Найти деталь по номеру позиции (номер на бирке / в списке деталей), также по обозначению.
+  { const b = $('#bCheck'), old = $('#chkPanel'); if (old) old.remove(); b.hidden = CLIENT; b.classList.remove('on'); let chk = null, opening = false;
+    b.onclick = async () => {
+      if (chk) { chk.close(); return; } if (opening) return; opening = true;
+      try {
+        const M = await import('./check.js'), v = viewer; openTree(false); if ($('#dimPanel') && !$('#dimPanel').hidden) $('#dimClose').click();
+        chk = M.openCheck({ host: $('#tab-3d'), model, viewer: v, esc, toast: t => toast(t, 4000), card: p => { pick(p); }, onClose: () => { chk = null; b.classList.remove('on'); } }); b.classList.add('on');
+      } catch (e) { toast('Анализ не открылся: ' + (e.message || e), 4000); } finally { opening = false; }
+    };
+    for (const s of ['#bObj', '#bDimPanel']) $(s).addEventListener('click', () => { if (chk) chk.close(); });
+  }
   $('#bFind').onclick = () => {
     dialog(`<h3>Найти деталь</h3><p class="muted">Номер позиции детали (как на бирке), или обозначение.</p>
       <div class="frow"><input id="fdN" type="search" inputmode="numeric" placeholder="Например: 12" autocomplete="off" style="flex:1"><button class="btn grad" id="fdGo">Найти</button></div>
@@ -4170,6 +4180,7 @@ async function openPhotoRender() {
       <label class="ph-hdo" hidden><span>Сила HDRI</span><input type="range" class="ph-hi" min="0.2" max="3" step="0.1"><b class="ph-hiv"></b></label>
       <label class="ph-hdo" hidden><span>Поворот</span><input type="range" class="ph-hr" min="-180" max="180" step="5"><b class="ph-hrv"></b></label>
       <label><span>Вид</span><select class="ph-v">${opt(VIEWS)}</select></label>
+      <button class="ph-open" title="Открыть все фасады и выдвинуть ящики. Один фасад или ящик — нажмите на него на картинке" hidden>Открыть фасады и ящики</button>
       <button class="ph-take" title="Запомнить для выбранной сцены вид, который сейчас на экране">Взять вид с экрана</button>
       <label class="ph-dnl" title="После расчёта картинка автоматически очищается от зерна (шума)"><input type="checkbox" class="ph-dn"><span>Убирать шум</span></label>
     </div>
@@ -4185,6 +4196,15 @@ async function openPhotoRender() {
       <button class="ph-go primary">Начать</button><button class="ph-stop" hidden>Готово сейчас</button>
       <button class="ph-post primary" hidden title="Свет, лампы, цвет, резкость, свечение, кадр — на готовой картинке, без нового расчёта">✦ Обработка</button><button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-one" hidden>4 файла</button><button class="ph-again" hidden>Ещё раз</button><button class="ph-asm" hidden title="Поставить эту картинку на лист «Рендер» сборочного чертежа">В сборочный чертёж</button></div>
   </div>`;
+  // у каждого ползунка — своя кнопка «Сбросить»
+  const R0 = { 'ph-li': 1, 'ph-k': () => def[cur].k, 'ph-sa': 30, 'ph-sk': 3500, 'ph-si': 1, 'ph-hi': 1, 'ph-hr': 0, 'ph-ae': 0, 'ph-ac': 0, 'ph-aw': 0 };
+  const r0def = r => { const d = R0[r.classList[0]]; return typeof d === 'function' ? d() : d; };
+  const r0sync = () => m.querySelectorAll('.ph-set .r0').forEach(b => { const r = b.parentNode.querySelector('input[type=range]'); b.disabled = Math.abs(r.value - r0def(r)) < 1e-6; });
+  m.querySelectorAll('.ph-set input[type=range]').forEach(r => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'r0'; b.textContent = '↺'; b.title = 'Сбросить'; b.setAttribute('aria-label', 'Сбросить');
+    b.onclick = e => { e.preventDefault(); r.value = r0def(r); r.dispatchEvent(new Event('input', { bubbles: true })); r0sync(); };
+    r.parentNode.appendChild(b); r.addEventListener('input', () => setTimeout(r0sync));
+  });
   const el = s => m.querySelector(s), view = el('.ph-view'), bar = el('.ph-bar i'), st = el('.ph-st');
   const setQ = k => { q = k; store.set('bqr-photo-q', k); m.querySelectorAll('.ph-q button').forEach(b => b.classList.toggle('on', b.dataset.q === k)); };
   setQ(q);
@@ -4257,6 +4277,12 @@ async function openPhotoRender() {
       lb.querySelector('.ph-lbp').onclick = e => { e.stopPropagation(); lbGo(-1); };
       lb.querySelector('.ph-lbf').onclick = e => { e.stopPropagation(); lbGo(1); };
       m.appendChild(lb);
+      // и во весь экран: держать — исходник
+      const im = lb.querySelector('img'); let held = false;
+      PH.holdPeek(im, on => { if (on) { held = true; im.style.filter = ''; if (raw[lbI]) im.src = raw[lbI]; } else lbShow(); });
+      im.addEventListener('contextmenu', e => e.preventDefault());
+      lb.addEventListener('pointerdown', () => { held = false; }, true);
+      lb.addEventListener('click', e => { if (held) { held = false; e.stopImmediatePropagation(); } }, true);
     }
     lbShow();
   };
@@ -4316,8 +4342,30 @@ async function openPhotoRender() {
     el('.ph-awv').textContent = s.adj.w ? (s.adj.w > 0 ? 'теплее ' : 'холоднее ') + Math.abs(s.adj.w) : '0';
     m.querySelectorAll('.ph-n button').forEach(b => b.classList.toggle('on', (b.dataset.n === '4') === four));
     view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('on', four && +c.dataset.i === cur));
+    r0sync(); openSync();
   };
-  const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + (matchMedia('(pointer: coarse)').matches ? 'Один палец — вращение, два — масштаб, поворот и сдвиг' : 'Вид крутите мышкой или пальцем, колёсико или ± — приближение, правая кнопка мыши, Shift или стрелки — сдвиг')
+  // ---- фасады и ящики прямо в окне рендера: общая кнопка и нажатие на картинку
+  const mvs = () => [...(v.movers || []), ...(v.manual || [])];
+  const openSync = () => { const b = el('.ph-open'); b.hidden = !mvs().length; b.textContent = v.opened ? 'Закрыть фасады и ящики' : 'Открыть фасады и ящики'; b.classList.toggle('on', !!v.opened); };
+  let mvT = 0;
+  const follow = () => {                                   // пока двери едут — картинка обновляется, в конце ещё раз начисто
+    clearTimeout(mvT); const busy = () => (v.tweens || []).some(t => t.mover);
+    const tick = () => { if (!m.isConnected || sig) return; const on = busy(); list().forEach(preview); if (on) mvT = setTimeout(tick, four ? 160 : 60); else openBtn(); };
+    mvT = setTimeout(tick, 30);
+  };
+  el('.ph-open').onclick = () => { if (sig) return; back(); v.setOpen(!v.opened); openSync(); follow(); };
+  const openAt = (i, e) => {
+    const img = cell(i).querySelector('.ph-pic .ph-img'); if (!img || !v.moverAt) return;
+    const r = img.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    if (v.moverAt(x, y, PH.photoCam(v, sc[i].view, ar(), poseFor(i)))) follow();
+  };
+  // ---- «исходник»: пока держат палец или правую кнопку — картинка без обработки и коррекции
+  const rawShow = (i, on) => {
+    const c = cell(i), im = c && c.querySelector('.ph-pic .ph-img'); if (!im) return;
+    if (on) { im.style.filter = ''; if (raw[i] && got[i] && im.tagName === 'IMG') im.src = raw[i]; if (!c.querySelector('.ph-raw')) c.insertAdjacentHTML('beforeend', '<span class="ph-raw">Исходник</span>'); }
+    else { if (got[i] && im.tagName === 'IMG' && im.src !== got[i]) im.src = got[i]; c.querySelectorAll('.ph-raw').forEach(x => x.remove()); adjShow(); }
+  };
+  const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + (matchMedia('(pointer: coarse)').matches ? 'Один палец — вращение, два — масштаб, поворот и сдвиг · нажмите на фасад или ящик — откроется' : 'Вид крутите мышкой или пальцем, колёсико или ± — приближение, правая кнопка мыши, Shift или стрелки — сдвиг · нажмите на фасад или ящик — откроется')
     + (list().some(i => sc[i].light === 'custom' && !sc[i].hd.on) ? ', «солнце» — откуда свет' : '');
   const reset = () => { urls = []; got = []; raw.length = nrms.length = posts.length = 0; view.classList.remove('res'); st.textContent = hint(); bar.style.width = '0%'; show('.ph-go'); placeAll(); };
   const build = () => {
@@ -4343,12 +4391,14 @@ async function openPhotoRender() {
   function setupCell(c) {
     const i = +c.dataset.i, pic = c.querySelector('.ph-pic'), sun = c.querySelector('.ph-sun');
     let drag = null, moved = false, two = null;
-    const fing = new Map();                                  // пальцы на экране: один — вращение, два — масштаб, поворот и сдвиг
+    let was = false;
+    const peek = PH.holdPeek(pic, on => { if (on) { if (sig) return false; was = true; if (!peek.mouse) { drag = null; two = null; } } rawShow(i, on); }, () => !got[i]);
+    const fing = new Map();                                  // пальцы на экране: один — вращение, два — масштаб, поворот и сдвиг · нажмите на фасад или ящик — откроется
     const pair = () => { const [a, b] = [...fing.values()]; return { d: Math.hypot(b.x - a.x, b.y - a.y) || 1, a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
     pic.addEventListener('pointerdown', e => {
       if (sig) return;
       if (four && cur !== i) { cur = i; sync(); }
-      if (!fing.size) moved = false;
+      if (!fing.size) { moved = false; was = false; }
       if (got[i]) return;                                   // готовая картинка — по клику откроется на весь экран
       // левая кнопка — вращение; правая, средняя или Shift — сдвиг вида в любую сторону
       drag = { x: e.clientX, y: e.clientY, id: e.pointerId, pan: e.button > 0 || e.shiftKey }; pic.setPointerCapture(e.pointerId); pic.classList.add('grab');
@@ -4363,18 +4413,18 @@ async function openPhotoRender() {
           orbit(i, -t, 0, Math.min(1.5, Math.max(0.67, two.d / n.d)), [(n.x - two.x) / h, (n.y - two.y) / h]); two = n; return;
         }
       }
-      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag || e.pointerId !== drag.id || (peek.on && !peek.mouse)) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       moved = true; drag.x = e.clientX; drag.y = e.clientY;
       if (drag.pan || e.shiftKey) { const h = pic.getBoundingClientRect().height || 300; orbit(i, 0, 0, 1, [dx / h, dy / h]); }
       else orbit(i, dx * 0.009, dy * 0.009, 1);
     });
-    pic.addEventListener('contextmenu', e => { if (!got[i]) e.preventDefault(); });
+    pic.addEventListener('contextmenu', e => e.preventDefault());
     // убрали один палец из двух — второй продолжает вращать с того места, где он сейчас
     const up = e => { fing.delete(e.pointerId); two = null; const f = [...fing][0]; drag = f ? { ...f[1], id: f[0], pan: false } : null; if (!f) pic.classList.remove('grab'); };
     pic.addEventListener('pointerup', up); pic.addEventListener('pointercancel', up);
-    pic.addEventListener('click', () => { if (!moved && got[i]) lbOpen(i); });
+    pic.addEventListener('click', e => { if (moved || was || sig) return; if (got[i]) lbOpen(i); else openAt(i, e); });
     pic.addEventListener('wheel', e => { if (sig || got[i]) return; e.preventDefault(); orbit(i, 0, 0, e.deltaY > 0 ? 1.1 : 0.91); }, { passive: false });
     c.querySelectorAll('.ph-zm button').forEach(b => b.onclick = e => { e.stopPropagation(); if (sig) return; back();
       if (b.dataset.p) { const [x, y] = b.dataset.p.split(',').map(Number); orbit(i, 0, 0, 1, [x * 0.08, y * 0.08]); } else orbit(i, 0, 0, +b.dataset.z); });
@@ -4478,7 +4528,7 @@ async function openPhotoRender() {
       urls = out;
       view.classList.add('res');
       bar.style.width = '100%';
-      st.textContent = `Готово за ${Math.round((performance.now() - t0) / 1000)} с · нажмите на картинку, чтобы открыть во весь экран`;
+      st.textContent = `Готово за ${Math.round((performance.now() - t0) / 1000)} с · нажмите на картинку — во весь экран, держите палец или правую кнопку мыши — исходник`;
       show('.ph-post', '.ph-png', '.ph-jpg', '.ph-again', '.ph-asm', ...(four ? ['.ph-one'] : []));
       if (m.classList.contains('mini')) toast('✓ Рендер готов — нажмите «Рендер» внизу экрана', 4000);
     } catch (x) {

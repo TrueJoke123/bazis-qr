@@ -789,6 +789,15 @@ export class Viewer {
     }
   }
   toggleMover(m) { if (m) this.animMover(m, m.k > 0.5 ? 0 : 1, 0); }
+  // Окно рендера: что под точкой кадра (доли 0…1) у камеры cam — фасад или ящик открыть / закрыть
+  moverAt(x, y, cam) {
+    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), cam);
+    const hit = ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false)[0], it = hit && hit.object.userData.item;
+    if (!it) return false;
+    if (it.mover) { this.toggleMover(it.mover); return true; }
+    const f = this.manualInfo(it.part); if (!f || !f.front) return false;
+    this.setManual(it.part, { open: true }); return true;
+  }
   // ---- «Обзор»: габариты блока, открыть двери/ящики одного блока, облёт блока камерой
   blockBoxOf(b) {
     const box = new THREE.Box3();

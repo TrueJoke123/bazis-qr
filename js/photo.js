@@ -89,6 +89,23 @@ export function photoCam(v, view, ar, pose) {
   cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
   return cam;
 }
+// «Держать — увидеть исходник»: правая кнопка мыши — сразу, палец — после 0,35 с без движения.
+// fn(true) — показать (вернёт false — не показывать), fn(false) — вернуть. pan() — если правой кнопкой ещё и двигают вид: сдвиг отменяет показ.
+export function holdPeek(node, fn, pan) {
+  const st = { on: false, mouse: false }, ids = new Set(); let t = 0, p = null;
+  const off = () => { clearTimeout(t); t = 0; p = null; if (st.on) { st.on = false; fn(false); } };
+  const on = e => { if (fn(true) !== false) { st.on = true; try { node.setPointerCapture(e.pointerId); } catch { /* палец уже убрали */ } } };
+  node.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    ids.add(e.pointerId); off(); if (ids.size > 1) return;
+    st.mouse = e.pointerType === 'mouse'; if (st.mouse && e.button !== 2) return;
+    p = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    if (st.mouse) on(e); else t = setTimeout(() => on(e), 350);
+  });
+  node.addEventListener('pointermove', e => { if (p && e.pointerId === p.id && Math.hypot(e.clientX - p.x, e.clientY - p.y) > (st.mouse ? 4 : 9) && (!st.on || (st.mouse && pan && pan()))) off(); });
+  for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) node.addEventListener(k, e => { if (k !== 'lostpointercapture') ids.delete(e.pointerId); if (!p || e.pointerId === p.id) off(); });
+  return st;
+}
 // Быстрый набросок кадра обычной графикой — видно ракурс до начала расчёта.
 export function photoPreview(v, view, pose, w = 640) {
   const src = v.renderer.domElement, ar = src.width / src.height || 1.6;
