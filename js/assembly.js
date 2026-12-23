@@ -310,15 +310,15 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   const shot1 = (key, kind) => { const s = shotD(key, kind); return s && { ...s, dims: [] }; };      // размеры — только на листе «вид спереди»
   if (!shotC.size && viewer && viewer.shotIso) try { for (const s of viewer.shotIso(keys, 1400, KIND.side[0], { ...dimO, ...KIND.side[1] })) shotC.set('side|' + s.block, s); } catch (e) { console.warn('assembly shots', e); }
   // Титульный: свои виды всей модели — ракурс и размеры по выбору
-  const tvOpts = i => ({ ...shotOpts, view: () => { const d = per.dir['tv:' + i]; return isDir(d) ? d : tvOf(i).v; }, dims: !!tvOf(i).d, open: TT.open !== false, tip: TT.tip !== false });
+  const tvOpts = i => ({ ...shotOpts, view: () => { const d = per.dir['tv:' + i]; return isDir(d) ? d : tvOf(i).v; }, dims: !!tvOf(i).d, noFac: !cfg.fac || !!tvOf(i).nf, open: TT.open !== false, tip: TT.tip !== false });
   const tvName = i => `Вид ${i + 1}: ${isDir(per.dir['tv:' + i]) ? 'свой ракурс' : ((VIEWS.find(x => x[0] === tvOf(i).v) || VIEWS[0])[1]).toLowerCase()}`, tvOld = i => edited(tvName(i));
   const tvShots = []; let ttShot = null;
   if (TT.on && viewer && viewer.shotIso) try {
     for (let i = 0; i < tvN; i++) { const k = 'tv|' + i; if (!shotC.has(k)) shotC.set(k, take('', tvOld(i) ? 'old' : tvOf(i).d ? 'dims' : 'wide', tvOpts(i))); tvShots.push(shotC.get(k)); }
     if (!((meta.render && meta.render()) || {}).url) { if (!shotC.has('tt')) shotC.set('tt', take('', 'wide', { ...shotOpts, open: TT.open !== false, tip: TT.tip !== false })); ttShot = shotC.get('tt'); }
   } catch (e) { console.warn('title shots', e); }
-  const names = cfg.call === 't' ? m => { const p = byNum.get(m.n) || {}; return String(p.name || p.label || lab(p)).split(/\r?\n/)[0]; } : null;
-  const uniq = cfg.uniq ? m => { const p = byNum.get(m.n) || {}; return names ? names(m) : hier ? String(lab(p)) : [p.name, p.mat, rL(p.L), rL(p.W), p.t].join('|'); } : null;
+  const names = cfg.call === 't' ? m => { const p = byNum.get(m.n) || {}; const l = String(lab(p)), n = String(p.name || p.label || '').split(/\r?\n/)[0].trim(); return n && n !== l ? (l ? `${l} · ${n}` : n) : l; } : null;   // с номером: одинаковых имён в блоке бывает много
+  const uniq = cfg.uniq ? m => { const p = byNum.get(m.n) || {}; return hier && hierPos(p) ? String(lab(p)) : [p.name, p.mat, rL(p.L), rL(p.W), p.t].join('|'); } : null;
   const co2 = { names, uniq }, fnOf = list => (cfg.fcall === 't' ? l => { const o = list.find(x => x.pos === l); return o ? o.title + (o.q > 1 ? ` — ${o.q} шт.` : '') : l; } : null);
   const shotOf = b => ['side', 'wide', 'old'].map(k => shotC.get(k + '|' + b)).find(Boolean) || shot1(b, 'side');
   // Выноски: общие переключатели вверху, на отдельном листе — своё значение
@@ -342,7 +342,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       ${TT[k] === 't' ? `<textarea data-tt="${k}T" rows="4" maxlength="1500" placeholder="Каждая строка — отдельной строкой на листе">${esc(TT[k + 'T'] || '')}</textarea>` : ''}</div>`;
     return `${sec('mat', 'Листовой материал', ttMats)}${sec('fur', 'Фурнитура', ttFur.map(o => o.t))}
       <div class="ttx"><label>Листов с видами модели после титульного <input type="number" data-tvn min="0" max="12" value="${tvN}"></label>
-        ${Array.from({ length: tvN }, (_, i) => `<div class="ttv"><span>Вид ${i + 1}</span><select data-tv="${i}">${isDir(per.dir['tv:' + i]) ? '<option value="__own" selected>Свой (повёрнут в модели)</option>' : ''}${opts(VIEWS, isDir(per.dir['tv:' + i]) ? '' : tvOf(i).v)}</select><label class="chk"><input type="checkbox" data-td="${i}"${tvOf(i).d ? ' checked' : ''}> с размерами</label></div>`).join('')}</div>
+        ${Array.from({ length: tvN }, (_, i) => `<div class="ttv"><span>Вид ${i + 1}</span><select data-tv="${i}">${isDir(per.dir['tv:' + i]) ? '<option value="__own" selected>Свой (повёрнут в модели)</option>' : ''}${opts(VIEWS, isDir(per.dir['tv:' + i]) ? '' : tvOf(i).v)}</select><label class="chk"><input type="checkbox" data-td="${i}"${tvOf(i).d ? ' checked' : ''}> с размерами</label><label class="chk"><input type="checkbox" data-tf="${i}"${tvOf(i).nf ? ' checked' : ''}> скрыть фасады</label></div>`).join('')}</div>
       <div class="row"><label class="chk"><input type="checkbox" data-to="open"${TT.open !== false ? ' checked' : ''}> Открывание фасадов на титульном и его видах</label><label class="chk"><input type="checkbox" data-to="tip"${TT.tip !== false ? ' checked' : ''}> «От нажатия» на титульном и его видах</label></div>`;
   }
   const out = [`<div class="dochead noprint"><h1>Сборочный чертёж</h1>
@@ -357,7 +357,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       <div class="row"><label>Ракурс <select data-k="view">${opts(VIEWS, cfg.view)}</select></label><label>Стиль <select data-k="mode">${opts(MODES, cfg.mode)}</select></label></div>
       <div class="row"><label>Номера деталей <select data-k="num">${opts([['auto', 'Как в Базисе, если есть иерархия'], ['b', 'Позиции из Базиса (01.05)'], ['n', 'Сквозные (1, 2, 3…)']], cfg.num)}</select></label>
         <label>Выноски фурнитуры <select data-k="fMode">${opts([['each', 'У каждой'], ['type', 'Одна на вид изделия']], cfg.fMode)}</select></label>
-        <label>Выноски деталей <select data-k="call">${opts([['n', 'Цифры'], ['t', 'Названия деталей']], cfg.call)}</select></label>
+        <label>Выноски деталей <select data-k="call">${opts([['n', 'Цифры'], ['t', 'Номера и названия']], cfg.call)}</select></label>
         <label>Подписи фурнитуры <select data-k="fcall">${opts([['n', 'Цифры'], ['t', 'Название фурнитуры']], cfg.fcall)}</select></label></div>
       <div class="row"><label class="chk"><input type="checkbox" data-tt="on"${per.title.on ? ' checked' : ''}> Титульный лист</label></div>
       ${per.title.on ? `<div class="ttf">${[['kind', 'Вид документа', 'Сборочный чертёж'], ['name', 'Название', model.name], ['ord', 'Заказ', model.order || ''], ['firm', 'Компания', ''], ['cust', 'Заказчик', ''], ['addr', 'Адрес', ''], ['tel', 'Телефон', ''], ['auth', 'Конструктор', ''], ['date', 'Дата', date], ['note', 'Примечание', '']].map(([k, t, ph]) => `<label>${t}<input type="text" data-tt="${k}" value="${esc(per.title[k] || '')}" placeholder="${esc(ph)}" maxlength="200"></label>`).join('')}</div>${ttExtra()}` : ''}
@@ -543,7 +543,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const lst = (k, t, list) => { const l = T[k] === 'm' ? list.filter(n => !T[k + 'Off'].includes(n)) : T[k] === 't' ? String(T[k + 'T'] || '').split('\n').map(x => x.trim()).filter(Boolean) : []; return l.length ? `<div class="tt-l"><h3>${t}</h3><ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''; };
     const lists = lst('mat', 'Листовой материал', ttMats) + lst('fur', 'Фурнитура', ttFur.map(o => o.t)), ln = (lists.match(/<li>/g) || []).length;
     const extra = tvShots.map((s, i) => { const v = tvOf(i), t = tvName(i);
-      return { id: 'tv:' + i, title: t, rot: 'tv:' + i, kind: tvOld(i) ? 'old' : v.d ? 'dims' : 'wide', f: nn => `<section class="sheet sc-sheet">${head(nn, t, `Название: ${esc(T.name || model.name)}${v.d && s && s.size ? ` · Габарит (Ш x В x Г): ${gab(...s.size)}` : ''}`, meta.url, '3D-модель')}
+      return { id: 'tv:' + i, title: t, rot: 'tv:' + i, kind: tvOld(i) ? 'old' : v.d ? 'dims' : 'wide', f: nn => `<section class="sheet sc-sheet">${head(nn, t, `Название: ${esc(T.name || model.name)}${v.d && s && s.size ? ` · Габарит${v.nf ? ' без фасадов' : ''} (Ш x В x Г): ${gab(...s.size)}` : ''}`, meta.url, '3D-модель')}
         <div class="sc-body solo">${viewBox(s)}</div>${foot(nn)}</section>` }; });
     return [{ id: 'title', title: 'Титульный лист', f: nn => `<section class="sheet sc-sheet sc-title${lists ? ' ls' : ''}">
       <div class="tt-top">${cfg.logo ? logoHtml(logo) : ''}<span>${esc(T.firm || '')}</span></div>
@@ -631,6 +631,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     else if ('tvn' in d) TT.vn = Math.min(12, Math.max(0, Math.round(+t.value) || 0));
     else if (d.tv) { if (t.value === '__own') return; delete per.dir['tv:' + d.tv]; TT.v[+d.tv] = { ...tvOf(+d.tv), v: t.value }; }
     else if (d.td) TT.v[+d.td] = { ...tvOf(+d.td), d: t.checked };
+    else if (d.tf) TT.v[+d.tf] = { ...tvOf(+d.tf), nf: t.checked };
     else if (d.to) TT[d.to] = t.checked;
     else if (d.tt) { if (d.tt === 'on') per.title.on = t.checked; else if (t.value.trim()) per.title[d.tt] = t.value.trim(); else delete per.title[d.tt]; }
     else if (d.k) cfg[d.k] = t.type === 'checkbox' ? t.checked : t.value;
