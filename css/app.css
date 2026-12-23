@@ -2028,6 +2028,15 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .snav-wrap.shut .snav-h > :not(.snav-x), .snav-wrap.shut .snav-l { display: none; }
 .snav-wrap.shut .snav-h { padding: 7px; border: 0; }
 .snav-wrap .sc-zw { scroll-margin-top: 58px; }
+.snav-wrap .sc-tools { scroll-margin-top: 66px; }
+.snav-wrap.can-move .snav-l > button { position: relative; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.snav-wrap.moving, .snav-wrap.moving .snav-l > button { cursor: grabbing; }
+.snav-l > button.drag { opacity: .45; }
+.snav-l > button.drop-b::before, .snav-l > button.drop-a::after { content: ''; position: absolute; left: 2px; right: 2px; height: 4px; border-radius: 4px; background: var(--neon, var(--accent)); }
+.snav-l > button.drop-b::before { top: -8px; } .snav-l > button.drop-a::after { bottom: -8px; }
+.sc-tools .shno { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.sc-tools .shno input { width: 56px; padding: 4px 6px; font: inherit; text-align: center; border-radius: 8px; border: 1px solid var(--line, #ccc); background: var(--panel, #fff); color: var(--ink, #111); }
+.sc-tools button:disabled { opacity: .35; cursor: default; }
 /* ширина колонки: полоска у правого края */
 .snav-l { margin-right: 10px; padding-right: 2px; }
 .snav-r { position: absolute; right: 0; top: 0; bottom: 0; width: 12px; cursor: col-resize; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }

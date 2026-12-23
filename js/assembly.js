@@ -201,7 +201,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } };
 // «Повернуть в модели»: пока конструктор крутит блок на вкладке 3D — здесь его сессия (отмена при возврате).
-let rot = null, scrollTo1 = null, openF = null, reuse = null;
+let rot = null, scrollTo1 = null, scrollId = null, openF = null, reuse = null;
 const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('');
 
 export function renderAssembly(root, model, viewer, meta = {}) {
@@ -210,6 +210,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   if (!per.dir || typeof per.dir !== 'object') per.dir = {};
   if (!Array.isArray(per.del)) per.del = [];
   if (!Array.isArray(per.extra)) per.extra = [];     // пустые листы: { id, after, title }
+  if (!Array.isArray(per.order)) per.order = [];     // свой порядок листов: id подряд (и удалённых, и выключенных сейчас)
   if (!per.hideF || typeof per.hideF !== 'object') per.hideF = {};   // скрытые выноски фурнитуры: лист → названия
   if (!per.title || typeof per.title !== 'object') per.title = {};     // титульный лист: { on, поля }
   const TT = per.title; if (!Array.isArray(TT.v)) TT.v = []; if (!Array.isArray(TT.matOff)) TT.matOff = []; if (!Array.isArray(TT.furOff)) TT.furOff = [];
@@ -594,13 +595,20 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const at = built.findIndex(sh => sh.id === x.after);
     built.splice(at < 0 ? built.length : at + 1, 0, bl);
   }
+  // Свой порядок листов: новый лист, которого в нём ещё нет, встаёт после своего обычного соседа.
+  const order = [...new Set(per.order)];
+  if (order.length) {
+    built.forEach((sh, i) => { if (!order.includes(sh.id)) order.splice(i ? order.indexOf(built[i - 1].id) + 1 : 0, 0, sh.id); });
+    const at = new Map(order.map((id, i) => [id, i])); built.sort((a, b) => at.get(a.id) - at.get(b.id));
+  }
   const gone = built.filter(sh => per.del.includes(sh.id)), shown = built.filter(sh => !per.del.includes(sh.id));
   const nums = new Map(shown.map((sh, i) => [sh.id, i + 1]));
   pageOf = id => nums.get(id) || 0;
   total = shown.length;
   const canRot = !!(viewer && viewer.camera && viewer.controls && viewer.shotIso && meta.tab);
   shown.forEach((sh, i) => {
-    out.push(`<div class="sc-tools noprint" data-i="${i}"><span class="muted">Лист ${i + 1}</span><span class="sp"></span>
+    out.push(`<div class="sc-tools noprint" data-i="${i}"><label class="muted shno" title="Впишите другой номер — лист переедет на это место">Лист <input type="number" min="1" max="${total}" value="${i + 1}" data-no aria-label="Номер листа"> из ${total}</label>
+      <button type="button" data-a="up" title="Переставить лист выше" aria-label="Переставить лист выше"${i ? '' : ' disabled'}>↑</button><button type="button" data-a="down" title="Переставить лист ниже" aria-label="Переставить лист ниже"${i < total - 1 ? '' : ' disabled'}>↓</button><span class="sp"></span>
       ${sh.rot != null && canRot ? `<button type="button" data-a="rot" title="Открыть этот блок на вкладке 3D, повернуть мышкой как нужно и применить к листу">⟳ Повернуть в модели</button>` : ''}
       ${sh.rot != null && isDir(per.dir[sh.rot]) ? `<button type="button" data-a="unrot" title="Вернуть ракурс из настроек «Вид чертежей»">↺ Обычный ракурс</button>` : ''}
       ${sh.rot != null && !/^tv:/.test(sh.rot) ? [['p', 'Выноски деталей', onP(sh.rot)], ...(sh.rot === '' ? [] : [['f', 'Выноски фурнитуры', onF(sh.rot)]])].map(([k, t, on]) => `<button type="button" class="callsw${on ? ' on' : ''}" data-cs="${k}" aria-pressed="${!!on}" title="${on ? 'Выключить' : 'Включить'} на этом листе">${on ? '✓' : '✕'} ${sh.rot === '' ? 'Выноски блоков' : t}</button>`).join('') : ''}
@@ -618,6 +626,13 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   root.querySelector('#asmN').textContent = total;
   const set = root.querySelector('.asmset');
   const again = () => { save('bqr-asm', { ...cfg, open: set.open }); save(mkey, per); const y = scrollY; renderAssembly(root, model, viewer, meta); scrollTo(0, y); };
+  // Переставить лист: from — номер среди показанных, at — перед каким встать (total — в конец). Номера и ссылки «лист N» считаются заново.
+  const moveSheet = (from, at) => {
+    const sh = shown[from]; if (!sh || at === from || at === from + 1) return;
+    const ids = (order.length ? order : built.map(x => x.id)).filter(id => id !== sh.id), next = shown[at];
+    ids.splice(next ? ids.indexOf(next.id) : ids.indexOf(shown[total - 1].id) + 1, 0, sh.id);
+    per.order = ids; scrollId = sh.id; reuse = shotC; again();
+  };
   for (const b of root.querySelectorAll('.asmcall [data-call]')) b.onclick = () => {
     const k = b.dataset.call, on = !b.classList.contains('on'); cfg[k] = on; if (on && k === 'fCall' && !cfg.furn) cfg.furn = true; else reuse = shotC;
     for (const c of Object.values(per.call)) delete c[k === 'pCall' ? 'p' : 'f'];      // общий переключатель — для всех листов
@@ -640,7 +655,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     again();
   };
   { const c = set.querySelector('#asmCol'); if (c) c.onclick = () => { cfg.lc = ''; cfg.cc = ''; again(); }; }
-  set.querySelector('#asmReset').onclick = () => { Object.assign(cfg, DEF, { fMode: 'each' }); per.hideF = {}; per.title.on = false; per.off = []; per.view = {}; per.dir = {}; per.del = []; per.extra = []; again(); };
+  set.querySelector('#asmReset').onclick = () => { Object.assign(cfg, DEF, { fMode: 'each' }); per.hideF = {}; per.title.on = false; per.off = []; per.view = {}; per.dir = {}; per.del = []; per.extra = []; per.order = []; again(); };
   // удалённые листы: сколько и вернуть
   const delBox = root.querySelector('#asmDel');
   if (gone.length) {
@@ -653,6 +668,19 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       again();
     };
   }
+  if (per.order.length) {
+    const o = document.createElement('div'); o.className = 'asmdel noprint';
+    o.innerHTML = '<b>Порядок листов изменён</b> <button type="button">↺ Обычный порядок</button>';
+    o.querySelector('button').onclick = () => { per.order = []; reuse = shotC; again(); };
+    delBox.after(o);
+  }
+  root.querySelector('.sc').addEventListener('change', e => {
+    const c = e.target.closest('[data-no]'); if (!c) return;
+    const i = +c.closest('.sc-tools').dataset.i, v = Math.round(+c.value);
+    if (!c.value || !Number.isFinite(v)) { c.value = i + 1; return; }
+    const n = Math.min(total, Math.max(1, v)) - 1; if (n === i) { c.value = i + 1; return; }
+    moveSheet(i, n > i ? n + 1 : n);
+  });
   root.querySelector('.sc').addEventListener('click', e => {
     const c = e.target.closest('[data-cs]'); if (!c) return;
     const sh = shown[+c.closest('.sc-tools').dataset.i]; if (!sh) return;
@@ -674,6 +702,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const b = e.target.closest('.sc-tools button'); if (!b) return;
     const sh = shown[+b.closest('.sc-tools').dataset.i]; if (!sh) return;
     if (b.dataset.a === 'photo') { if (meta.photo) meta.photo(); return; }
+    if (b.dataset.a === 'up' || b.dataset.a === 'down') { const i = shown.indexOf(sh); moveSheet(i, b.dataset.a === 'up' ? i - 1 : i + 2); return; }
     if (b.dataset.a === 'blank') {
       const used = new Set(built.map(x => x.title)); let k = 1; while (used.has('Лист ' + k)) k++;
       per.extra.push({ id: 'b:' + Date.now().toString(36), after: sh.id, title: 'Лист ' + k }); again(); return;
@@ -763,6 +792,8 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     document.head.appendChild(st);
     try { print(); } finally { st.remove(); }
   };
+  // правки титульного (у него нет заголовка в шапке) хранятся под «лист 1» — куда бы его ни переставили
+  { const t = root.querySelector('.sc-sheet.sc-title'); if (t && !t.querySelector('.sc-head h1')) t.dataset.ak = 'лист 1'; }
   // Редактор пометок поверх листов (текст, картинки, выноски, цвета). Изолирован: ошибка не ломает чертёж.
   try {
     const akey = 'bqr-asm-ann:' + (model.name || '');
@@ -770,5 +801,10 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   } catch (e) { console.warn('annotate', e); }
   try { initSheetZoom(root, root.querySelector('.sc')); } catch (e) { console.warn('zoom', e); }
   try { declutterSheets(root); } catch (e) { console.warn('declutter', e); }
-  try { initSheetNav(root.querySelector('.sc')); } catch (e) { console.warn('nav', e); }
+  try { initSheetNav(root.querySelector('.sc'), { move: moveSheet }); } catch (e) { console.warn('nav', e); }
+  if (scrollId != null) {
+    const i = shown.findIndex(sh => sh.id === scrollId); scrollId = null;
+    const go = () => { const el = i >= 0 && root.querySelector(`.sc-tools[data-i="${i}"]`); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); };
+    go(); setTimeout(go, 60);
+  }
 }

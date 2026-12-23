@@ -3,7 +3,8 @@
 // Ширина колонки меняется: потянуть за правый край (двойной щелчок по нему — обычная ширина).
 const KEY = 'bqr-snav', KEYW = 'bqr-snav-w', W0 = 176, WMIN = 120;
 const get = () => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } };
-export function initSheetNav(box) {
+let stay = false;                                        // на телефоне: после перестановки колонку не закрывать
+export function initSheetNav(box, { move } = {}) {
   if (!box) return;
   const sheets = [...box.querySelectorAll('.sc-sheet')]; if (!sheets.length) return;
   const wrap = document.createElement('div'), nav = document.createElement('nav');
@@ -20,7 +21,7 @@ export function initSheetNav(box) {
   box.replaceWith(wrap); wrap.append(nav, box);
   const phone = () => matchMedia('(max-width: 900px)').matches || document.documentElement.classList.contains('kapp');
   const shut = v => { wrap.classList.toggle('shut', v); nav.querySelector('.snav-x').textContent = v ? '☰' : '‹'; };
-  shut(phone() || !get());
+  shut(phone() ? !stay : !get()); stay = false;
   nav.querySelector('.snav-x').onclick = () => {
     const v = !wrap.classList.contains('shut'); shut(v);
     if (!phone()) try { localStorage.setItem(KEY, v ? '0' : '1'); } catch { /* приватный режим */ }
@@ -87,7 +88,53 @@ export function initSheetNav(box) {
     if (i === cur && !force) return; if (btns[cur]) btns[cur].classList.remove('on'); cur = i; const b = btns[i]; b.classList.add('on');
     const t = b.offsetTop - list.offsetTop; if (t < list.scrollTop || t + b.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = t - list.clientHeight / 3;
   }
+  // ---------- перестановка: потянуть миниатюру (пальцем — подержать и потянуть), с клавиатуры — Alt + стрелки ----------
+  let skip = 0;
+  if (move) {
+    wrap.classList.add('can-move');
+    btns.forEach(b => { b.title += ' — потяните, чтобы переставить'; });
+    const go = (from, at) => { stay = true; move(from, at); stay = false; };
+    list.addEventListener('pointerdown', e => {
+      const b = e.target.closest('button[data-i]'); if (!b || e.button || !e.isPrimary) return;
+      const from = +b.dataset.i, x0 = e.clientX, y0 = e.clientY, mouse = e.pointerType === 'mouse'; let y = y0, on = false, at = -1, raf = 0;
+      const mark1 = () => {
+        at = btns.findIndex(x => { const r = x.getBoundingClientRect(); return y < r.top + r.height / 2; }); if (at < 0) at = btns.length;
+        const no = at === from || at === from + 1;
+        btns.forEach((x, i) => { x.classList.toggle('drop-b', !no && i === at); x.classList.toggle('drop-a', !no && at === btns.length && i === at - 1); });
+      };
+      const tick = () => {                                  // у края колонки список едет сам
+        const r = list.getBoundingClientRect(), d = y < r.top + 40 ? y - r.top - 40 : y > r.bottom - 40 ? y - r.bottom + 40 : 0;
+        if (d) list.scrollTop += Math.max(-14, Math.min(14, d / 3));
+        mark1(); raf = requestAnimationFrame(tick);
+      };
+      const begin = () => { on = true; b.classList.add('drag'); wrap.classList.add('moving'); try { list.setPointerCapture(e.pointerId); } catch { /* палец уже убран */ } if (!mouse && navigator.vibrate) navigator.vibrate(15); tick(); };
+      const hold1 = mouse ? 0 : setTimeout(begin, 350);
+      const mv = ev => {
+        if (ev.pointerId !== e.pointerId) return; y = ev.clientY;
+        if (on) return; const far = Math.hypot(ev.clientX - x0, y - y0);
+        if (mouse ? far > 5 : far > 10) { if (mouse) begin(); else end(); }
+      };
+      const noScroll = ev => { if (on && ev.cancelable) ev.preventDefault(); }, noMenu = ev => { if (!mouse) ev.preventDefault(); };
+      const end = () => {
+        clearTimeout(hold1); cancelAnimationFrame(raf); b.classList.remove('drag'); wrap.classList.remove('moving');
+        btns.forEach(x => x.classList.remove('drop-a', 'drop-b'));
+        removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', end); removeEventListener('keydown', esc, true);
+        list.removeEventListener('touchmove', noScroll); list.removeEventListener('contextmenu', noMenu);
+        if (on) skip = performance.now() + 80; on = false;
+      };
+      const up = ev => { if (ev.pointerId !== e.pointerId) return; const was = on; if (was) { y = ev.clientY; mark1(); } end(); if (was && at !== from && at !== from + 1) go(from, at); };
+      const esc = ev => { if (on && ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); end(); } };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', end); addEventListener('keydown', esc, true);
+      list.addEventListener('touchmove', noScroll, { passive: false }); list.addEventListener('contextmenu', noMenu);
+    });
+    list.addEventListener('dragstart', e => e.preventDefault());
+    list.addEventListener('keydown', e => {
+      const b = e.target.closest('button[data-i]'), d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0; if (!b || !d || !e.altKey) return;
+      const i = +b.dataset.i; e.preventDefault(); if (i + d >= 0 && i + d < btns.length) go(i, d < 0 ? i - 1 : i + 2);
+    });
+  }
   list.onclick = e => {
+    if (performance.now() < skip) return;
     const b = e.target.closest('button[data-i]'); if (!b) return;
     sheets[+b.dataset.i].parentElement.scrollIntoView({ block: 'start', behavior: 'instant' });
     hold = performance.now() + 250; set(+b.dataset.i); if (phone()) shut(true);
