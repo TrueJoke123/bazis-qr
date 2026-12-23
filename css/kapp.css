@@ -41,6 +41,10 @@
   background: var(--glass); border: 1px solid var(--glass-line); color: var(--ink); backdrop-filter: blur(10px); box-shadow: var(--shadow); }
 .kapp .kside button svg { width: 24px; height: 24px; }
 .kapp .kside button[hidden] { display: none; }
+/* кнопок до десяти: на невысоком экране ниже и плотнее, на совсем низком столбик листается */
+@media (max-height: 640px) { .kapp.k-3d #kSide { max-height: calc(100vh - var(--kt) - var(--kb) - 74px); overflow-y: auto; scrollbar-width: none; } }
+@media (max-height: 860px) { .kapp.k-3d #kSide { gap: 5px; } .kapp .kside button { height: 46px; flex: none; } .kapp .kside button svg { width: 22px; height: 22px; } }
+@media (max-height: 740px) { .kapp.k-3d #kSide { gap: 4px; } .kapp .kside button { height: 41px; gap: 2px; } .kapp .kside button svg { width: 19px; height: 19px; } }
 @media (max-height: 640px) { .kapp.k-3d #kSide { gap: 4px; } .kapp .kside button { height: 43px; } .kapp .kside button svg { width: 20px; height: 20px; } }
 .kapp .kside button i { font: 600 10.5px/1 var(--gost); font-style: normal; }
 .kapp .kside button.on, .kapp .kbar button.on { color: var(--kacc); border-color: color-mix(in srgb, var(--kacc) 60%, transparent); box-shadow: var(--glow, none); }
@@ -251,3 +255,11 @@
 .kapp.k-dtools #kTop .brand.klogo { flex: 0 0 38px; width: 38px; max-width: 38px; overflow: hidden; }
 /* анализ модели: панель ниже, чтобы модель с подсветкой была видна */
 .kapp.k-3d #chkPanel, .kapp.k-3d #texPanel { max-height: 46vh !important; overflow: hidden; }
+
+.kapp .kside button i { white-space: nowrap; font-size: calc(10.5px / var(--tz, 1)); } .kapp .kside button[data-k="tex"] i { font-size: calc(10px / var(--tz, 1)); }
+/* «Редактировать» на листах: панель — полосой внизу, лист и выноски остаются на виду */
+.kapp.k-docs .annbar:has(.anntools:not([hidden])) { top: auto !important; left: 8px; right: 8px; bottom: calc(84px + env(safe-area-inset-bottom)); width: auto; max-height: none; z-index: 58; }
+.kapp.k-docs .annbar .anntools:not([hidden]) { flex-flow: row wrap; gap: 6px; padding: 8px; align-items: center; }
+.kapp.k-docs .annbar .anntools > button { flex: 1 1 auto; padding: 8px 9px; font-size: 13px; text-align: center; white-space: nowrap; }
+.kapp.k-docs .annbar .annpal { flex: 1 1 100%; grid-template-columns: repeat(8, 1fr); order: 1; } .kapp.k-docs .annbar .annc { width: 30px; height: 30px; aspect-ratio: auto; justify-self: center; }
+.kapp.k-docs .annbar .annsz { flex: 1 1 100%; order: 2; } .kapp.k-docs .annbar .annhint { flex: 1 1 100%; order: 3; max-height: 32px; overflow: auto; margin: 0; }

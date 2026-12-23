@@ -16,6 +16,7 @@ import * as NY from './newyear.js';
 import { renderCutting } from './cutting.js';
 import { cutListPage } from './cutlist.js';
 import { hingePage } from './hinge.js';
+import { vitrinaPage } from './vitrina.js';
 import { pdfPage } from './pdfmerge.js';
 import { roomPage } from './room.js';
 try { TK.startTicker(); } catch (e) { console.warn('ticker', e); }
@@ -978,11 +979,12 @@ async function feedInit() {
 }
 
 // «Полезное»: инструменты, которым модель не нужна
-const HINGE_IC = '<svg viewBox="0 0 24 24"><path d="M5 3h6v18H5zM11 7h5a3 3 0 0 1 0 6h-5M8 7v.01M8 17v.01"/></svg>', PDF_IC = '<svg viewBox="0 0 24 24"><path d="M8 3h8l4 4v10H8zM16 3v4h4M4 7v14h12"/></svg>';
+const VIT_IC = '<svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM12 3v18M7.5 9l2-2M14.5 9l2-2M10 13v2M14 13v2"/></svg>', HINGE_IC = '<svg viewBox="0 0 24 24"><path d="M5 3h6v18H5zM11 7h5a3 3 0 0 1 0 6h-5M8 7v.01M8 17v.01"/></svg>', PDF_IC = '<svg viewBox="0 0 24 24"><path d="M8 3h8l4 4v10H8zM16 3v4h4M4 7v14h12"/></svg>';
 const usefulHtml = admin => {
   const tile = (id, ic, t, s, href) => `<a class="stile" href="${href}" id="${id}">${ic}<b>${t}</b><span>${s}</span></a>`;
   return `<section class="usec"><h2>Полезное</h2><div class="stiles">
       ${tile('stHinge', HINGE_IC, 'Расчёт количества петель', 'Сколько петель нужно фасаду и где сверлить чашки', './?hinge=1')}
+      ${tile('stVitrina', VIT_IC, 'Калькулятор стоимости витрины', 'Профиль, стекло, навесы и наценка по вашим размерам и ценам', './?vitrina=1')}
       ${tile('stPdf', PDF_IC, 'Объединить PDF', 'Несколько PDF и картинок — в один файл', './?pdf=1')}
       ${tile('stCut', ICON.cut, 'Раскрой листового материала', 'Список деталей или Excel — карты раскроя, программы для ЧПУ', './?cut=1')}
       ${tile('stProg', ICON.down, 'Скачать программы', 'Программы и дополнения для работы — скачать бесплатно', './?programs=1')}
@@ -4163,7 +4165,7 @@ if (KAPP) {
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы.
   { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
-    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'cut', 'room', 'pdf', 'hinge', 'programs'].some(k => sp.has(k));
+    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'cut', 'room', 'pdf', 'hinge', 'vitrina', 'programs'].some(k => sp.has(k));
     if (nav && !onStart) {
       nav.hidden = false;
       if (W) $('#navHome').href = './?w=' + W;
@@ -4183,6 +4185,7 @@ if (KAPP) {
   if (params.get('scripts')) return scriptsPage();
   if (params.get('programs')) return programsPage();
   if (params.get('room')) { applyStyle(); $('#home').hidden = false; roomPage($('#home'), { logo: drawLogo(), toast }); return; }
+  if (params.get('vitrina')) { applyStyle(); $('#home').hidden = false; vitrinaPage($('#home')); return; }
   if (params.get('hinge')) { applyStyle(); $('#home').hidden = false; hingePage($('#home')); return; }
   if (params.get('pdf')) { applyStyle(); $('#home').hidden = false; pdfPage($('#home'), { toast }); return; }
   if (params.get('cut')) { applyStyle(); $('#home').hidden = false; cutListPage($('#home'), { logo: drawLogo(), toast }); return; }

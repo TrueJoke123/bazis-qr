@@ -35,6 +35,13 @@ const edgeShort = m => { const t = String(m || '').match(/(\d+(?:[.,]\d+)?)\s*[x
 
 // Выноски: номера по кругу вокруг изображения, линии к точкам деталей.
 // each — выноска у каждой фурнитуры (стоящие рядом одинаковые — одной), иначе одна на вид.
+// Ширина надписи чертёжным шрифтом при размере 1 (жирный GOST, как у выносок).
+let mctx = null;
+const textW = t => {
+  if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+  mctx.font = `700 100px ${getComputedStyle(document.documentElement).getPropertyValue('--gost') || 'sans-serif'}`;
+  return mctx.measureText(t).width / 100;
+};
 // Названия вместо номеров: два столбца по бокам вида, строка — у высоты своей детали.
 function nameCallouts(pts, H, M) {
   const L = [], R = []; pts.sort((a, b) => a.x - b.x).forEach((o, i) => (i < pts.length / 2 ? L : R).push(o));
@@ -45,21 +52,25 @@ function nameCallouts(pts, H, M) {
     const step = Math.min(3.1, (H - 2) / col.length), fs = Math.min(2.1, step * 0.8), n = col.length, ys = col.map(o => o.y);
     for (let i = 0; i < n; i++) ys[i] = Math.max(ys[i], i ? ys[i - 1] + step : 1 + fs / 2);
     ys[n - 1] = Math.min(ys[n - 1], H - 1); for (let i = n - 2; i >= 0; i--) ys[i] = Math.min(ys[i], ys[i + 1] - step);
-    const x = sx < 0 ? -1.5 : 101.5, max = Math.floor(M / (fs * 0.43));
+    const x = sx < 0 ? -1.5 : 101.5, room = M - 3;
     col.forEach((o, i) => {
-      const cls = o.m.f ? ' class="f"' : '', t = o.t.length > max ? o.t.slice(0, max - 1) + '…' : o.t;
+      const cls = o.m.f ? ' class="f"' : '', w = textW(o.t), f1 = Math.max(fs * 0.7, Math.min(fs, room / w));   // длинное название — мельче, но не выходит за рамку
+      let t = o.t; if (w * f1 > room * 1.01) { while (t.length > 3 && textW(t + '…') * f1 > room) t = t.slice(0, -1); t = t.trimEnd() + '…'; }
       lines += `<line${cls} x1="${x}" y1="${ys[i].toFixed(2)}" x2="${o.x.toFixed(2)}" y2="${o.y.toFixed(2)}"/><circle class="${o.m.f ? 'fdot' : 'dot'}" cx="${o.x.toFixed(2)}" cy="${o.y.toFixed(2)}" r="0.35"/>`;
-      balls += `<g${cls}><circle class="nm" cx="${x}" cy="${ys[i].toFixed(2)}" r="0.05"/><text class="nm" x="${x + sx * 0.5}" y="${(ys[i] + fs * 0.33).toFixed(2)}" font-size="${fs.toFixed(2)}" style="text-anchor:${sx < 0 ? 'end' : 'start'}"><title>${esc(o.t)}</title>${esc(t)}</text></g>`;
+      balls += `<g${cls}><circle class="nm" cx="${x}" cy="${ys[i].toFixed(2)}" r="0.05"/><text class="nm" x="${x + sx * 0.5}" y="${(ys[i] + f1 * 0.33).toFixed(2)}" font-size="${f1.toFixed(2)}" style="text-anchor:${sx < 0 ? 'end' : 'start'}"><title>${esc(o.t)}</title>${esc(t)}</text></g>`;
     });
   }
   return [lines, balls];
 }
+// Фурнитура и крепёж — по алфавиту, числа в названиях — по величине
+const abc = (a, b) => String(a).localeCompare(String(b), 'ru', { numeric: true, sensitivity: 'base' });
 // Одинаковые позиции: остаётся одна выноска (самая близкая к краю вида).
 function uniqMarks(ms, keyOf, R, cx = 50) {
   const m = new Map();
   for (const o of ms) { const k = keyOf(o), d = Math.hypot(o.x - cx, (o.y - 50) * R), x = m.get(k); if (!x) m.set(k, { o, d, q: 1 }); else { x.q++; if (d > x.d) { x.o = o; x.d = d; } } }
   return [...m.values()].map(x => ({ ...x.o, q: x.q }));
 }
+const TTW = 160, TTX = 1.19;                            // место картинки на титульном, мм, и во сколько раз оно может расшириться
 const NM = 36;                                         // поле под названия, в единицах вида
 function callouts(shot, labelOf, fLabelOf, each, o2 = {}) {
   const R = shot.ratio || 0.95, H = 100 * R, VW = shot.w || 100, cx = VW / 2, cy = H / 2, rx = shot.rx || VW / 2 - 4, ry = H / 2 - 3.5;
@@ -120,7 +131,8 @@ function callouts(shot, labelOf, fLabelOf, each, o2 = {}) {
       if (fd.some(([x, y]) => Math.hypot(x - bx, y - by) < r + 0.8)) { o.s += dmin * 0.6; any = true; }
     }
     if (!any) break;
-    pts.sort((a, b) => ((a.s % PER) + PER) % PER - ((b.s % PER) + PER) % PER);
+    for (const o of pts) o.s = ((o.s % PER) + PER) % PER;
+    pts.sort((a, b) => a.s - b.s);
     for (let k = 0; k < 100 && N > 1; k++) { let mv = false; for (let i = 0; i < N; i++) { const a = pts[i], b = pts[(i + 1) % N]; let d = b.s - a.s; if (i === N - 1) d += PER; if (d < dmin - 1e-6) { b.s += dmin - d; mv = true; } } if (!mv) break; }
   }
   const slots = pts.map(o => ell(tOf(o.s)));
@@ -188,8 +200,8 @@ function widen(s) {
 function viewBox(shot, labelOf, fLabelOf, each, o2 = {}) {
   if (!shot || !shot.url) return '<div class="sc-view ph">Нет 3D-вида</div>';
   const H = 100 * (shot.ratio || 0.95), co = callouts(shot, labelOf, fLabelOf, each, o2);
-  const wide = o2.names || o2.fnames, mx = wide && co ? NM : (shot.dims || []).length ? 8 : 0, my = wide || !mx ? 0 : 8, VW = shot.w || 100, W = VW + 2 * mx, HH = H + 2 * my, vb = `${-mx} ${-my} ${W} ${HH}`, pc = v => (v * 100).toFixed(3) + '%';
-  return `<div class="sc-view${mx ? ' wide' : ''}${shot.w || (wide && co) ? ' full' : ''}" style="aspect-ratio:${(W / HH).toFixed(4)}"><img src="${shot.url}" alt=""${mx ? ` style="inset:auto;left:${pc(mx / W)};top:${pc(my / HH)};width:${pc(VW / W)};height:${pc(H / HH)}"` : ''}>${co}${openSvg(shot, vb)}${dimsSvg(shot, vb)}</div>`;
+  const wide = o2.names || o2.fnames, mx = wide && co ? NM : (shot.dims || []).length && !shot.nm ? 8 : 0, my = wide || !mx ? 0 : 8, VW = shot.w || 100, W = VW + 2 * mx, HH = H + 2 * my, vb = `${-mx} ${-my} ${W} ${HH}`, pc = v => (v * 100).toFixed(3) + '%';
+  return `<div class="sc-view${mx ? ' wide' : ''}${shot.w || (wide && co) ? ' full' : ''}${shot.nm || shot.cut ? ' cut' : ''}" style="aspect-ratio:${(W / HH).toFixed(4)}"><img src="${shot.url}" alt=""${mx ? ` style="inset:auto;left:${pc(mx / W)};top:${pc(my / HH)};width:${pc(VW / W)};height:${pc(H / HH)}"` : ''}>${co}${openSvg(shot, vb)}${dimsSvg(shot, vb)}</div>`;
 }
 
 // ---------------- Настройки вида листов: общие — на устройстве, по блокам — ещё и по модели
@@ -215,6 +227,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   if (!per.title || typeof per.title !== 'object') per.title = {};     // титульный лист: { on, поля }
   const TT = per.title; if (!Array.isArray(TT.v)) TT.v = []; if (!Array.isArray(TT.matOff)) TT.matOff = []; if (!Array.isArray(TT.furOff)) TT.furOff = [];
   const tvN = TT.on ? Math.min(12, Math.max(0, TT.vn | 0)) : 0, tvOf = i => ({ v: 'isoR', d: true, ...(TT.v[i] || {}) });
+  // «Размер чертежа» на титульном листе (tt) и листах видов (номер вида), % от обычного: камера ближе или дальше, линии и цифры те же
+  if (!TT.z || typeof TT.z !== 'object') TT.z = {};
+  const zOf = k => Math.min(200, Math.max(50, Math.round(+TT.z[k]) || 100)) / 100;
   // На листах уже правили выноски вручную — их расстановка привязана к порядку, поэтому оставляем прежний вид.
   if (!cfg.fMode) cfg.fMode = Object.values(load('bqr-asm-ann:' + (model.name || ''))).some(r => r && ['m', 'c', 't'].some(k => Object.keys(r[k] || {}).some(x => /^[CDS]\d/.test(x)))) ? 'type' : 'each';
   const isDir = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
@@ -301,9 +316,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   const KIND = { old: [0.95, {}], side: [1.02, { tight: [0.76, 0.78] }], wide: [0.95 / 1.74, { tight: [0.8, 0.78] }], dims: [0.95 / 1.86, { tight: [0.86, 0.86] }] };
   const annOld = load('bqr-asm-ann:' + (model.name || '')), edited = t => { const r = annOld[t]; return !!r && ['m', 'c', 't'].some(k => Object.keys(r[k] || {}).some(x => /^[CDS]\d/.test(x))); };
   const keys = blocks.flatMap(b => [b, ...(dByB.get(b) || []).map(d => d.key)]);
-  const take = (key, kind, o = shotOpts) => {
+  const take = (key, kind, o = shotOpts, x = {}) => {
     if (!viewer || !viewer.shotIso) return null;
-    try { const s = viewer.shotIso([key], 1400, KIND[kind][0], { ...o, ...KIND[kind][1] })[0]; return kind === 'wide' || kind === 'dims' ? widen(s) : s; } catch (e) { console.warn('assembly shot', e); return null; }
+    try { const s = viewer.shotIso([key], 1400, x.ratio || KIND[kind][0], { ...o, ...(KIND[kind] || [])[1], ...(x.tight ? { tight: x.tight } : {}) })[0]; if (s && x.nm) s.nm = true; if (s && x.tight) s.cut = true; return kind === 'wide' || kind === 'dims' || kind === 'tt' ? widen(s) : s; } catch (e) { console.warn('assembly shot', e); return null; }
   };
   // Меняли только выноски — снимки те же, заново не рисуем.
   const shotC = reuse || new Map(), dimO = { ...shotOpts, dims: true }; reuse = null;
@@ -312,11 +327,17 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   if (!shotC.size && viewer && viewer.shotIso) try { for (const s of viewer.shotIso(keys, 1400, KIND.side[0], { ...dimO, ...KIND.side[1] })) shotC.set('side|' + s.block, s); } catch (e) { console.warn('assembly shots', e); }
   // Титульный: свои виды всей модели — ракурс и размеры по выбору
   const tvOpts = i => ({ ...shotOpts, view: () => { const d = per.dir['tv:' + i]; return isDir(d) ? d : tvOf(i).v; }, dims: !!tvOf(i).d, noFac: !cfg.fac || !!tvOf(i).nf, open: TT.open !== false, tip: TT.tip !== false });
-  const tvName = i => `Вид ${i + 1}: ${isDir(per.dir['tv:' + i]) ? 'свой ракурс' : ((VIEWS.find(x => x[0] === tvOf(i).v) || VIEWS[0])[1]).toLowerCase()}`, tvOld = i => edited(tvName(i));
+  const tvName = i => `Вид ${i + 1}: ${isDir(per.dir['tv:' + i]) ? 'свой ракурс' : ((VIEWS.find(x => x[0] === tvOf(i).v) || VIEWS[0])[1]).toLowerCase()}`, tvOld = i => zOf(i) === 1 && edited(tvName(i)), tvKind = i => tvOld(i) ? 'old' : tvOf(i).d ? 'dims' : 'wide',
+    big = (kind, z) => z === 1 || !KIND[kind][1].tight ? {}
+      // с размерами: при увеличении снимок занимает и поля рамки, иначе изделие обрезалось бы раньше размеров
+      : kind === 'dims' && z > 1 ? { ratio: 111 / 202, nm: true, tight: KIND.dims[1].tight.map((v, i) => v * z * (i ? 95 / 111 : 186 / 202)) }
+        : { tight: KIND[kind][1].tight.map(v => v * z) };
+  // картинка титульного: рамка точно по месту на листе; при увеличении она сначала шире (за счёт столбца с текстом), потом ближе камера
+  const ttLs = ['mat', 'fur'].some(k => TT[k] === 'm' || (TT[k] === 't' && String(TT[k + 'T'] || '').trim())), ttH = ttLs ? 106 : 138, ttW = TTW * Math.min(TTX, Math.max(1, zOf('tt'))), ttR = zOf('tt') / (ttW / TTW);
   const tvShots = []; let ttShot = null;
   if (TT.on && viewer && viewer.shotIso) try {
-    for (let i = 0; i < tvN; i++) { const k = 'tv|' + i; if (!shotC.has(k)) shotC.set(k, take('', tvOld(i) ? 'old' : tvOf(i).d ? 'dims' : 'wide', tvOpts(i))); tvShots.push(shotC.get(k)); }
-    if (!((meta.render && meta.render()) || {}).url) { if (!shotC.has('tt')) shotC.set('tt', take('', 'wide', { ...shotOpts, open: TT.open !== false, tip: TT.tip !== false })); ttShot = shotC.get('tt'); }
+    for (let i = 0; i < tvN; i++) { const k = 'tv|' + i; if (!shotC.has(k)) shotC.set(k, take('', tvKind(i), tvOpts(i), big(tvKind(i), zOf(i)))); tvShots.push(shotC.get(k)); }
+    if (!((meta.render && meta.render()) || {}).url) { if (!shotC.has('tt')) shotC.set('tt', take('', 'tt', { ...shotOpts, open: TT.open !== false, tip: TT.tip !== false }, { ratio: ttH / ttW, tight: [0.9 * ttR, 0.86 * ttR] })); ttShot = shotC.get('tt'); }
   } catch (e) { console.warn('title shots', e); }
   const names = cfg.call === 't' ? m => { const p = byNum.get(m.n) || {}; const l = String(lab(p)), n = String(p.name || p.label || '').split(/\r?\n/)[0].trim(); return n && n !== l ? (l ? `${l} · ${n}` : n) : l; } : null;   // с номером: одинаковых имён в блоке бывает много
   const uniq = cfg.uniq ? m => { const p = byNum.get(m.n) || {}; return hier && hierPos(p) ? String(lab(p)) : [p.name, p.mat, rL(p.L), rL(p.W), p.t].join('|'); } : null;
@@ -336,7 +357,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
 
   // Титульный лист: листовой материал и фурнитура — из модели (галочками) или своим текстом; виды модели на следующих листах
   const ttMats = [...new Set(own.map(p => p.mat).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
-  const ttFur = (() => { const m = new Map(); for (const u of units) { const t = splitName(u.name).title, k = normName(t); if (!k) continue; const o = m.get(k) || { t, k: u.kind, q: 0 }; o.q++; m.set(k, o); } return [...m.values()].sort((a, b) => a.k === b.k ? b.q - a.q : a.k === 'furn' ? -1 : 1); })();
+  const ttFur = (() => { const m = new Map(); for (const u of units) { const t = splitName(u.name).title, k = normName(t); if (!k) continue; const o = m.get(k) || { t, k: u.kind, q: 0 }; o.q++; m.set(k, o); } return [...m.values()].sort((a, b) => abc(a.t, b.t)); })();
   function ttExtra() {
     const sec = (k, t, list) => `<div class="ttx"><label>${t} <select data-tm="${k}">${opts([['', 'Не показывать'], ['m', 'Выбрать из модели'], ['t', 'Заполнить самому']], TT[k] || '')}</select></label>
       ${TT[k] === 'm' ? `<div class="ttl">${list.map((n, i) => `<label class="chk"><input type="checkbox" data-tl="${k}:${i}"${TT[k + 'Off'].includes(n) ? '' : ' checked'}> ${esc(n)}</label>`).join('') || '<span class="muted">В модели ничего нет</span>'}</div>` : ''}
@@ -380,7 +401,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const matRows = [...mats].sort((a, b) => b[1].q - a[1].q).map(([m, g]) => `<tr><td>${esc(m)}</td><td>${g.q}</td><td>${f2(g.a)}</td></tr>`).join('');
     const furn = new Map();
     if (cfg.fTab) { const nm = new Map(); for (const u of units) { const t = splitName(u.name).title, k = normName(t); if (!nm.has(k)) nm.set(k, t); furn.set(nm.get(k), (furn.get(nm.get(k)) || 0) + 1); } }
-    const furnRows = [...furn].sort((a, b) => b[1] - a[1]);
+    const furnRows = [...furn].sort((a, b) => abc(a[0], b[0]));
     const furnTot = furnRows.reduce((a, r) => a + r[1], 0);
     const edges = new Map();
     for (const p of own) for (const e of edgesOf(p)) { const k = (e.mat || 'Кромка') + (e.t ? '' : ''); const sh = edgeShort(e.mat); edges.set(k, { len: ((edges.get(k) || {}).len || 0) + e.len / 1000, sh }); }
@@ -446,7 +467,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       same.set(k, o); fm.set(u.name, o);
     }
     for (const o of same.values()) { const a = [...o.arts.values()]; o.art = a.length > 1 ? a.map(x => `${x.t} — ${x.q} шт.`).join('; ') : a.length ? a[0].t : ''; }
-    const fall = [...same.values()].sort((x, y) => (x.k === y.k ? y.q - x.q : x.k === 'furn' ? -1 : 1));
+    const fall = [...same.values()].sort((x, y) => abc(x.title, y.title));
     fall.forEach((o, i) => { o.pos = 'Ф' + (i + 1); });
     const frows = cfg.fTab ? fall : [];
     const furnTbl = frows.length ? `<h3>Спецификация фурнитуры и комплектующих</h3>
@@ -544,14 +565,14 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const lst = (k, t, list) => { const l = T[k] === 'm' ? list.filter(n => !T[k + 'Off'].includes(n)) : T[k] === 't' ? String(T[k + 'T'] || '').split('\n').map(x => x.trim()).filter(Boolean) : []; return l.length ? `<div class="tt-l"><h3>${t}</h3><ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''; };
     const lists = lst('mat', 'Листовой материал', ttMats) + lst('fur', 'Фурнитура', ttFur.map(o => o.t)), ln = (lists.match(/<li>/g) || []).length;
     const extra = tvShots.map((s, i) => { const v = tvOf(i), t = tvName(i);
-      return { id: 'tv:' + i, title: t, rot: 'tv:' + i, kind: tvOld(i) ? 'old' : v.d ? 'dims' : 'wide', f: nn => `<section class="sheet sc-sheet">${head(nn, t, `Название: ${esc(T.name || model.name)}${v.d && s && s.size ? ` · Габарит${v.nf ? ' без фасадов' : ''} (Ш x В x Г): ${gab(...s.size)}` : ''}`, meta.url, '3D-модель')}
+      return { id: 'tv:' + i, title: t, rot: 'tv:' + i, kind: tvKind(i), zk: i, f: nn => `<section class="sheet sc-sheet">${head(nn, t, `Название: ${esc(T.name || model.name)}${v.d && s && s.size ? ` · Габарит${v.nf ? ' без фасадов' : ''} (Ш x В x Г): ${gab(...s.size)}` : ''}`, meta.url, '3D-модель')}
         <div class="sc-body solo">${viewBox(s)}</div>${foot(nn)}</section>` }; });
-    return [{ id: 'title', title: 'Титульный лист', f: nn => `<section class="sheet sc-sheet sc-title${lists ? ' ls' : ''}">
+    return [{ id: 'title', title: 'Титульный лист', ...(pic ? { zk: 'tt' } : {}), f: nn => `<section class="sheet sc-sheet sc-title${lists ? ' ls' : ''}">
       <div class="tt-top">${cfg.logo ? logoHtml(logo) : ''}<span>${esc(T.firm || '')}</span></div>
-      <div class="tt-main"><div><small>${esc(T.kind || 'Сборочный чертёж')}</small><h1>${esc(T.name || model.name)}</h1>
+      <div class="tt-main" style="--ttw:${ttW.toFixed(1)}mm"><div><small>${esc(T.kind || 'Сборочный чертёж')}</small><h1>${esc(T.name || model.name)}</h1>
         <table class="sct pd kv"><tbody>${row('Заказ', T.ord ?? (model.order || ''))}${row('Заказчик', T.cust)}${row('Адрес', T.addr)}${row('Телефон', T.tel)}${row('Конструктор', T.auth)}${row('Дата', T.date || date)}${row('Листов', String(total))}${row('Примечание', T.note)}</tbody></table>
         ${meta.url && cfg.qr ? `<div class="sc-qr tt-qr">${qrSvg(meta.url)}<small>3D-модель</small></div>` : ''}</div>
-        ${pic ? `<div class="tt-pic">${r.url ? `<img src="${pic}" alt="">` : viewBox(sh)}</div>` : ''}</div>${lists ? `<div class="tt-lists${ln > 14 ? ' sm' : ''}">${lists}</div>` : ''}${foot(nn)}</section>` }, ...extra];
+        ${pic ? `<div class="tt-pic">${r.url ? `<img src="${pic}" alt=""${ttR === 1 ? '' : ` style="transform:scale(${ttR.toFixed(3)})"`}>` : viewBox(sh)}</div>` : ''}</div>${lists ? `<div class="tt-lists${ln > 14 ? ' sm' : ''}">${lists}</div>` : ''}${foot(nn)}</section>` }, ...extra];
   }
   // Отчёт по проекту: итоги, блоки, материалы, кромка, фурнитура, присадка.
   function reportSheets() {
@@ -564,7 +585,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       for (const c of p.cuts || []) cuts.set(c, (cuts.get(c) || 0) + 1);
     }
     for (const u of units) { const a = splitName(u.name), k = normName(a.title) + '|' + normName(a.art), o = fur.get(k) || { ...a, q: 0, k: u.kind }; o.q++; fur.set(k, o); }
-    const byQ = (a, b) => b[1] - a[1], fu = [...fur.values()].sort((a, b) => a.k === b.k ? b.q - a.q : a.k === 'furn' ? -1 : 1), nh = [...hol.values()].reduce((a, x) => a + x, 0);
+    const byQ = (a, b) => b[1] - a[1], fu = [...fur.values()].sort((a, b) => abc(a.title, b.title) || abc(a.art || '', b.art || '')), nh = [...hol.values()].reduce((a, x) => a + x, 0);
     const html = `<h3>Итоги</h3><table class="sct pd kv"><tbody>${[['Проект', model.name], ['Заказ', model.order], ['Габарит (Ш x В x Г), мм', gab(ms[0], ms[1], ms[2])], ['Блоков', all.length], ['Деталей', own.length],
       ['Криволинейных и гнутых', own.filter(p => p.k === 'p' && (isCurved(p) || p.bend)).length], ['Площадь деталей, м²', f2(area(own))], ['Кромка, м', f2([...edges.values()].reduce((a, e) => a + e.len, 0))], ['Фурнитура и крепёж, шт.', units.length], ['Отверстий', nh], ['Пазов и фрезеровок', [...cuts.values()].reduce((a, x) => a + x, 0)]]
       .filter(r => r[1]).map(r => `<tr><td>${r[0]}</td><td>${esc(String(r[1]))}</td></tr>`).join('')}</tbody></table>`
@@ -613,6 +634,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       ${sh.rot != null && isDir(per.dir[sh.rot]) ? `<button type="button" data-a="unrot" title="Вернуть ракурс из настроек «Вид чертежей»">↺ Обычный ракурс</button>` : ''}
       ${sh.rot != null && !/^tv:/.test(sh.rot) ? [['p', 'Выноски деталей', onP(sh.rot)], ...(sh.rot === '' ? [] : [['f', 'Выноски фурнитуры', onF(sh.rot)]])].map(([k, t, on]) => `<button type="button" class="callsw${on ? ' on' : ''}" data-cs="${k}" aria-pressed="${!!on}" title="${on ? 'Выключить' : 'Включить'} на этом листе">${on ? '✓' : '✕'} ${sh.rot === '' ? 'Выноски блоков' : t}</button>`).join('') : ''}
       ${sh.fl && sh.fl.length ? `<details class="fhid"><summary title="Какие выноски фурнитуры показывать на этом листе">Ф Какие показывать</summary><div><label class="chk"><input type="checkbox" data-fh="*"${sh.fl.every(o => (per.hideF[sh.rot] || []).includes(o.nk)) ? '' : ' checked'}> <b>Все</b></label>${sh.fl.map(o => `<label class="chk"><input type="checkbox" data-fh="${esc(o.nk)}"${(per.hideF[sh.rot] || []).includes(o.nk) ? '' : ' checked'}> ${o.pos} ${esc(o.title)}</label>`).join('')}</div></details>` : ''}
+      ${sh.zk != null ? `<span class="shz" title="Размер чертежа на этом листе"><span class="muted">Размер чертежа</span><button type="button" data-z="-10" aria-label="Уменьшить чертёж"${zOf(sh.zk) <= 0.5 ? ' disabled' : ''}>－</button><button type="button" data-z="0" title="Вернуть обычный размер">${Math.round(zOf(sh.zk) * 100)} %</button><button type="button" data-z="10" aria-label="Увеличить чертёж"${zOf(sh.zk) >= 2 ? ' disabled' : ''}>＋</button></span>` : ''}
       ${sh.render ? `<button type="button" data-a="photo" title="Открыть окно рендера; готовую картинку — кнопкой «В сборочный чертёж»">📷 ${rnd.url ? 'Новый рендер' : 'Сделать рендер'}</button>` : ''}
       ${sh.blank ? '<button type="button" data-a="ren" title="Название листа в шапке">✎ Название</button>' : ''}
       <button type="button" data-a="blank" title="Добавить пустой лист после этого: шапка, номер и QR — как у остальных">＋ Пустой лист</button>
@@ -632,6 +654,11 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const ids = (order.length ? order : built.map(x => x.id)).filter(id => id !== sh.id), next = shown[at];
     ids.splice(next ? ids.indexOf(next.id) : ids.indexOf(shown[total - 1].id) + 1, 0, sh.id);
     per.order = ids; scrollId = sh.id; reuse = shotC; again();
+  };
+  for (const b of root.querySelectorAll('.shz [data-z]')) b.onclick = () => {
+    const k = shown[+b.closest('.sc-tools').dataset.i].zk, d = +b.dataset.z, z = d ? Math.min(200, Math.max(50, Math.round(zOf(k) * 100) + d)) : 100;
+    if (z === 100) delete TT.z[k]; else TT.z[k] = z;
+    shotC.delete(k === 'tt' ? 'tt' : 'tv|' + k); reuse = shotC; again();
   };
   for (const b of root.querySelectorAll('.asmcall [data-call]')) b.onclick = () => {
     const k = b.dataset.call, on = !b.classList.contains('on'); cfg[k] = on; if (on && k === 'fCall' && !cfg.furn) cfg.furn = true; else reuse = shotC;
@@ -737,7 +764,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       const { sheetToDxf, downloadDxf } = await import('./dxf.js');
       const vec = new Map(), img = sec.querySelector('.sc-view img');
       if (img && sh.rot != null && viewer && viewer.shotIso) {
-        const tv = /^tv:(\d+)$/.exec(sh.rot), s = viewer.shotIso([tv ? '' : sh.rot], 1400, KIND[sh.kind || 'old'][0], { ...(tv ? tvOpts(+tv[1]) : shotOpts), ...KIND[sh.kind || 'old'][1], vec: true })[0];
+        const tv = /^tv:(\d+)$/.exec(sh.rot), zx = tv ? big(sh.kind, zOf(+tv[1])) : {}, s = viewer.shotIso([tv ? '' : sh.rot], 1400, zx.ratio || KIND[sh.kind || 'old'][0], { ...(tv ? tvOpts(+tv[1]) : shotOpts), ...KIND[sh.kind || 'old'][1], ...(zx.tight ? { tight: zx.tight } : {}), vec: true })[0];
         if (s && s.vec) vec.set(img, s.vec);
       }
       downloadDxf(`${model.name || 'Сборочный чертёж'} — ${sh.title}`, sheetToDxf(sec, { vec }));

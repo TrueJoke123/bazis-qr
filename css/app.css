@@ -2193,3 +2193,18 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .tex-b input[type=range] { width: 100%; accent-color: var(--accent); } .tex-b details { margin-top: 8px; } .tex-b summary { cursor: pointer; font-size: 13px; margin-bottom: 6px; }
 .tex-b > .tex-many { width: 100%; margin: 6px 0; } .tex-c { display: flex; flex-wrap: wrap; gap: 5px; max-height: 96px; overflow: auto; margin: 6px 0 8px; } .tex-c button { padding: 5px 9px; font-size: 12px; font-weight: 400; border-radius: 14px; border: 1px solid #ff7a00; background: color-mix(in srgb, #ff7a00 16%, transparent); color: var(--ink); }
 @media (max-width: 760px) { .objpanel.tex { width: auto; max-height: 52%; } }
+/* 2026-12-23: анализ — поверх остальных окон 3D */
+.objpanel.chk { z-index: 31; }
+/* Размер чертежа на титульном и листах видов */
+.shz { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; } .shz button:nth-of-type(2) { min-width: 60px; }
+.tt-main { grid-template-columns: minmax(0, 1fr) var(--ttw, 160mm); } .tt-pic { grid-template-columns: minmax(0, 1fr); justify-items: center; overflow: hidden; }
+.tt-pic .sc-view, .sc-title.ls .tt-pic .sc-view { width: 100%; height: auto; max-width: none; overflow: hidden; }
+.sc-body.solo .sc-view.cut { overflow: hidden; }
+/* номера выносок — поверх знаков открывания и размеров, но не мешают их двигать */
+.sc-view svg.co { z-index: 1; pointer-events: none; } .sc-view svg.co > * { pointer-events: auto; }
+/* Калькулятор витрины */
+.vgrid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; align-items: start; } .vit .hcard { grid-template-columns: minmax(0, 1fr); gap: 12px; } .vit .hcard h3 { margin: 0; }
+.vit .hform label i { white-space: nowrap; } .hform.vrow { grid-template-columns: 1fr 1fr .8fr auto; align-items: end; } .hform.vrow > label:first-child, .hform.vpr > label:first-child { grid-column: auto; }
+.vout { overflow-x: auto; } .vout .htab td, .vout .htab th { white-space: nowrap; } .vout td small { display: block; color: var(--muted); } .vout tfoot th { font-size: 14px; color: var(--ink); } .htot b { white-space: nowrap; }
+@media (max-width: 760px) { .vgrid { grid-template-columns: minmax(0, 1fr); gap: 0; } .hform.vrow { gap: 7px; } }
+@media print { .vit .hcard { padding: 8px; } .vout td small, .vout tfoot th { color: #000; } }

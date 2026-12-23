@@ -43,6 +43,8 @@ const I = {
   call: SVG('<path d="M4 20 12 11"/><circle cx="4.5" cy="19.5" r="1.4"/><rect x="11" y="4" width="10" height="7" rx="1.5"/>'),
   asm: SVG('<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M12 2v7M9 6.5l3 3 3-3"/>'),
   cross: SVG('<path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>'),
+  chk: SVG('<path d="M9 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3"/><rect x="9" y="2.5" width="6" height="4" rx="1"/><path d="m8.5 14 2.5 2.5 4.5-5"/>'),
+  tex: SVG('<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 3.5c-1.5 5 2 8 0 17M12.5 3.5c-1.5 5 2 8 0 17M17 3.5c-1.5 5 2 8 0 17"/>'),
   tour: SVG('<circle cx="13" cy="4.5" r="2"/><path d="m9 21 2.5-6 3 2.5V21M11.5 15l1-6-4 2v3M12.5 9l2.5 3 3 .5"/>'),
   photo: SVG('<path d="M4 8h3.5L9 5.5h6L16.5 8H20a1.5 1.5 0 0 1 1.5 1.500V18a1.5 1.5 0 0 1-1.5 1.500H4A1.5 1.5 0 0 1 2.5 18V9.500A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.3" r="3.6"/>'),
   door: SVG('<path d="M5 3h10v18H5z"/><path d="m15 5 4 1.500v11L15 19"/><path d="M12 11v2"/>'),
@@ -61,6 +63,8 @@ let H = null;
 
 export function start(hooks) {
   H = hooks;
+  // крупный системный шрифт Android увеличивает весь текст: подписи узких кнопок держим прежними, иначе не влезают
+  { const p = document.createElement('p'); p.style.cssText = 'font-size:100px;position:absolute;visibility:hidden'; document.body.append(p); const z = parseFloat(getComputedStyle(p).fontSize) / 100; p.remove(); if (z > 1) document.documentElement.style.setProperty('--tz', z.toFixed(3)); }
   // Экскурсии сайта показывают на кнопки, которых в мобильном виде нет — в приложении их не запускаем.
   try { localStorage.setItem('kontur-tour-home', '1'); localStorage.setItem('kontur-tour-model', '1'); } catch { /* ok */ }
   build();
@@ -81,6 +85,8 @@ const SIDE = [
   ['asm', '#bBuild', I.asm, 'Сборка', '3D-сборка'],
   ['cross', '#bNav', I.cross, 'Виды', 'Крестик видов'],
   ['tour', '#bTour', I.tour, 'Прогулка', 'Экскурсия'],
+  ['chk', '#bCheck', I.chk, 'Анализ', 'Анализ модели'],
+  ['tex', '#bTex', I.tex, 'Материалы', 'Материалы: картинка и направление рисунка'],
 ];
 // ------------------------------------------------------------------ панели
 function build() {
