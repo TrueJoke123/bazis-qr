@@ -234,7 +234,7 @@ export function initAnnotations(root, store) {
     for (let i = 0; i < n; i++) {
       const col = c['C' + i]; if (!col) continue;
       if (lines[i]) lines[i].style.stroke = col;
-      const g = groups[i]; if (g) { g.querySelectorAll('text').forEach(t => { t.style.fill = col; }); g.querySelectorAll('circle, path').forEach(x => { x.style.stroke = col; }); }
+      const g = groups[i]; if (g) { g.querySelectorAll('text').forEach(t => { t.style.fill = col; }); g.querySelectorAll('circle:not(.nb), rect, path').forEach(x => { x.style.stroke = col; }); }
     }
     const txt = textEls(sheet);
     for (let i = 0; i < txt.length; i++) { const col = c['T' + i]; if (col) txt[i].style.color = col; }

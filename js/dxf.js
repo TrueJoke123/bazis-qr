@@ -77,7 +77,7 @@ export function sheetToDxf(sheet, opts = {}) {
   const pt = (el, x, y) => { const m = el.getScreenCTM(); return [X(m.a * x + m.c * y + m.e), Y(m.b * x + m.d * y + m.f)]; };
   const scaleOf = el => { const m = el.getScreenCTM(); return Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) * K; };
   for (const el of sheet.querySelectorAll('svg *')) {
-    if (el.closest('defs, clipPath, pattern, mask, .noprint') || !(el instanceof SVGGraphicsElement) || !visible(el)) continue;
+    if (el.closest('defs, clipPath, pattern, mask, .noprint') || !(el instanceof SVGGraphicsElement) || !visible(el) || !el.getClientRects().length) continue;   // без прямоугольника — внутри спрятанной группы
     const tag = el.tagName.toLowerCase();
     if (tag === 'g' || tag === 'svg') continue;
     const cs = getComputedStyle(el), stroke = cs.stroke, fill = cs.fill;

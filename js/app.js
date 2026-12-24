@@ -18,12 +18,13 @@ import { renderCutting } from './cutting.js';
 import { cutListPage } from './cutlist.js';
 import { hingePage } from './hinge.js';
 import { vitrinaPage } from './vitrina.js';
-import { serviceUsed, drawServices } from './usage.js';
+import { serviceUsed, drawServices, watchDownloads } from './usage.js';
 import { coinsPage } from './coins.js';
 import { pdfPage } from './pdfmerge.js';
 import { roomPage } from './room.js';
 try { TK.startTicker(); } catch (e) { console.warn('ticker', e); }
 try { NY.startNy(); } catch (e) { console.warn('newyear', e); }
+watchDownloads((...a) => api.rpcRaw(...a));                                            // отчёт «Сервисы»: скачивание программ
 // Приложение (PWA, п.1): сервис-воркер и кнопка «Установить приложение», когда браузер это разрешает
 // (Chrome, Edge, Яндекс на Android, Windows, Mac). Установленное приложение открывается без строки адреса.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) {
@@ -893,6 +894,9 @@ const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.
 const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.1</span><span class="sp"></span></div>
   <p>Приложение для телефона: «Мои работы», 3D, смета и детали в мобильном виде; загрузка файлов моделей прямо с телефона (.json KONTUR, .dae, .obj, .glb), «Открыть с помощью» из Telegram и WhatsApp, сохранение PDF в «Загрузки». После скачивания откройте файл и разрешите установку из этого источника.</p>
   <div class="sacts"><a class="btn sm grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать .apk</span></a><span class="sp"></span></div></div>`;
+// Новогоднее оформление: кнопка на главной и выключатель в «Оформлении» — одна настройка (bqr-ny); вне сезона кнопки нет
+const nyBtn = () => NY.nySeason() ? `<button type="button" class="sw nybtn${NY.nyOn() ? ' on' : ''}" aria-pressed="${NY.nyOn()}" title="Снежинки на страницах"><span>❄ Новогоднее оформление</span><i></i></button>` : '';
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.nybtn')) { NY.setNy(!NY.nyOn()); syncStylePop(); } });
 async function programsPage() {
   $('#home').hidden = false;
   const admin = me && me.role === 'admin';
@@ -905,7 +909,7 @@ async function programsPage() {
         ${admin ? `<span class="srctag ${x.visible ? 'p100' : 'bz'}">${x.visible ? 'видна всем' : 'скрыта'}</span>` : ''}</div>
       <p>${esc(x.descr || '').replace(/\n/g, '<br>')}</p>
       <div class="sacts">${x.file_path ? `<button class="btn sm grad" data-dl="${x.id}">${ICON.down}<span>Скачать${x.file_size ? ' · ' + fmtSize(x.file_size) : ''}</span></button>` : ''}
-        ${safeUrl(x.url) ? `<a class="btn sm ${x.file_path ? 'ghost' : 'grad'}" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${ICON.down}<span>${x.file_path ? 'Другая ссылка' : 'Скачать'}</span></a>` : ''}<span class="sp"></span>
+        ${safeUrl(x.url) ? `<a class="btn sm ${x.file_path ? 'ghost' : 'grad'}" href="${esc(safeUrl(x.url))}" data-dlk="p${x.id}" target="_blank" rel="noopener">${ICON.down}<span>${x.file_path ? 'Другая ссылка' : 'Скачать'}</span></a>` : ''}<span class="sp"></span>
         ${admin ? `<button class="btn sm ghost" data-ed="${x.id}">Изменить</button><button class="btn sm ghost" data-rm="${x.id}">Удалить</button>` : ''}</div></div>`;
   $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${admin ? 'Добавляют и меняют только администраторы' : 'KONTUR'}</small><h1>Скачать программы</h1></div><span class="sp"></span>
       ${admin ? `<button class="btn grad sm" id="prAdd">＋ <span>Добавить программу</span></button>` : ''}</div>
@@ -916,7 +920,7 @@ async function programsPage() {
     const t = e.target.closest('[data-dl],[data-ed],[data-rm]'); if (!t) return;
     const byId = id => list.find(x => x.id === +id);
     try {
-      if (t.dataset.dl) { location.href = await api.programFileUrl(byId(t.dataset.dl)); }
+      if (t.dataset.dl) { location.href = await api.programFileUrl(byId(t.dataset.dl)); serviceUsed('dl-p' + t.dataset.dl, api.rpcRaw); }
       if (t.dataset.ed) programEdit(byId(t.dataset.ed));
       if (t.dataset.rm && confirm('Удалить «' + byId(t.dataset.rm).title + '» вместе с файлом?')) { await api.deleteProgram(byId(t.dataset.rm)); toast('✓ Удалено'); programsPage(); }
     } catch (x) { toast('Ошибка: ' + (dbErr(x) || x.message || x)); }
@@ -1014,6 +1018,7 @@ function landing() {
     ${heroLogo()}
     <h1>Мебель из Базиса<br>в <b>3D</b> — за один клик</h1>
     <p class="lead">Выгрузите модель скриптом KONTUR — и она на сайте: 3D для клиента, детали, чертежи с присадкой, бирки с QR и чек-лист для цеха.</p>
+    ${nyBtn()}
     <p><a class="btn ghost big" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js">${ICON.down}<span>Скачать скрипт для Базиса</span></a></p>
     <p class="hint"><a href="prosmotr-bazis.html">Онлайн-просмотрщик для Базис-Мебельщика: как это работает</a></p>
     <div class="loginbox glass"><h3 class="authttl" data-in="Вход в аккаунт" data-up="Новый аккаунт">Вход в аккаунт</h3>${authForm()}
@@ -1045,6 +1050,7 @@ function startPage() {
     ${heroLogo()}
     <h1>Здравствуйте, <b>${esc(me.first_name || me.display_name || me.login)}</b></h1>
     <p class="lead">Мебель из Базис мебельщика, PRO100, SketchUp в 3D: ссылки и QR для клиентов, детали, чертежи, бирки и сборка для цеха</p>
+    ${nyBtn()}
     <div class="stiles">
       ${tile('stWorks', ICON.list, 'Мои работы', 'Все ваши модели: открыть, поделиться, удалить', './?my=1')}
       ${tile('stBazis', ICON.down, 'Загрузить из Базиса', 'Скачать скрипт KONTUR и выгрузить модель одним запуском', '')}
@@ -1110,7 +1116,7 @@ async function publicScripts() {
     if (t.dataset.no && !confirm('Отказаться от заказа?')) return;
     t.disabled = true;
     try {
-      if (t.dataset.dl) location.href = await api.scriptFileUrl(by(t.dataset.dl).file_path);
+      if (t.dataset.dl) { location.href = await api.scriptFileUrl(by(t.dataset.dl).file_path); serviceUsed('dl-s' + t.dataset.dl, api.rpcRaw); }
       else { await api.decideOrder(+(t.dataset.yes || t.dataset.no), !!t.dataset.yes); toast(t.dataset.yes ? '✓ Администратор получит ваше согласие' : 'Заказ отменён'); publicScripts(); }
     } catch (x) { toast('Ошибка: ' + dbErr(x)); }
     t.disabled = false;
@@ -1158,7 +1164,7 @@ async function scriptsPage() {
     const t = e.target.closest('[data-dl],[data-ed],[data-rm],[data-of],[data-orm]'); if (!t) return;
     const byId = id => list.find(x => x.id === +id), oById = id => orders.find(x => x.id === +id);
     try {
-      if (t.dataset.dl) location.href = await api.scriptFileUrl(byId(t.dataset.dl).file_path);
+      if (t.dataset.dl) { location.href = await api.scriptFileUrl(byId(t.dataset.dl).file_path); serviceUsed('dl-s' + t.dataset.dl, api.rpcRaw); }
       if (t.dataset.ed) scriptEdit(byId(t.dataset.ed));
       if (t.dataset.rm && confirm('Удалить скрипт «' + byId(t.dataset.rm).title + '»?')) { await api.deleteScript(byId(t.dataset.rm)); toast('✓ Удалено'); scriptsPage(); }
       if (t.dataset.of) { const [id, i] = t.dataset.of.split(':'); window.open(await api.orderFileUrl(oById(id).files[+i].path), '_blank', 'noopener'); }
@@ -1768,6 +1774,7 @@ function themeLabel() {
   const d = effectiveTheme() === 'dark'; btn.innerHTML = d ? sun : moon; btn.title = d ? 'Светлая тема' : 'Тёмная тема';
 }
 function syncStylePop() {
+  document.querySelectorAll('.nybtn').forEach(b => { b.classList.toggle('on', NY.nyOn()); b.setAttribute('aria-pressed', NY.nyOn()); });
   const pop = $('#stylePop'); if (!pop) return;
   const t = effectiveTheme(), d = document.documentElement;
   pop.querySelectorAll('#stTheme button').forEach(b => b.classList.toggle('on', b.dataset.v === t));

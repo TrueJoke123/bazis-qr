@@ -29,7 +29,8 @@ export function declutter(sheet) {
   sheet.dataset.dcl = '1';
   const q = sheet.offsetWidth ? sr.width / sheet.offsetWidth : 1; PAD = GAP * q;
   const obst = [];
-  sheet.querySelectorAll('svg.co g circle').forEach(c => obst.push(c.getBoundingClientRect()));
+  // вся выноска: номер, полка и надписи (спрятанные не в счёт)
+  sheet.querySelectorAll('svg.co g').forEach(g => { const r = g.getBoundingClientRect(); if (r.width) obst.push(r); });
   sheet.querySelectorAll('svg.co circle.fdot').forEach(c => { const r = c.getBoundingClientRect(), k = 3 * q; obst.push({ left: r.left - k, right: r.right + k, top: r.top - k, bottom: r.bottom + k }); });
   // надписи по одной: группа размера — целиком (подпись едет вместе с линией), иначе — сам текст
   const items = [];
