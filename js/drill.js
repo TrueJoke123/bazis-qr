@@ -3,7 +3,7 @@
 // Размеры: ординаты каждого отверстия от левого нижнего угла вида (по X снизу, по Y слева), габариты.
 // Подписи размеров раздвигаются, чтобы не налезали друг на друга.
 import { fmt, fmtL, esc } from './model.js';
-import { viewMap } from './drawing.js';
+import { viewMap, grainMarks, grainNote } from './drawing.js';
 
 const COLORS = ['#d9480f', '#1971c2', '#2f9e44', '#9c36b5', '#e67700', '#0c8599', '#c2255c', '#5c940d', '#3b5bdb', '#a61e4d'];
 const cleanName = s => String(s || '').split(/[\r\n]/)[0].trim();
@@ -65,7 +65,7 @@ const uniq = (arr, tol = 0.05) => {
 
 // Один вид: рамка W×H (или контур детали), отверстия-окружности, ординаты и габариты.
 // pts — [{u, v, r, g, through, tip}], u/v — от левого нижнего угла вида.
-function viewSVG({ W, H, f, pts, title, outline, note }) {
+function viewSVG({ W, H, f, pts, title, outline, note, grain }) {
   const tick = f * 0.08, gap = f * 1.15;
   const xs = uniq(pts.map(o => o.u)), ys = uniq(pts.map(o => o.v));
   const padL = f * 4 + (ys.length ? f * 4.2 : f * 1.5), padB = f * 4 + (xs.length ? f * 4.6 : f * 1.5), padT = f * (note ? 3.9 : 2.6), padR = f * 2;
@@ -77,6 +77,7 @@ function viewSVG({ W, H, f, pts, title, outline, note }) {
   o.push(`<text x="${-padL + f * 0.4}" y="${-padT + f * 1.4}" font-size="${f * 1.1}" font-weight="bold" fill="#212529">${esc(title)}</text>`);
   if (note) o.push(`<text x="${-padL + f * 0.4}" y="${-padT + f * 2.75}" font-size="${f * 0.85}" fill="#868e96">${esc(note)}</text>`);
   o.push(outline ? outline(Y) : `<rect x="0" y="0" width="${W}" height="${H}" fill="#f8f9fa" stroke="#111" stroke-width="${f * 0.12}"/>`);
+  if (grain) o.push(grain(-padL + f * 0.4, H + padB - f * 0.3));
   // базовый угол — начало координат ординат
   o.push(`<circle cx="0" cy="${H}" r="${f * 0.32}" fill="#fff" stroke="#212529" stroke-width="${tick * 1.4}"/><text x="${-f * 0.5}" y="${H + f * 1.25}" font-size="${f * 0.85}" text-anchor="end" fill="#212529">0</text>`);
 
@@ -140,7 +141,7 @@ export function drillSheet(p) {
     const hs = p.holes.filter(h => h.side === side || (h.side !== 'E' && h.through));
     if (!hs.length) continue;
     const pts = hs.map(h => { const [u, v] = vm.uv(h.lx, h.ly); return { u, v, r: h.dia / 2, g: h._g, through: h.through, tip: tip(h, ` · X ${fmtL(u)}, Y ${fmtL(v)}`) }; });
-    views.push(viewSVG({ W: vm.W, H: vm.H, f, pts, title, outline: partOutline(p, vm, f), note: `отверстий: ${hs.length}` }));
+    views.push(viewSVG({ W: vm.W, H: vm.H, f, pts, title, outline: partOutline(p, vm, f), grain: (x, y) => grainMarks(p, vm, f) + grainNote(p, vm, f, x, y), note: `отверстий: ${hs.length}` }));
   }
 
   // торцы: вид на торец снаружи; по горизонтали — вдоль торца, по вертикали — от пласти B (снизу) к пласти A

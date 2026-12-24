@@ -39,6 +39,42 @@ export function viewMap(p, mirror) {
   return { W, H, uv, dir, rot, mirror };
 }
 
+// Направление текстуры зелёными стрелками. grain из Базиса: 1 — вдоль оси X детали, 2 — вдоль Y;
+// 0 или нет (PRO100, SketchUp, «не задано») — стрелок нет: выдумывать направление нельзя, по чертежу пилят.
+const GRAIN = '#16a34a';
+export const hasGrain = p => (p.grain === 1 || p.grain === 2) && !/^\s*(стекло|зеркало)/i.test(p.mat || '');
+export function grainMarks(p, vm, f) {
+  if (!hasGrain(p)) return '';
+  const W = vm.W, H = vm.H, hor = Math.abs(vm.dir(p.grain === 1 ? 1 : 0, p.grain === 2 ? 1 : 0)[0]) > 0.5;
+  const A = hor ? W : H, B = hor ? H : W;           // A — вдоль текстуры, B — поперёк
+  const h = Math.min(f * 1.1, B * 0.22, A * 0.18), len = Math.max(Math.min(A * 0.3, f * 9), h * 3), w = Math.min(f * 0.22, h * 0.3);
+  const at = (a, b) => hor ? [a, H - b] : [b, H - a];
+  // стрелка целиком на материале: не в вырезе и не мимо скруглённого края; по возможности — не на отверстии
+  const loops = (p.loops && p.loops.length ? p.loops.map(l => l.pts) : [p.outer]).filter(l => l && l.length > 2).map(l => l.map(q => vm.uv(q[0], q[1])));
+  const mat = (a, b) => { const u = hor ? a : b, v = hor ? b : a; let c = false; for (const l of loops) if (inPoly(u, v, l)) c = !c; return !loops.length || c; };
+  const hs = (p.holes || []).filter(o => o.side !== 'E').map(o => { const [u, v] = vm.uv(o.lx, o.ly); return [hor ? u : v, hor ? v : u, o.dia / 2]; });
+  const ok = (a, b) => { for (let i = 0; i <= 8; i++) for (const d of [-h / 2, 0, h / 2]) if (!mat(a - len / 2 + len * i / 8, b + d)) return false; return true; };
+  const free = (a, b) => !hs.some(o => Math.abs(o[0] - a) < len / 2 + o[2] + f && Math.abs(o[1] - b) < h / 2 + o[2] + f);
+  const n = B < h * 7 ? 1 : 3, out = [];
+  for (let i = 0; i < n; i++) {
+    const a0 = n === 1 ? 0.5 : [0.3, 0.5, 0.7][i], b0 = n === 1 ? 0.5 : [0.75, 0.5, 0.25][i], c = [];
+    for (const da of [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3]) for (const db of n === 1 ? [0, 0.15, -0.15, 0.3, -0.3] : [0, 0.06, -0.06, 0.11, -0.11]) {
+      const a = Math.min(Math.max((a0 + da) * A, len / 2 + h * 0.3), A - len / 2 - h * 0.3), b = (b0 + db) * B; if (ok(a, b)) c.push([a, b]);
+    }
+    const q = c.find(x => free(x[0], x[1])) || c[0]; if (q) out.push(q);
+  }
+  const pt = (a, b) => at(a, b).map(v => v.toFixed(2)).join(' ');
+  const one = ([a, b]) => { const s = a - len / 2, e = a + len / 2, k = h * 1.3;
+    return `<path d="M${pt(s + k * 0.8, b)}L${pt(e - k * 0.8, b)}" fill="none" stroke="${GRAIN}" stroke-width="${w.toFixed(3)}"/><path d="M${pt(s, b)}L${pt(s + k, b - h / 2)}L${pt(s + k, b + h / 2)}ZM${pt(e, b)}L${pt(e - k, b - h / 2)}L${pt(e - k, b + h / 2)}Z" fill="${GRAIN}"/>`; };
+  return out.length ? `<g class="grain"><title>Направление текстуры</title>${out.map(one).join('')}</g>` : '';
+}
+// Подпись к стрелкам в углу чертежа: x, y — левый край строки.
+export function grainNote(p, vm, f, x, y) {
+  if (!hasGrain(p)) return '';
+  const m = y - f * 0.3, l = f * 2.4, a = f * 0.6;
+  return `<path d="M${x + a * 0.8} ${m}H${x + l - a * 0.8}" stroke="${GRAIN}" stroke-width="${f * 0.16}"/><path d="M${x} ${m}l${a} ${-a / 2.6}v${a / 1.3}zM${x + l} ${m}l${-a} ${-a / 2.6}v${a / 1.3}z" fill="${GRAIN}"/><text x="${x + l + f * 0.4}" y="${y}" font-size="${f * 0.9}" fill="${GRAIN}">текстура</text>`;
+}
+
 export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
   const vm = viewMap(p, mirror);
   const W = vm.W, H = vm.H, D = Math.max(W, H);
@@ -65,6 +101,7 @@ export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
     if (b) out.push(`<path d="${d}" fill="none" stroke="${colorOf(b)}" stroke-width="${f * 0.55}" stroke-opacity="0.85" stroke-linecap="butt"/>`);
   });
 
+  out.push(grainMarks(p, vm, f));
   if (openHook.fn) out.push(openMarks(p, f, P, mirror));
 
   // Отверстия
@@ -111,6 +148,7 @@ export function drawingSVG(p, { mirror = false, full = isCurved(p) } = {}) {
   out.push(`<text transform="translate(${xd - f * 0.35} ${H / 2}) rotate(-90)" font-size="${f * 1.25}" text-anchor="middle" font-weight="bold">${fmtL(H)}</text>`);
   if (full) out.push(contourMarks(p, vm, f, P));
   out.push(`<text x="${W + padR - f * 0.3}" y="${-padT + f * 1.1}" font-size="${f * 0.9}" text-anchor="end" fill="#495057">Вид со стороны ${viewSide}</text>`);
+  out.push(grainNote(p, vm, f, -padL + f * 0.4, H + padB - f * 0.35));
   out.push('</svg>');
   return out.join('');
 }

@@ -7,6 +7,7 @@ import { ViewCube } from './viewcube.js';
 import { prepareSurface } from './geom.js';
 import { Fast3D } from './fast3d.js';
 import { bindDimDrag, clearGroup, dimKey } from './dimdrag.js';
+import { Loupe } from './loupe.js';
 
 // Раскраска по материалам (режим «Рентген»).
 const LEG_RE = /нож(к|ек)|опор|подпят|колес|колёс/i, TIP_RE = /tip-?\s?on|толкател|push|от нажатия/i;
@@ -307,7 +308,7 @@ export class Viewer {
   // Без петель (Tip-On и т. п.) — по названию «Фасад/Ф …», сторона — «Л/П» в названии или край блока.
   // Ящик — детали с «ЯЩ-N» в названии (или в пути «Ящик…»): выдвигаются вместе вперёд.
   // Анимация из Базиса (скрипт 4.12+, model.animV): двигается ТОЛЬКО то, у чего в Базисе задан тип анимации
-  // блока (AnimType), и так, как он задан. Нет анимации в Базисе — нет и на сайте. Ось Z блока смотрит наружу
+  // блока (AnimType) или свойство «Анимация» при типе «Нет» (t 21, 22), и так, как задано. Нет анимации в Базисе — нет и на сайте. Ось Z блока смотрит наружу
   // (у ящика и двери фасад — с края Z max), X — вправо, если смотреть на фасад снаружи.
   moversFromBazis() {
     const A = this.model.anims || [], groups = new Map();
@@ -342,6 +343,19 @@ export class Viewer {
       } else if (t === 8) {
         // Ящик: вперёд по Z блока на выдвижение из Базиса (Animation.Distance), иначе на 3/4 глубины.
         this.movers.push({ type: 'drawer', items: list, dir: Z.clone(), dist: a.dist > 0 ? a.dist : Math.min(Math.max((L[5] - L[2]) * 0.75, 150), 600), k: 0, bazis: t });
+      } else if ((t === 21 || t === 22) && a.ax) {
+        // Тип элемента (салон) «Нет», но в свойстве «Анимация» задан поворот или сдвиг (скрипт 4.31+). Ось — от первой
+        // точки ко второй в координатах блока, поворот по правилу правой руки, как в самом Базисе.
+        const p0 = P(a.ax[0], a.ax[1], a.ax[2]), dir = P(a.ax[3], a.ax[4], a.ax[5]).sub(p0), len = dir.length();
+        if (!(len > 0.5)) continue;
+        dir.divideScalar(len);
+        if (t === 21) {
+          const r = c.clone().sub(p0); r.addScaledVector(dir, -r.dot(dir));          // от оси к середине блока
+          const angle = THREE.MathUtils.degToRad(Math.max(-360, Math.min(360, a.ang || 90)));
+          const inward = Math.abs(dir.dot(Z)) < 0.5 && r.clone().applyAxisAngle(dir, Math.sign(angle) * 0.2).sub(r).dot(Z) < 0;
+          if (a.sh && r.length() > 1) p0.addScaledVector(r.normalize(), Math.max(-60, Math.min(60, a.sh)));
+          this.movers.push({ type: 'door', items: list, pivot: p0, axis: dir, angle, k: 0, bazis: t, ...(inward ? { neg: true } : {}) });
+        } else this.movers.push({ type: Math.abs(dir.dot(Z)) > 0.7 ? 'drawer' : 'slide', items: list, dir, dist: a.dist > 0 ? a.dist : len, k: 0, bazis: t });
       }
     }
     for (const m of this.movers) for (const it of m.items) it.mover = m;
@@ -3242,10 +3256,13 @@ export class Viewer {
 
   // ---------------------------------------------------------------- линейка (замер мышью)
   // Щелчок — первая точка, второй щелчок — вторая: рисуется размер между ними (в мм).
-  // Точка прилипает к ближайшей вершине детали (угол, кромка) в радиусе ~14 px.
+  // Точка прилипает к ближайшей вершине детали (угол, кромка) в радиусе 18 px, даже если курсор чуть мимо детали.
+  // Мышью — ещё и лупа над курсором (loupe.js).
   setMeasure(on) {
     this.measuring = on; this._mA = null; this._clearTemp();
     this.renderer.domElement.style.cursor = on ? 'crosshair' : '';
+    if (on && !this.loupe) this.loupe = new Loupe(this);
+    if (!on && this.loupe) this.loupe.hide();
     this.render();
   }
   clearMeasures() { this.measures = []; for (const k in this.dimPos) if (k.startsWith('m:')) delete this.dimPos[k]; this._mA = null; this._clearTemp(); this._rebuildMeasures(); }
@@ -3256,21 +3273,28 @@ export class Viewer {
   _measureHit(e) {
     const cv = this.renderer.domElement, r = cv.getBoundingClientRect();
     const v = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
-    const ray = new THREE.Raycaster(); ray.setFromCamera(v, this.camera);
+    const ray = new THREE.Raycaster(), SN = 18, u = new THREE.Vector2();
     const meshes = this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh);
-    const hit = ray.intersectObjects(meshes, false)[0];
-    if (!hit) return null;
-    // Привязка к вершине
-    const pos = hit.object.geometry.attributes.position, m = hit.object.matrixWorld;
-    const P = new THREE.Vector3(), Q = new THREE.Vector3();
-    let best = null, bd = 14 * 14;
-    for (let i = 0; i < pos.count; i++) {
-      P.fromBufferAttribute(pos, i).applyMatrix4(m);
-      Q.copy(P).project(this.camera);
-      const dx = (Q.x - v.x) * r.width / 2, dy = (Q.y - v.y) * r.height / 2, d = dx * dx + dy * dy;
-      if (d < bd) { bd = d; best = P.clone(); }
+    const cast = (dx, dy) => { u.set(v.x + dx * 2 / r.width, v.y + dy * 2 / r.height); ray.setFromCamera(u, this.camera); return ray.intersectObjects(meshes, false)[0]; };
+    const hit = cast(0, 0), P = new THREE.Vector3(), Q = new THREE.Vector3(), eye = this.camera.position;
+    let best = null, bd = SN * SN;
+    // Привязка к вершине. Из совпавших на экране (передний и задний угол плиты) — та, что ближе к зрителю.
+    const near = h => {
+      const pos = h.object.geometry.attributes.position, m = h.object.matrixWorld;
+      for (let i = 0; i < pos.count; i++) {
+        P.fromBufferAttribute(pos, i).applyMatrix4(m); Q.copy(P).project(this.camera);
+        const dx = (Q.x - v.x) * r.width / 2, dy = (Q.y - v.y) * r.height / 2, d0 = dx * dx + dy * dy; if (d0 >= SN * SN) continue;
+        const d = d0 + 40 * Math.min(1, Math.max(0, P.distanceTo(eye) - h.distance) / 60);
+        if (d < bd) { bd = d; best = P.clone(); }
+      }
+    };
+    if (hit) near(hit);
+    if (!best) {                                               // курсор рядом с углом, но мимо детали или на соседней
+      const seen = new Set(hit ? [hit.object] : []);
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, h = cast(Math.cos(a) * 12, Math.sin(a) * 12); if (h && !seen.has(h.object)) { seen.add(h.object); near(h); } }
     }
-    return best || hit.point.clone();
+    if (best) best.snap = true;
+    return best || (hit ? hit.point.clone() : null);
   }
   _measureClick(e) {
     const p = this._measureHit(e);
@@ -3281,16 +3305,17 @@ export class Viewer {
     if (this.onMeasure) this.onMeasure(this.measures.length);
   }
   _measureMove(e) {
+    if (this.loupe && Loupe.usable(e)) { this.loupe.move(e); return; }
     if (!this._mA || this._mvPending) return;
     this._mvPending = true;
     requestAnimationFrame(() => { this._mvPending = false; const p = this._measureHit(e); if (p && this._mA) this._drawTemp(this._mA, p); });
   }
   _clearTemp() { if (this._mTemp) { this.scene.remove(this._mTemp); disposeTree(this._mTemp); this._mTemp = null; } }
-  _drawTemp(a, b) {
+  _drawTemp(a, b, quiet) {
     this._clearTemp();
     const g = this._mTemp = new THREE.Group(); this.scene.add(g);
     this._drawMeasure(g, a, b, true);
-    this.render();
+    if (!quiet) this.render();
   }
   _rebuildMeasures() {
     if (this.measureGroup) { this.scene.remove(this.measureGroup); disposeTree(this.measureGroup); this.measureGroup = null; }

@@ -859,7 +859,7 @@ body { background: var(--stage, var(--bg)); background-attachment: fixed; }
 .sc-view svg.co line { stroke: var(--co, #4f6bff); stroke-width: .12; opacity: .8; }
 .sc-view svg.co .dot { fill: var(--co, #2541d8); }
 .sc-view svg.co g circle { fill: #fff; stroke: var(--co, #4f6bff); stroke-width: .18; }
-.sc-view svg.co text { fill: var(--co, #1d3fd1); text-anchor: middle; font-family: var(--gost); font-weight: 700; }
+.sc-view svg.co text { fill: var(--co, #1d3fd1); text-anchor: middle; font-family: var(--gost); font-weight: 700; letter-spacing: .02em; }
 .sc-view svg.co line.f { stroke: #e8731a; }
 .sc-view svg.co .fdot { fill: #c2410c; }
 .sc-view svg.co g.f circle { stroke: #e8731a; fill: #fff7ed; }
@@ -2214,7 +2214,8 @@ body:has(> #chkPanel) .card { z-index: 49; }
 .sc-view svg.co g path { stroke: var(--co, #4f6bff); stroke-width: .16; fill: none; } .sc-view svg.co g.f path { stroke: #e8731a; }
 .sc-fl { display: flex; align-items: center; gap: 16px; margin-top: 4px; font-size: 11px; color: #444; } .sc-fl .sc-foot { margin: 0; }
 .sc-blank .sc-fl { margin-top: auto; }
-.sc-ct { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; } .sc-ct svg { width: 14px; height: 14px; flex: none; color: #222; }
+.sc-fl.s1 { font-size: 9.5px; gap: 11px; } .sc-fl.s2 { font-size: 8px; gap: 8px; } .sc-fl > .sc-by { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .sc-fl > * { white-space: nowrap; } .ctp { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sc-ct { display: inline-flex; align-items: center; gap: 5px; } .sc-ct:not(.sc-ct ~ .sc-ct) { margin-left: auto; } .sc-ct svg { width: 14px; height: 14px; flex: none; color: #222; }
 .fopn > div { width: 400px; max-height: 380px; } @media (max-width: 760px) { .fopn { position: static; } .sc-tools:has(.fopn) { position: relative; } .fhid.fopn > div { left: 8px; right: 8px; width: auto; max-width: none; } } .fopn .fo { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 7px 4px; border-top: 1px solid var(--line); }
 .fopn .fo b { flex: 1 1 100%; font-size: 13px; } .fopn .fo select { flex: 1 1 170px; min-width: 0; max-width: 100%; } .fopn .fo:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .sc-view svg.op { pointer-events: none; } .sc-view svg.op g[data-f], .sc-front svg g[data-f] { pointer-events: bounding-box; cursor: pointer; }
@@ -2222,6 +2223,14 @@ body:has(> #chkPanel) .card { z-index: 49; }
 /* поля настроек чертежа: текст и фон — по теме сайта */
 .asmset :is(input[type=text], input[type=number], select, textarea), .sc-tools :is(input[type=number], select) { background: #fff; color: #111; border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font: inherit; }
 [data-theme="dark"] :is(.asmset :is(input[type=text], input[type=number], select, textarea), .sc-tools :is(input[type=number], select)) { background: #12151d; color: #fff; }
+/* Симуляция раскроя на ЧПУ */
+.simc { display: block; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); margin: 8px 0; } .simr { flex-wrap: nowrap; } .simr input[type=range] { flex: 1 1 60px; min-width: 60px; } .simt { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.simi { font-size: 14px; min-height: 1.4em; font-variant-numeric: tabular-nums; } .siml { font: 12.5px/1.5 Consolas, monospace; color: #111; background: #fff; border: 1px solid #9aa; border-radius: 6px; padding: 6px 8px; margin: 6px 0; overflow-x: auto; min-height: 7.5em; } .siml .on { background: #ffe58a; } .simok { color: var(--ok); }
+/* Лупа линейки */
+.rloupe { position: absolute; left: 0; top: 0; width: 164px; height: 164px; box-sizing: border-box; border: 3px solid var(--neon); border-radius: 50%; overflow: hidden; pointer-events: none; z-index: 30; background: var(--bg3d-base, #eef1f4); box-shadow: 0 6px 22px rgba(0, 0, 0, .35); }
+.rloupe[hidden], .rlsnap[hidden] { display: none; } #canvas .rloupe canvas { position: absolute; inset: -3px; width: 164px; height: 164px; animation: none; }
+.rloupe svg { position: absolute; inset: -3px; width: 164px; height: 164px; } .rloupe svg * { fill: none; stroke: var(--neon); stroke-width: 1.1; } .rloupe:not(.snap) svg circle { display: none; }
+.rlsnap { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--neon); border-radius: 50%; background: rgba(255, 255, 255, .55); pointer-events: none; z-index: 29; }
 /* Управление → Сервисы */
 .sv-w { overflow-x: auto; } .sv-t { width: 100%; } .sv-t summary { cursor: pointer; } .sv-u { padding: 6px 0 4px 16px; display: grid; gap: 3px; font-size: 13px; }
 .sv-n { position: relative; min-width: 140px; } .sv-n i { position: absolute; left: 0; top: 6px; height: 22px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 28%, transparent); } .sv-n b { position: relative; padding-left: 8px; }

@@ -2,6 +2,7 @@
 // Координаты считаются по той же раскладке, что на карте кроя. Верх листа — Z0 или Z стола (настройка).
 import { esc, fmtL, inPoly, polyArea } from './model.js';
 import { grooves } from './sections.js';
+import { cncSim } from './cncsim.js';
 
 const KEY = 'bqr-cnc', CLIP = 'https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/+esm';
 const ISO_T = 'G0 Z{safe}\nM5\nT{t} M6\nG43 H{t}\nM3 S{s}\nG4 P2000';
@@ -254,12 +255,13 @@ export function cncPanel(box0, { model, res, cfg, sides, partUrl, setKerf }) {
       ${sp.map(l => `<rect class="cl${l.ok ? '' : ' no'}" x="${l.x - lw / 2}" y="${l.y - lh / 2}" width="${lw}" height="${lh}" transform="rotate(${l.a0} ${l.x} ${l.y})"/>`).join('')}</g>
       ${J.parts.map(p => { const b = box(p.outer); return `<text x="${b[0] + 14}" y="${J.SW - b[3] + 44}" font-size="36">№${esc(p.p.n ?? '')}${p.flip ? ' ⟲' : ''}</text>`; }).join('')}</svg>`;
     el.innerHTML = `<div class="row"><label>Лист <select data-x="sheet">${sheets.map((x, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${i + 1}. ${esc(x.r.k)} — ${x.i + 1}</option>`).join('')}</select></label>
-      <span class="cseg"><button data-t="path"${tab === 'path' ? ' class="on"' : ''}>Путь фрезы</button><button data-t="code"${tab === 'code' ? ' class="on"' : ''}>G-код</button><button data-t="lab"${tab === 'lab' ? ' class="on"' : ''}>Программа этикеток</button></span>
+      <span class="cseg"><button data-t="path"${tab === 'path' ? ' class="on"' : ''}>Путь фрезы</button><button data-t="sim"${tab === 'sim' ? ' class="on"' : ''}>▶ Симуляция</button><button data-t="code"${tab === 'code' ? ' class="on"' : ''}>G-код</button><button data-t="lab"${tab === 'lab' ? ' class="on"' : ''}>Программа этикеток</button></span>
       <span class="muted">${J.tools.length} инстр. · путь ${fmtL(Math.round(J.len / 100) / 10)} м · примерно ${Math.max(1, Math.round(J.min))} мин</span></div>
-      ${tab === 'path' ? pic() + `<p class="muted">Оранжевое — контуры, красное — пазы, точки — отверстия, рамки — этикетки. ⟲ — деталь лежит обратной стороной вверх: её обработка с той стороны. У материала с одним лицом проверьте такие детали.</p>`
+      ${tab === 'sim' ? '<div class="simbox"></div>' : tab === 'path' ? pic() + `<p class="muted">Оранжевое — контуры, красное — пазы, точки — отверстия, рамки — этикетки. ⟲ — деталь лежит обратной стороной вверх: её обработка с той стороны. У материала с одним лицом проверьте такие детали.</p>`
         : `<textarea class="ccode" readonly rows="16" spellcheck="false">${esc(tab === 'code' ? gcode(J, c, info(cur)).map(f => (c.split ? `; ===== ${f.name}\r\n` : '') + f.text).join('\r\n') : labProg(cur))}</textarea>`}
       ${warn.length ? `<div class="cwarn"><b>Обратите внимание</b><ul>${warn.slice(0, 30).map(w => `<li>${esc(w)}</li>`).join('')}${warn.length > 30 ? `<li>и ещё ${warn.length - 30}</li>` : ''}</ul>${cfg.kerf < c.cD ? `<button data-x="kerf">Поставить пропил ${fmtL(c.cD)} мм</button>` : ''}</div>` : ''}
       <p class="muted">Перед первым запуском проверьте программу в симуляторе станка и «по воздуху».</p>`;
+    if (tab === 'sim') cncSim(el.querySelector('.simbox'), { files: gcode(J, c, info(cur)), J, c });
   }
   const lfile = (k, i) => `L${String(k + 1).padStart(2, '0')}_${String(i).padStart(3, '0')}.png`, f2 = v => (Math.round(v * 100) / 100).toFixed(2);
   function labProg(k) { const J = job(k), I = info(k), v = { name: I.latin, num: k + 1 }; return [...fill(c.lHead, v), ...labelSpots(J, c).filter(x => x.ok).flatMap(l => fill(c.lOne, { ...v, i: l.i, x: f2(l.mx), y: f2(l.my), a: l.a, n: latin(l.p.p.n ?? ''), file: lfile(k, l.i) })), ...fill(c.lFoot, v)].join('\r\n') + '\r\n'; }
