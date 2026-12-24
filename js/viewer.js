@@ -1446,6 +1446,7 @@ export class Viewer {
         continue;
       }
       if (sz[ax] > sz[ord[1]] * 0.5) continue;                  // не плита — только проверка по глубине
+      if (sz[ord[2]] < 1000) continue;                          // мелкая деталь из «стенового» материала (вытяжка, мойка) — не стена и не потолок
       const w = this._wallSlab(it, ax), c = (w.lo + w.hi) / 2, s = c >= fcA[ax] ? 1 : -1;
       const inner = s > 0 ? w.lo : w.hi;
       if ((camA[ax] - inner) * s > 1) { occ.add(p); const a = mn.slice(), b = mx.slice(); a[ax] = w.lo; b[ax] = w.hi; gone.push([a, b]); continue; }
