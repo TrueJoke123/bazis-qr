@@ -3,11 +3,13 @@
 // Результаты — site_settings ключ 'analysis_report' (его читают все, поэтому там только id моделей,
 // коды ошибок, число и номера деталей — без логинов и названий: их админ видит из своих списков).
 import { buildLoops, bendStrip } from './model.js';
+import { DR_NAME } from './names.js';
 
 export const CHECKS = {
-  anim: { name: 'Нет анимации у фасадов и ящиков', fix: 'В Базисе задайте анимацию блокам дверей и ящиков (Анимация → тип открывания) и выгрузите модель заново.' },
+  anim: { name: 'Нет анимации у фасадов и ящиков', fix: 'В Базисе: выделите блок двери или ящика в «Структуре модели», откройте «Свойства» и в списке «Тип элемента (салон)» выберите «Дверь левая», «Дверь правая», «Дверь откидная», «Дверь подъёмная», «Дверь купе» или «Ящик» (или задайте движение в списке «Анимация»). Проверить можно щелчком средней кнопки мыши по двери. Затем выгрузите модель заново.' },
   hw: { name: 'Не прорисовалась фурнитура или профиль', fix: 'Выгрузите модель заново последней версией скрипта KONTUR. Если не поможет — проверьте, что у фурнитуры и профиля есть 3D-форма в Базисе.' },
   bend: { name: 'Не прорисовалась гнутая деталь', fix: 'Выгрузите модель заново последней версией скрипта KONTUR: гнутые детали теперь передаются целиком.' },
+  mill: { name: 'Не прорисовалась фрезеровка или паз', fix: 'Выгрузите модель заново последней версией скрипта KONTUR. Если не поможет — откройте деталь в Базисе и проверьте, видны ли на ней пазы и фрезеровка: сайт показывает ту форму, которую отдаёт Базис.' },
   tex: { name: 'Не загрузилась текстура', fix: 'Картинки текстур не нашлись на компьютере при выгрузке. Откройте модель в Базисе на компьютере, где есть папка текстур, и выгрузите заново.' }
 };
 export const DEFAULT_CFG = {
@@ -27,19 +29,46 @@ const LEG = /нож|опор|колес|колёс|подпят|ролик/i;
 const nameOf = p => String(p.name || p.des || '').replace(/\r?\n|\r/g, ' ').trim().slice(0, 60);
 const sample = list => [...new Set(list.map(nameOf).filter(Boolean))].slice(0, 6);
 
+// Картинка цела? Смотрим начало и конец файла, без показа: так проверка одинакова в браузере и на сервере.
 function texBroken(src) {
-  if (!/^data:image\//.test(src)) return Promise.resolve(false);
-  if (src.length < 200) return Promise.resolve(true);
-  return new Promise(res => {
-    const im = new Image(); let done = false;
-    const end = v => { if (!done) { done = true; res(v); } };
-    im.onload = () => end(!(im.naturalWidth > 0)); im.onerror = () => end(true);
-    setTimeout(() => end(false), 8000); im.src = src;
+  const m = /^data:image\/[a-z0-9.+-]+;base64,/i.exec(src); if (!m) return false;
+  if (src.length < 200) return true;
+  const b = src.slice(m[0].length).replace(/\s+/g, ''), dec = t => { try { return atob(t); } catch { return ''; } };
+  const a = dec(b.slice(0, 32)), z = dec(b.slice(Math.floor(Math.max(0, b.length - 90) / 4) * 4)), len = Math.floor(b.replace(/=+$/, '').length * 3 / 4);
+  if (a.startsWith('\xFF\xD8')) return !z.includes('\xFF\xD9');
+  if (a.startsWith('\x89PNG')) return !z.includes('IEND');
+  if (a.startsWith('RIFF')) return a.slice(8, 12) !== 'WEBP' || a.charCodeAt(4) + a.charCodeAt(5) * 256 + a.charCodeAt(6) * 65536 + 8 > len + 1;
+  return !(a.startsWith('GIF8') || a.startsWith('BM'));
+}
+const block = p => String(p.path || '').split(' / ').map(s => s.trim()).filter(Boolean).slice(-2).join(' / ').slice(0, 80);
+// Список деталей для подробного отчёта: номер, название, обозначение, блок.
+const det = list => list.slice(0, 60).map(p => ({ n: p.n, p: nameOf(p), o: String(p.pos || p.des || '').slice(0, 30), b: block(p) }));
+
+// Фасады и блоки ящиков, которым не задано движение. anim — сделанное на сайте (models.review.anim).
+export function animGaps(data, cfg, anim) {
+  const fRe = re(cfg.facade, DEFAULT_CFG.facade), skip = re(cfg.facadeSkip, DEFAULT_CFG.facadeSkip), A = data.anims || [];
+  const moves = p => p.an != null && !!A[p.an], own = data.parts.filter(p => !p.buy), site = Array.isArray(anim) ? anim : [];
+  // ящики: самый глубокий блок с именем ящика, в котором есть свои детали
+  const boxes = new Map();
+  for (const p of own) {
+    const s = String(p.path || '').split(' / '); let i = s.length - 1; while (i >= 0 && !DR_NAME.test(s[i].trim())) i--;
+    if (i < 0 || !p.m) continue;
+    const key = s.slice(0, i + 1).join(' / '); if (!boxes.has(key)) boxes.set(key, []); boxes.get(key).push(p);
+  }
+  const drawers = [...boxes].map(([path, parts]) => ({ path, parts })).filter(b => !b.parts.some(moves) && !site.some(s => s.mk === b.path));
+  const inBox = new Set([...boxes.values()].flat());
+  const fronts = own.filter(p => p.k === 'p' && fRe.test(p.name || '') && !skip.test(p.name || ''));
+  const left = new Map(); for (const s of site) if (s && s.side) left.set(s.k, (left.get(s.k) || 0) + 1);   // двери, сделанные на сайте
+  const doors = fronts.filter(p => {
+    if (moves(p) || inBox.has(p)) return false;
+    const n = left.get(p.name || '') || 0; if (n) left.set(p.name || '', n - 1);
+    return !n;
   });
+  return { fronts, doors, drawers };
 }
 
-// Проверить данные модели (как в models.data). Возвращает [{c, k: число, n: [номера деталей], s: [примеры], t: текст}].
-export async function analyze(data, cfg) {
+// Проверить данные модели (как в models.data). Возвращает [{c, k: число, n: [номера деталей], s: [примеры], t: текст, d: [детали]}].
+export async function analyze(data, cfg, anim) {
   cfg = normCfg(cfg);
   const on = k => cfg.checks[k] && cfg.checks[k].on !== false;
   const out = [];
@@ -54,16 +83,10 @@ export async function analyze(data, cfg) {
 
   // 1. Анимация фасадов и ящиков. PRO100 анимацию не передаёт — сайт открывает по форме, не проверяем.
   if (on('anim') && !pro100) {
-    const fRe = re(cfg.facade, DEFAULT_CFG.facade), skip = re(cfg.facadeSkip, DEFAULT_CFG.facadeSkip);
-    const fronts = parts.filter(p => !p.buy && p.k === 'p' && fRe.test(p.name || '') && !skip.test(p.name || ''));
-    const A = data.anims || [];
-    if (fronts.length) {
-      if (!data.animV) out.push({ c: 'anim', k: fronts.length, n: fronts.map(p => p.n).filter(Boolean).slice(0, 40), s: sample(fronts), t: 'Модель выгружена старым скриптом — анимации Базиса в ней нет' });
-      else {
-        const bad = fronts.filter(p => p.an == null || !A[p.an]);
-        if (bad.length) out.push({ c: 'anim', k: bad.length, n: bad.map(p => p.n).filter(Boolean).slice(0, 40), s: sample(bad), t: A.length ? `Без анимации ${bad.length} из ${fronts.length} фасадов` : 'В модели не задано ни одной анимации' });
-      }
-    }
+    const { fronts, doors, drawers } = animGaps({ ...data, parts }, cfg, anim);
+    const old = !data.animV, why = data.source === 'sketchup' ? 'SketchUp не передаёт анимацию' : 'модель выгружена старым скриптом, анимации Базиса в ней нет';
+    if (doors.length) out.push({ c: 'anim', k: doors.length, n: doors.map(p => p.n).filter(Boolean).slice(0, 40), s: sample(doors), t: `Без анимации ${doors.length} из ${fronts.length} фасадов${old ? ': ' + why : ''}`, d: det(doors) });
+    if (drawers.length) out.push({ c: 'anim', k: drawers.length, n: drawers.map(b => b.parts[0].n).filter(Boolean).slice(0, 40), s: drawers.slice(0, 6).map(b => b.path.split(' / ').pop().slice(0, 60)), t: `Ящиков без анимации: ${drawers.length}`, d: drawers.slice(0, 60).map(b => ({ n: b.parts[0].n, p: b.path.split(' / ').pop().slice(0, 60), b: b.path.slice(-80) })) });
   }
   // 2. Фурнитура и профиль: деталь без контура и без формы сайт не рисует; формы с пустой сеткой;
   //    фурнитура без своей детали показывается серым полупрозрачным габаритом.
@@ -78,8 +101,8 @@ export async function analyze(data, cfg) {
     const withGeo = new Set(parts.filter(p => p.buy).map(p => p.fi));
     const boxes = (data.furn || []).filter((f, i) => !withGeo.has(i) && f.gab && !LEG.test(f.name || ''));
     const all = [...bad, ...prof];
-    if (all.length) out.push({ c: 'hw', k: all.length, n: all.map(p => p.n).filter(Boolean).slice(0, 40), s: sample(all), t: (prof.length ? `профилей: ${prof.length}` : '') + (prof.length && bad.length ? ', ' : '') + (bad.length ? `фурнитуры и деталей: ${bad.length}` : '') + ' — не нарисованы' });
-    if (boxes.length) out.push({ c: 'hw', k: boxes.length, n: [], s: sample(boxes), t: `Фурнитура без 3D-формы (показана серым габаритом): ${boxes.length}` });
+    if (all.length) out.push({ c: 'hw', k: all.length, n: all.map(p => p.n).filter(Boolean).slice(0, 40), s: sample(all), t: (prof.length ? `профилей: ${prof.length}` : '') + (prof.length && bad.length ? ', ' : '') + (bad.length ? `фурнитуры и деталей: ${bad.length}` : '') + ' — не нарисованы', d: det(all) });
+    if (boxes.length) out.push({ c: 'hw', k: boxes.length, n: [], s: sample(boxes), t: `Фурнитура без 3D-формы (показана серым габаритом): ${boxes.length}`, d: det(boxes) });
   }
   // 3. Гнутые: габарит детали толще самой детали, своей формы нет и полосу согнуть не удалось — лежит плоской.
   if (on('bend')) {
@@ -103,19 +126,25 @@ export async function analyze(data, cfg) {
       let okBend = false; try { okBend = !!(isFinite(bb.x0) && bendStrip(q, bb)); } catch { /* нет */ }
       if (!okBend && ext > t + 3) bad.push(p);
     }
-    if (bad.length) out.push({ c: 'bend', k: bad.length, n: bad.map(p => p.n).filter(Boolean).slice(0, 40), s: sample(bad), t: `Гнутых деталей показано плоскими: ${bad.length}` });
+    if (bad.length) out.push({ c: 'bend', k: bad.length, n: bad.map(p => p.n).filter(Boolean).slice(0, 40), s: sample(bad), t: `Гнутых деталей показано плоскими: ${bad.length}`, d: det(bad) });
+  }
+  // Фрезеровки и пазы: в Базисе они есть, а форма детали не пришла — сайт рисует её гладкой.
+  if (on('mill')) {
+    const bad = parts.filter(p => !p.buy && Array.isArray(p.cuts) && p.cuts.length && !goodMesh(meshOf(p)));
+    if (bad.length) out.push({ c: 'mill', k: bad.length, n: bad.map(p => p.n).filter(Boolean).slice(0, 40), s: sample(bad), t: `Деталей без фрезеровки и пазов: ${bad.length}`, d: det(bad) });
   }
   // 4. Текстуры: у материала была картинка, но её не нашли при выгрузке (скрипт убирает и цвет), или картинка битая.
   if (on('tex')) {
     // Только материалы своих деталей: покупное сайт рисует цветом металла, стекло и зеркало — своим видом.
     const used = new Set(parts.filter(p => !p.buy && p.k !== 'x').map(p => p.mat).filter(Boolean)), lost = [], broken = [];
+    const mats = nm => { const l = parts.filter(p => p.mat === nm && !p.buy); return { n: l[0] && l[0].n, p: nm.slice(0, 80), b: `деталей из него: ${l.length}` }; };
     for (const [nm, info] of Object.entries(data.mats || {})) {
       if (!used.has(nm) || !info || /^noname$|стекл|зеркал|glass|mirror/i.test(nm) || info.tr > 0 || info.mir >= 0.3) continue;
-      if (info.tex) { if (await texBroken(String(info.tex))) broken.push(nm); }
+      if (info.tex) { if (texBroken(String(info.tex))) broken.push(nm); }
       else if (!info.c && info.cu !== 1) lost.push(nm);
     }
-    if (lost.length) out.push({ c: 'tex', k: lost.length, n: [], s: lost.slice(0, 6).map(s => s.slice(0, 60)), t: `Нет картинки у материалов: ${lost.length}` });
-    if (broken.length) out.push({ c: 'tex', k: broken.length, n: [], s: broken.slice(0, 6).map(s => s.slice(0, 60)), t: `Картинка текстуры повреждена: ${broken.length}` });
+    if (lost.length) out.push({ c: 'tex', k: lost.length, n: [], s: lost.slice(0, 6).map(s => s.slice(0, 60)), t: `Нет картинки у материалов: ${lost.length}`, d: lost.slice(0, 60).map(mats) });
+    if (broken.length) out.push({ c: 'tex', k: broken.length, n: [], s: broken.slice(0, 6).map(s => s.slice(0, 60)), t: `Картинка текстуры повреждена: ${broken.length}`, d: broken.slice(0, 60).map(mats) });
   }
   return out;
 }
