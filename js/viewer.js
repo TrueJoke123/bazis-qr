@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { matColor, rL, hardware, hwList } from './model.js';
 import { ViewCube } from './viewcube.js';
 import { prepareSurface } from './geom.js';
+import { wallLegs, hideLegs } from './roomwalls.js';
 import { Fast3D } from './fast3d.js';
 import { bindDimDrag, clearGroup, dimKey } from './dimdrag.js';
 import { Loupe } from './loupe.js';
@@ -16,7 +17,8 @@ function matCategory(p) {
   // Первый сегмент пути — имя самого проекта (напр. «Гардероб.Комната №-4»): его не учитываем,
   // иначе весь шкаф считался бы «помещением».
   const nm = (p.name || '') + ' ' + (p.path || '').split(' / ').slice(1).join(' / ') + ' ' + (p.des || '');
-  if (/помещ|комнат/i.test(nm) || /(^|[\s/·])стена([\s/·]|$)/i.test(nm)) return 'room';
+  if (/помещ|комнат/i.test(nm) || /(^|[\s/·])стена([\s/·_\-.,№\d]|$)/i.test(nm)
+    || [p.name, ...(p.path || '').split(' / ').slice(1)].some(t => /^\s*стены([\s/·_\-.,№\d]|$)/i.test(t || ''))) return 'room';
   const s = p.mat || '';
   if (/^\s*(стена|помещ|потолок)/i.test(s) || /^\s*пол(\s|$)/i.test(s)) return 'room';    // материал «Стена прозрачная», «Пол» и т.п. — это помещение
   if (/лдсп/i.test(s)) return 'ldsp';
@@ -1092,6 +1094,7 @@ export class Viewer {
     const R = (st && st.r) || {}, T = (st && st.t) || {}, mats = this.model.mats || {}, one = new Map(); this._matSt = st || null;
     for (const k in R) if (k.startsWith('p:')) { const it = this._savedItem({ i: +k.slice(2), k: R[k].k || '' }); if (it) one.set(it, R[k]); }
     const rotated = this._rotGeo || (this._rotGeo = new Map());
+    for (const it of this.items) if (it._legs) hideLegs(it, 0);          // сетку меняем у целой стены, крылья спрячет applyVisibility
     for (const it of this.items) {
       const p = it.part, mesh = it.mesh, mt = mesh.material;
       const r = p.buy ? {} : { ...R['m:' + p.mat], ...R[`b:${p.block || ''}|${p.mat}`], ...one.get(it) };
@@ -1381,8 +1384,8 @@ export class Viewer {
   // --- Авто-скрытие стен/пола/потолка, когда они закрывают изделие от камеры.
   setAutoRoom(on) {
     this.autoRoom = on;
-    if (!on) this._occluded = new Set();
-    else this._occluded = this.computeOccludedRoom();
+    if (!on) { this._occluded = new Set(); this._legHide = null; }
+    else { this._occluded = this.computeOccludedRoom(); this._legHide = this._legNext; }
     this.applyVisibility();
   }
 
@@ -1404,7 +1407,8 @@ export class Viewer {
 
   // Какие детали помещения мешают обзору: они ближе к камере, чем ближайший к камере блок изделия.
   computeOccludedRoom() {
-    const occ = new Set();
+    const occ = new Set(), gone = [], kept = [], legHide = new Map();   // gone/kept — спрятанные и видимые стены: [min, max]; legHide — крылья угловых стен
+    this._legNext = legHide;
     const boxes = this.blockBoxes(); if (!boxes.length) return occ;
     const cam = this.camera.position, tgt = this.controls.target;
     let dx = tgt.x - cam.x, dy = tgt.y - cam.y, dz = tgt.z - cam.z;
@@ -1430,12 +1434,31 @@ export class Viewer {
       const mn = it.box.min.toArray(), mx = it.box.max.toArray();
       const sz = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
       const ord = [0, 1, 2].sort((a, b) => sz[a] - sz[b]), ax = ord[0];
+      // Стена углом (Г, П) одной деталью: прячем только мешающее крыло, остальные стены остаются.
+      const legs = Math.min(sz[0], sz[2]) >= 900 && sz[1] >= 900 ? wallLegs(it) : null;
+      if (legs) {
+        let hide = 0;
+        legs.forEach((l, k) => {
+          const [lo, hi] = [l.box[0][l.ax], l.box[1][l.ax]], s = (lo + hi) / 2 >= fcA[l.ax] ? 1 : -1;
+          if ((camA[l.ax] - (s > 0 ? lo : hi)) * s > 1) { hide |= 1 << k; gone.push(l.box); } else kept.push(l.box);
+        });
+        if (hide === (1 << legs.length) - 1) occ.add(p); else if (hide) legHide.set(it, hide);
+        continue;
+      }
       if (sz[ax] > sz[ord[1]] * 0.5) continue;                  // не плита — только проверка по глубине
       const w = this._wallSlab(it, ax), c = (w.lo + w.hi) / 2, s = c >= fcA[ax] ? 1 : -1;
       const inner = s > 0 ? w.lo : w.hi;
-      if ((camA[ax] - inner) * s > 1) { occ.add(p); continue; }
+      if ((camA[ax] - inner) * s > 1) { occ.add(p); const a = mn.slice(), b = mx.slice(); a[ax] = w.lo; b[ax] = w.hi; gone.push([a, b]); continue; }
       // Боковой выступ стены (ниша): прячем, только если смотрим почти точно сбоку, через него.
       for (const [a, end, sg] of w.arms) if ((camA[a] - end) * sg > 0 && -dirA[a] * sg > 0.85) { occ.add(p); break; }
+    }
+    // Мелочь на стене (профили, короба, штробы) прячется и видна вместе со стеной.
+    if (gone.length || kept.length) for (const it of this.items) {
+      const p = it.part; if (!p || it.cat !== 'room' || !it.box || it.box.isEmpty()) continue;
+      const mn = it.box.min.toArray(), mx = it.box.max.toArray();
+      if (mn.some((v, i) => mx[i] - v > 800)) continue;
+      const on = ([a, b]) => mn.every((v, i) => { const c = (v + mx[i]) / 2; return c > a[i] - 100 && c < b[i] + 100; });
+      if (gone.some(on)) occ.add(p); else if (kept.some(on)) occ.delete(p);
     }
     return occ;
   }
@@ -1472,9 +1495,11 @@ export class Viewer {
   updateRoomOcclusion() {
     const occ = this.computeOccludedRoom();
     const prev = this._occluded || new Set();
-    let same = occ.size === prev.size;
+    const legs = this._legNext, was = this._legHide || new Map();
+    let same = occ.size === prev.size && legs.size === was.size;
+    if (same) for (const [it, m] of legs) if (was.get(it) !== m) { same = false; break; }
     if (same) for (const p of occ) if (!prev.has(p)) { same = false; break; }
-    if (!same) { this._occluded = occ; this.applyVisibility(); }
+    if (!same) { this._occluded = occ; this._legHide = legs; this.applyVisibility(); }
   }
 
   setHideFacades(on) {
@@ -3169,6 +3194,7 @@ export class Viewer {
       it.obj.visible = bs ? bs !== 'off' : !this.hidden.has(p) && (p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block))
         && !(this.hideFacades && this.facadeSet().has(p))
         && !(this.autoRoom && it.cat === 'room' && this._occluded.has(p));
+      if (it._legs) hideLegs(it, this.autoRoom && this._legHide && this._legHide.get(it) || 0);
       const sel = this.selected && this.selected.part === p;
       it.dim = !!(this.ghost && this.selected && !sel);
       const mt = it.mesh.material, xr = this.xray && !sel;
