@@ -1423,7 +1423,7 @@ export class Viewer {
     // Плоскостная проверка: стена/пол/потолок прячется, если камера СНАРУЖИ неё — по ту сторону
     // её внутренней грани (смотрим сзади → прячем заднюю стену, снизу → пол, сверху → потолок).
     const fb = this.furnitureBox(), fc = fb ? fb.getCenter(new THREE.Vector3()) : tgt;
-    const camA = [cam.x, cam.y, cam.z], fcA = [fc.x, fc.y, fc.z];
+    const camA = [cam.x, cam.y, cam.z], fcA = [fc.x, fc.y, fc.z], dirA = [dx, dy, dz];
     for (const it of this.items) {
       const p = it.part; if (!p || it.cat !== 'room' || !it.box || it.box.isEmpty()) continue;
       if (depth(it.box, 1) < fNear + 20) { occ.add(p); continue; }   // вся поверхность ближе ближней грани блока
@@ -1431,11 +1431,42 @@ export class Viewer {
       const sz = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
       const ord = [0, 1, 2].sort((a, b) => sz[a] - sz[b]), ax = ord[0];
       if (sz[ax] > sz[ord[1]] * 0.5) continue;                  // не плита — только проверка по глубине
-      const c = (mn[ax] + mx[ax]) / 2, s = c >= fcA[ax] ? 1 : -1;
-      const inner = s > 0 ? mn[ax] : mx[ax];
-      if ((camA[ax] - inner) * s > 1) occ.add(p);
+      const w = this._wallSlab(it, ax), c = (w.lo + w.hi) / 2, s = c >= fcA[ax] ? 1 : -1;
+      const inner = s > 0 ? w.lo : w.hi;
+      if ((camA[ax] - inner) * s > 1) { occ.add(p); continue; }
+      // Боковой выступ стены (ниша): прячем, только если смотрим почти точно сбоку, через него.
+      for (const [a, end, sg] of w.arms) if ((camA[a] - end) * sg > 0 && -dirA[a] * sg > 0.85) { occ.add(p); break; }
     }
     return occ;
+  }
+
+  // Сама плита стены по оси толщины — две самые большие параллельные грани. Габарит не годится: у стены
+  // с боковыми выступами (Г- и П-образной) его середина оказывается перед мебелью, и перёд путался с задом.
+  // arms — выступы: [ось, координата торца, сторона].
+  _wallSlab(it, ax) {
+    if (it._slab && it._slab.ax === ax) return it._slab;
+    const mn = it.box.min.toArray(), mx = it.box.max.toArray(), res = { ax, lo: mn[ax], hi: mx[ax], arms: [] };
+    it._slab = res; if (ax === 1) return res;                      // пол и потолок — по габариту, как раньше
+    const g = it.mesh && it.mesh.geometry, pos = g && g.attributes.position; if (!pos) return res;
+    it.mesh.updateWorldMatrix(true, false);
+    const ix = g.index, N = ix ? ix.count : pos.count, area = [new Map(), new Map(), new Map()];
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), M = it.mesh.matrixWorld;
+    const at = (v, i) => v.fromBufferAttribute(pos, ix ? ix.getX(i) : i).applyMatrix4(M);
+    for (let i = 0; i + 2 < N; i += 3) {
+      at(A, i); at(B, i + 1).sub(A); at(C, i + 2).sub(A);
+      const n = B.cross(C), l = n.length(); if (l < 1e-6) continue;
+      const na = n.toArray(), a = na.findIndex(v => Math.abs(v) > l * 0.99); if (a < 0) continue;
+      const k = Math.round(A.getComponent(a)); area[a].set(k, (area[a].get(k) || 0) + l / 2);
+    }
+    const top = [...area[ax]].sort((a, b) => b[1] - a[1]);
+    if (top.length < 2 || top[1][1] < top[0][1] * 0.4) return res;
+    res.lo = Math.min(top[0][0], top[1][0]); res.hi = Math.max(top[0][0], top[1][0]);
+    const t = res.hi - res.lo; if (mx[ax] - mn[ax] - t < 50) return res;
+    for (const a of [0, 2]) if (a !== ax) {
+      const cap = t * (mx[3 - ax - a] - mn[3 - ax - a]);           // торец ровной стены без выступа
+      for (const [end, sg] of [[mn[a], -1], [mx[a], 1]]) if ((area[a].get(Math.round(end)) || 0) > cap * 1.5) res.arms.push([a, end, sg]);
+    }
+    return res;
   }
 
   updateRoomOcclusion() {
