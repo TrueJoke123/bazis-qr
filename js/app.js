@@ -2811,14 +2811,11 @@ async function openModel(id, opts = {}) {
   };
   const setMode = m => {
     document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
-    viewer.setMode(m); moveSegInd();
+    viewer.setMode(m); store.set('bqr-mode', m); moveSegInd();
   };
-  document.querySelectorAll('#modeSeg button').forEach(b => { b.onclick = () => {
-    setMode(b.dataset.mode);
-    if (['edges', 'wire', 'xray'].includes(b.dataset.mode)) toast('В этом виде текстуры скрыты. Вернуть — кнопка «Текстуры»');
-  }; });
-  // Модель всегда открывается с текстурами: вид, запомненный с прошлой модели, принимали за потерянные текстуры.
-  setMode('color');
+  document.querySelectorAll('#modeSeg button').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
+  const savedMode = store.get('bqr-mode', 'color');
+  setMode(savedMode === 'mats' ? 'xray' : ['edges', 'wire', 'half', 'xray'].includes(savedMode) ? savedMode : 'color');
   $('#bShadow').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setShadows(e.currentTarget.classList.contains('on')); };
   { const r = $('#bRaw'); if (r) { r.classList.toggle('on', LS.get('bqr-raw') === '1'); r.onclick = () => { LS.set('bqr-raw', LS.get('bqr-raw') === '1' ? '0' : '1'); location.reload(); }; } }
   $('#bGrid').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setGrid(e.currentTarget.classList.contains('on')); };
