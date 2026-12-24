@@ -2236,3 +2236,21 @@ body:has(> #chkPanel) .card { z-index: 49; }
 .sv-n { position: relative; min-width: 140px; } .sv-n i { position: absolute; left: 0; top: 6px; height: 22px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 28%, transparent); } .sv-n b { position: relative; padding-left: 8px; }
 /* печать: номер, конструктор и связь — всегда на листе, даже если содержимое выше страницы */
 @media print { .sc-sheet { position: relative; } .sc-sheet:not(.sc-blank) > :is(.sc-fl, .sc-foot) { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; background: #fff; padding-top: 1px; z-index: 3; } }
+
+/* Агент проверки моделей: сообщение, отчёт по деталям, полоса «анимация добавлена» */
+.kpop-card.agmsg { width: min(560px, 100%); }
+.agmsg h3, .agrep h3 { margin-top: 10px; }
+.agmsg p, .agrep p { margin: 8px 0 0; line-height: 1.45; }
+.aggrp { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); text-align: left; }
+.aggrp h4 { margin: 0; font-size: 15.5px; }
+.agwarn { font-weight: 600; }
+.kpop-card.agmsg .btn, .kpop-card.agrep .btn { display: inline-block; margin: 10px 0 0; min-width: 0; }
+.agrep { text-align: left; }
+.agrep summary { cursor: pointer; padding: 6px 0; }
+.agdet { margin: 8px 0 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; }
+.agdet li { padding: 4px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.agdet button { font: inherit; font-weight: 600; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; cursor: pointer; }
+.agfix { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 9000; width: min(520px, calc(100vw - 20px)); box-sizing: border-box; padding: 14px 16px; border-radius: 16px; background: var(--panel, #fff); color: var(--ink, #111); border: 1px solid var(--line); box-shadow: 0 16px 50px rgba(0, 0, 0, .35); }
+.agfix p { margin: 6px 0 10px; font-size: 13.5px; line-height: 1.4; }
+.agsel { display: block; margin-top: 10px; }
+@media print { .agfix { display: none !important; } }

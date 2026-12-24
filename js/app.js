@@ -1,5 +1,6 @@
 import * as cloudSet from './cloudset.js';
 import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl, kitText, kitOpen } from './model.js';
+import { DR_NAME } from './names.js';
 import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
@@ -807,7 +808,9 @@ async function checkMsgs() {
     show(0);
   } catch { /* таблицы ещё нет или нет связи — попробуем позже */ } finally { msgBusy = false; }
 }
-function siteNews() { if (!document.hidden) { checkMaint(); checkMsgs(); } }
+// Сообщения агента, который проверяет модели на сервере (js/agent.js).
+function checkAgent() { if (me && !params.get('s') && !params.get('skp') && !params.get('agent') && !params.get('fixanim')) import('./agent.js').then(A => A.checkNotice({ api, me, esc, popWin })).catch(() => {}); }
+function siteNews() { if (!document.hidden) { checkMaint(); checkMsgs(); checkAgent(); } }
 setInterval(siteNews, 30000);
 document.addEventListener('visibilitychange', siteNews);
 
@@ -2100,7 +2103,6 @@ function drawersIn(list) {
   return [...seen.values()];
 }
 // Блок похож на ящик, но в Базисе у него нет анимации — его можно сделать выдвижным вручную.
-const DR_NAME = /(^|[\s.])ящик(?!а)|^ящ\.|нсм|tandem|метабокс|legrabox|drawer/i;
 function drawerLike(node) {
   return !!node.path && DR_NAME.test(node.name) && node.all.some(p => !p.buy && p.m) && !node.all.some(p => { const m = viewer.moverOf && viewer.moverOf(p); return m && !m.manual; });
 }
@@ -3304,11 +3306,9 @@ async function adminPage() {
     $('#admErr').hidden = b.dataset.view !== 'err'; scrollEnds(); if (window.__seUpd) window.__seUpd();
     if (b.dataset.view === 'err') anMod().then(A => A.drawAnalysis($('#admErr'), { api, users, models, me, esc, toast, popWin })).catch(x => toast('Ошибка: ' + (x.message || x)));
   });
-  // п.8 Анализ ошибок: число моделей с ошибками на вкладке; раз в сутки — тихая проверка новых моделей.
-  const anMod = () => import('./analysis.js');
-  const anBadge = () => anMod().then(A => A.analysisCount(api, models)).then(n => { const e = $('#anCnt'); if (e) e.textContent = n ? ' ' + n : ''; }).catch(() => {});
-  anBadge();
-  setTimeout(() => anMod().then(A => A.dailyAnalysis(api, models, () => { if (!$('#admErr').hidden) $('.admsw [data-view=err]').click(); })).then(r => { if (r && r.checked) anBadge(); }).catch(() => {}), 4000);
+  // Анализ ошибок: проверяет агент на сервере, здесь — его отчёты; на вкладке — число моделей с ошибками.
+  const anMod = () => import('./analysisadmin.js');
+  anMod().then(A => A.analysisCount(api, models)).then(n => { const e = $('#anCnt'); if (e) e.textContent = n ? ' ' + n : ''; }).catch(() => {});
   if (params.get('err')) document.querySelector('.admsw [data-view=err]').click();
   if (params.get('svc')) document.querySelector('.admsw [data-view=svc]').click();
   if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
@@ -3529,6 +3529,20 @@ function autoThumb(m) {
   }, 4500);
 }
 
+// Отчёт агента у владельца и админа: кнопка рядом с «Анализ», если есть ошибки; ?agent=1 — открыть сразу, ?fixanim=1 — сделать анимацию.
+async function agentButton(m) {
+  const old = $('#bAgent'); if (old) old.remove();
+  const mod = () => import('./agent.js'), M0 = model;
+  const pick1 = n => { const p = model.parts.find(x => x.n === n); if (p) pick(p); };
+  const open = () => mod().then(A => A.openReport({ api, id: m.id, name: m.name, esc, toast, popWin, pick: pick1 })).catch(e => toast('Отчёт не открылся: ' + (e.message || e)));
+  if (params.get('agent')) open();
+  if (params.get('fixanim') && REV.edit && viewer && viewer.setManual) mod().then(A => A.fixAnim({ model, viewer, api, toast, save: animChanged })).catch(e => toast('Не получилось: ' + (e.message || e)));
+  const { data } = await api.sb.from('model_checks').select('errs').eq('model_id', m.id).maybeSingle().then(x => x, () => ({}));
+  const b = $('#bCheck'); if (!data || !data.errs || !b || model !== M0) return;
+  b.insertAdjacentHTML('afterend', '<button id="bAgent" class="tg" title="Проверка на сервере нашла ошибки в этой модели: какие детали и как исправить"><i class="ic"><svg viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.3v.2"/></svg></i><span class="tx">Ошибки</span></button>');
+  $('#bAgent').onclick = open;
+}
+
 // Модель из Supabase по id (владелец/админ).
 async function openSupaModel(uuid) {
   let m = null;
@@ -3543,7 +3557,7 @@ async function openSupaModel(uuid) {
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
   setupReview(m.review, !!(me && (m.owner === me.id || me.role === 'admin')), uuid);
   brand.then(applyBrand);
-  if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); setupCover(m); }
+  if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); setupCover(m); agentButton(m); }
   if (params.get('notes')) notesDialog();
 }
 

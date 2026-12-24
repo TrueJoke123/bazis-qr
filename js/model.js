@@ -175,6 +175,20 @@ function gabErr(part, bb, z0, d) {
   for (let k = 0; k < 3; k++) e += Math.abs(mn[k] - part.gab[k]) + Math.abs(mx[k] - part.gab[k + 3]);
   return e;
 }
+// То же, что gabErr(z0, z1 − z0) при z1 > z0, но слагаемыми: f(z0) + g(z1).
+function gabErr2(part, bb) {
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity], az = part.m.slice(9, 12);
+  for (const x of [bb.x0, bb.x1]) for (const y of [bb.y0, bb.y1]) {
+    const g = toGlobal(part.m, x, y, 0);
+    for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], g[k]); mx[k] = Math.max(mx[k], g[k]); }
+  }
+  const side = first => z => {
+    let e = 0;
+    for (let k = 0; k < 3; k++) e += (az[k] >= 0) === first ? Math.abs(mn[k] + az[k] * z - part.gab[k]) : Math.abs(mx[k] + az[k] * z - part.gab[k + 3]);
+    return e;
+  };
+  return { f: side(true), g: side(false) };
+}
 // Толщина откладывается от пласти в +Z или −Z — выбираем по габариту из Базиса.
 // У выдавливаний Базис иногда отдаёт «толщину», не равную длине (трубы, стояки):
 // тогда длину и начало берём прямо из габарита. Возвращает [z0, глубина].
@@ -200,11 +214,15 @@ function pickZ(part, bb) {
       } else {
         // Наклонная труба: подбираем начало и конец перебором по сетке, потом уточняем.
         let step = (hi - lo) / 40, a0 = lo, a1 = hi;
+        const E = gabErr2(part, bb);
         for (let pass = 0; pass < 3; pass++) {
           let bz = best[0], bd = best[1], be = err;
-          for (let z0 = a0; z0 <= a1; z0 += step) for (let z1 = z0 + step; z1 <= a1 + 1e-6; z1 += step) {
-            const e = gabErr(part, bb, z0, z1 - z0);
-            if (e < be) { be = e; bz = z0; bd = z1 - z0; }
+          // Ошибка = f(начало) + g(конец): хватает одного прохода с конца вместо перебора всех пар.
+          const n = Math.floor((a1 - a0) / step + 1e-6);
+          for (let i = n - 1, j = n, g = Infinity; i >= 0; i--) {
+            const ge = E.g(a0 + (i + 1) * step); if (ge <= g) { g = ge; j = i + 1; }
+            const e = E.f(a0 + i * step) + g;
+            if (e < be || (e === be && be < err)) { be = e; bz = a0 + i * step; bd = (j - i) * step; }
           }
           if (be < err) { err = be; best = [bz, bd]; }
           a0 = best[0] - step; a1 = best[0] + best[1] + step; step /= 10;
