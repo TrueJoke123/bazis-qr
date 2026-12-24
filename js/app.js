@@ -66,6 +66,12 @@ const partUrl = p => model.supaShare
 const modelUrl = client => model.supaShare
   ? `${BASE}?s=${model.supaShare}${client ? '' : '&f=1'}`
   : `${BASE}?${wq}m=${encodeURIComponent(model.id)}${client ? '&c=1' : ''}`;
+// Название модели в конце ссылки (&n=Кухня-Алексей): только чтобы человек отличал ссылки, сайт его не читает.
+// Код идёт первым: если мессенджер оборвёт ссылку на кириллице, она всё равно откроется. В QR названия нет — он был бы плотнее.
+const linkName = name => {
+  const n = [...String(name || '').normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-')].slice(0, 40).join('').replace(/^-+|-+$/g, '');
+  return n ? '&n=' + n : '';
+};
 // Текущий пользователь (профиль из Supabase). account() — совместимость со старым кодом.
 let me = null;
 const account = () => me;
@@ -577,11 +583,12 @@ function shareDialog(src) {
   let client = true;
   const name = src ? src.name : model.name;
   const link = cl => src ? `${BASE}?s=${src.code}${cl ? '' : '&f=1'}` : modelUrl(cl);
+  const named = cl => link(cl) + linkName(name);
   const pinfo = cl => src ? { name: src.name, order: src.ord, shot: null } : undefined;
   const draw = box => {
     const url = link(client);
     box.querySelector('.qrwrap').innerHTML = qrSvg(url);
-    box.querySelector('#shLink').value = url;
+    box.querySelector('#shLink').value = named(client);
     box.querySelector('#shHint').textContent = client
       ? 'Клиент увидит только 3D-модель: вращать, приближать, разносить детали. Без чертежей, присадки и бирок.'
       : 'Полная ссылка для цеха: детали, чертежи, присадка, спецификация, чек-лист и бирки.';
@@ -601,7 +608,7 @@ function shareDialog(src) {
     shareTimer(box.querySelector('#shTm'), src ? { id: src.id, code: src.code } : { id: model.supaId, code: model.supaShare });
     box.querySelectorAll('.sw button').forEach(b => { b.onclick = () => { client = b.dataset.k === 'c'; draw(box); }; });
     box.querySelector('#shLink').onclick = e => e.target.select();
-    box.querySelector('#shCopy').onclick = async () => { toast(await copyText(link(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
+    box.querySelector('#shCopy').onclick = async () => { toast(await copyText(named(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
     box.querySelector('#shPng').onclick = async () => {
       // #16: чистый QR без 3D-картинки — только название, код и ссылка.
       const base = pinfo(client) || { name: model.name, order: model.order };
@@ -611,10 +618,10 @@ function shareDialog(src) {
       toast('✓ Картинка с QR сохранена');
     };
     box.querySelector('#shSend').onclick = async () => {
-      const url = link(client), text = name + ' — 3D-модель';
+      const url = named(client), text = name + ' — 3D-модель';
       if (navigator.share) {
         try {
-          const blob = await sharePng(url, pinfo(client)), file = new File([blob], fileName(name) + '.png', { type: 'image/png' });
+          const blob = await sharePng(link(client), pinfo(client)), file = new File([blob], fileName(name) + '.png', { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ title: text, text: text + '\n' + url, files: [file] });
           else await navigator.share({ title: text, text, url });
         } catch { /* отменили */ }
@@ -2804,11 +2811,14 @@ async function openModel(id, opts = {}) {
   };
   const setMode = m => {
     document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
-    viewer.setMode(m); store.set('bqr-mode', m); moveSegInd();
+    viewer.setMode(m); moveSegInd();
   };
-  document.querySelectorAll('#modeSeg button').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
-  const savedMode = store.get('bqr-mode', 'color');
-  setMode(savedMode === 'mats' ? 'xray' : ['edges', 'wire', 'half', 'xray'].includes(savedMode) ? savedMode : 'color');
+  document.querySelectorAll('#modeSeg button').forEach(b => { b.onclick = () => {
+    setMode(b.dataset.mode);
+    if (['edges', 'wire', 'xray'].includes(b.dataset.mode)) toast('В этом виде текстуры скрыты. Вернуть — кнопка «Текстуры»');
+  }; });
+  // Модель всегда открывается с текстурами: вид, запомненный с прошлой модели, принимали за потерянные текстуры.
+  setMode('color');
   $('#bShadow').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setShadows(e.currentTarget.classList.contains('on')); };
   { const r = $('#bRaw'); if (r) { r.classList.toggle('on', LS.get('bqr-raw') === '1'); r.onclick = () => { LS.set('bqr-raw', LS.get('bqr-raw') === '1' ? '0' : '1'); location.reload(); }; } }
   $('#bGrid').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setGrid(e.currentTarget.classList.contains('on')); };
