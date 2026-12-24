@@ -159,7 +159,7 @@ export function openBuild3D(v, model, { block = '', toast, order } = {}) {
   v.buildSee = ls.get('bqr-b3d-see', '1') !== '0'; v.holeGroup.visible = true;
   if (v.explode) { v.explode = 0; for (const it of v.items) v.placeItem(it); }
   if (v.resetManual) v.resetManual();
-  for (const m of v.movers || []) if (m.k) { m.k = 0; for (const it of m.items) v.placeItem(it); }
+  { const l = (v.movers || []).filter(m => m.k); for (const m of l) m.k = 0; for (const m of l) for (const it of v.moverItems(m)) v.placeItem(it); }
   v.block = '';
   let cur = -1, play = 0;
 

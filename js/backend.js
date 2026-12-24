@@ -352,6 +352,15 @@ export async function logVisit(modelId, client) {
 }
 
 // ---------------------------------------------------------------- админ
+// Посещения с даты (только админ); null — не прочитались. Читаем по 1000 строк, по четыре запроса сразу.
+export async function visitRows(since) {
+  const out = [], get = from => sb.from('visits').select('model,visitor,client,at').gte('at', since).order('id').range(from, from + 999);
+  for (let from = 0; from < 200000; from += 4000) {
+    const r = await Promise.all([0, 1000, 2000, 3000].map(k => get(from + k))); if (r.some(x => x.error)) return null;
+    for (const x of r) out.push(...(x.data || [])); if ((r[3].data || []).length < 1000) break;
+  }
+  return out;
+}
 export async function visitStats() {
   const { data, error } = await sb.rpc('visit_stats');
   if (error) throw new Error(error.message);

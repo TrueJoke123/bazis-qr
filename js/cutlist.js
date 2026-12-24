@@ -2,7 +2,7 @@
 // Список: руками, вставкой из Excel (Ctrl+V) или файлом .xlsx/.xls/.csv (в том числе спецификация Базиса).
 // Выгрузка .xlsx — в порядке колонок, который БАЗИС-Раскрой ждёт по умолчанию («Чтение из файлов Excel»).
 import { esc, fmtL } from './model.js';
-import { renderCutting } from './cutting.js';
+import { renderCutting, listPart, openPacked, packedList, planOf } from './cutting.js';
 
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 const KEY = 'bqr-cutlist', MAX = 3000;
@@ -107,13 +107,26 @@ export function bazisRows(items) {
 }
 const good = p => +p.L > 0 && +p.W > 0 && +p.t > 0 && +p.q > 0;
 
-export function cutListPage(root, { logo, toast = () => {} } = {}) {
+export async function cutListPage(root, { logo, toast = () => {}, base = '' } = {}) {
+  const url = base ? base + '?cut=1' : ''; let guest = null, plan = null;            // guest — открыто по QR-коду: свой список на этом устройстве не трогаем
+  if (/[#&]k=/.test(location.hash)) try {
+    const o = await openPacked(location.hash);
+    if (o.t === 's') {
+      const m = { id: 'cutlist', name: String(o.a || 'Раскрой').slice(0, 80), own: packedList(o) }, p = planOf(o, m); root.innerHTML = '<div class="doc cl"><div id="clRes"></div></div>';
+      renderCutting(root.querySelector('#clRes'), m, { logo, toast, url, state: p, only: { n: +o.n || 1, N: +o.N || 1, i: +o.i || 0, B: +o.B || 1 } }); return;
+    }
+    const L = o.l || {}, s = (v, n) => String(v ?? '').slice(0, n);
+    guest = { name: s(L.a, 80), items: (L.i || []).slice(0, 300).map(r => ({ n: s(r[0], 40), name: s(r[1], 120), mat: s((L.m || [])[r[2]], 200), t: toNum(r[3]) || 16, L: toNum(r[4]), W: toNum(r[5]), q: toNum(r[6]) || 1, l1: r[7] || '', l2: r[8] || '', w1: r[9] || '', w2: r[10] || '' })) };
+    plan = o;
+  } catch (e) { console.warn('ссылка раскроя', e); toast('Ссылка на карты кроя повреждена'); }
   let st; try { st = JSON.parse(localStorage.getItem(KEY)); } catch { st = null; }
+  if (guest) st = guest;
   if (!st || !Array.isArray(st.items)) st = { name: '', items: [] };
   if (!st.items.length) st.items = [empty()];
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* приватный режим */ } };
+  const save = () => { if (guest) return; try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* приватный режим */ } };
   root.innerHTML = `<div class="doc cl">
     <div class="homehead noprint"><div><small>Список деталей → карты раскроя</small><h1>Раскрой листового материала</h1></div></div>
+    ${guest ? '<p class="cut-only noprint">Список открыт по QR-коду и на этом устройстве не сохранён. <button class="btn sm" id="clKeep">Сохранить вместо моего списка</button></p>' : ''}
     <div class="cl-bar noprint">
       <input id="clName" placeholder="Название заказа" maxlength="80" value="${esc(st.name || '')}">
       <button class="btn grad sm" id="clOpen">⬆ <span>Загрузить из Excel</span></button>
@@ -140,9 +153,9 @@ export function cutListPage(root, { logo, toast = () => {} } = {}) {
     if (!cnt) { res.innerHTML = ''; return; }
     if (cnt > MAX) { res.innerHTML = `<p class="muted">Деталей ${cnt} — больше ${MAX}. Разделите список на части.</p>`; return; }
     const own = [];
-    for (const [i, p] of ok.entries()) for (let j = 0; j < +p.q; j++) own.push({ k: 'p', n: p.n || String(i + 1), name: p.name, mat: p.mat, L: +p.L, W: +p.W, t: +p.t,
-      _list: true, _curved: false, _cutFig: '', _sides: [['l1', 'b'], ['l2', 't'], ['w1', 'l'], ['w2', 'r']].filter(([k]) => +p[k] > 0).map(x => x[1]) });
-    renderCutting(res, { id: 'cutlist', name: st.name || 'Список деталей', own }, { logo });
+    for (const [i, p] of ok.entries()) for (let j = 0; j < +p.q; j++) own.push(listPart({ ...p, n: p.n || String(i + 1) }));
+    const model = { id: 'cutlist', name: st.name || 'Список деталей', own }, list = () => { const m = [...new Set(ok.map(p => p.mat || ''))]; return { a: st.name || '', m, i: ok.map(p => [p.n || '', p.name || '', m.indexOf(p.mat || ''), +p.t, +p.L, +p.W, +p.q, ...['l1', 'l2', 'w1', 'w2'].map(k => +p[k] || 0)]) }; };
+    renderCutting(res, model, { logo, toast, url, list, ...(plan ? { state: planOf(plan, model) } : {}) }); plan = null;
   };
   const later = () => { clearTimeout(tm); tm = setTimeout(calc, 500); };
   const add = (items, at) => {   // пустые строки при загрузке не нужны
@@ -182,6 +195,7 @@ export function cutListPage(root, { logo, toast = () => {} } = {}) {
     else { const i = +b.dataset.dup; st.items.splice(i + 1, 0, { ...st.items[i] }); }
     rowsDraw(); calc();
   };
+  if (guest) $('#clKeep').onclick = e => { if (localStorage.getItem(KEY) && !confirm('Заменить сохранённый на этом устройстве список?')) return; guest = null; save(); e.target.closest('p').remove(); toast('✓ Список сохранён'); };
   $('#clAdd').onclick = () => { const l = st.items[st.items.length - 1]; st.items.push({ ...empty(), mat: l ? l.mat : '', t: l ? l.t : 16 }); rowsDraw(); save(); tb.querySelector(`[data-i="${st.items.length - 1}"][data-c="name"]`).focus(); };
   $('#clName').oninput = e => { st.name = e.target.value; later(); };
   $('#clClear').onclick = () => { if (!confirm('Удалить весь список деталей?')) return; st = { name: '', items: [empty()] }; $('#clName').value = ''; rowsDraw(); calc(); };

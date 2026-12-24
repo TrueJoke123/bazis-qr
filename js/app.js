@@ -15,10 +15,12 @@ import { startTour, MODEL_STEPS, HOME_STEPS } from './tour.js';
 import { drillSheet, hasDrill } from './drill.js';
 import * as TK from './ticker.js';
 import * as NY from './newyear.js';
-import { renderCutting } from './cutting.js';
+import { renderCutting, openPacked, planOf } from './cutting.js';
 import { cutListPage } from './cutlist.js';
 import { hingePage } from './hinge.js';
+import { subtractBodies } from './subtract.js';
 import { vitrinaPage } from './vitrina.js';
+import { ldspPage } from './ldsp.js';
 import { serviceUsed, drawServices, watchDownloads } from './usage.js';
 import { coinsPage } from './coins.js';
 import { pdfPage } from './pdfmerge.js';
@@ -989,11 +991,13 @@ async function feedInit() {
 }
 
 // «Полезное»: инструменты, которым модель не нужна
+const LDSP_IC = '<svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 12h11M14 5v14M8 12v7M14 9.5h7"/></svg>';
 const VIT_IC = '<svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM12 3v18M7.5 9l2-2M14.5 9l2-2M10 13v2M14 13v2"/></svg>', HINGE_IC = '<svg viewBox="0 0 24 24"><path d="M5 3h6v18H5zM11 7h5a3 3 0 0 1 0 6h-5M8 7v.01M8 17v.01"/></svg>', PDF_IC = '<svg viewBox="0 0 24 24"><path d="M8 3h8l4 4v10H8zM16 3v4h4M4 7v14h12"/></svg>';
 const usefulHtml = admin => {
   const tile = (id, ic, t, s, href) => `<a class="stile" href="${href}" id="${id}">${ic}<b>${t}</b><span>${s}</span></a>`;
   return `<section class="usec"><h2>Полезное</h2><div class="stiles">
       ${tile('stHinge', HINGE_IC, 'Расчёт количества петель', 'Сколько петель нужно фасаду и где сверлить чашки', './?hinge=1')}
+      ${tile('stLdsp', LDSP_IC, 'Калькулятор ЛДСП', 'Сколько листов, кромки и распила нужно, цена и вес', './?ldsp=1')}
       ${tile('stVitrina', VIT_IC, 'Калькулятор стоимости витрины', 'Профиль, стекло, навесы и наценка по вашим размерам и ценам', './?vitrina=1')}
       ${tile('stPdf', PDF_IC, 'Объединить PDF', 'Несколько PDF и картинок — в один файл', './?pdf=1')}
       ${tile('stCut', ICON.cut, 'Раскрой листового материала', 'Список деталей или Excel — карты раскроя, программы для ЧПУ', './?cut=1')}
@@ -1946,7 +1950,7 @@ function showTab(t) {
     toggle: (ns, on) => { const c = store.get(ckKey(), {}); for (const n of ns) { if (on) c[n] = Date.now(); else delete c[n]; } store.set(ckKey(), c); if (current === 'check') refreshCheck(); },
   } });
   if (t === 'glass' || t === 'mirror') renderBlank($('#tab-' + t), model, t, blankCtx());
-  if (t === 'cut') renderCutting($('#tab-cut'), model, { logo: drawLogo(), partUrl });
+  if (t === 'cut') renderCut();
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
   history.replaceState(null, '', u);
@@ -2592,6 +2596,7 @@ async function openModel(id, opts = {}) {
   }
   await loadStep(28, 54, 'Построение деталей…');
   applyTree(data); model = prepare(data);
+  await subtractBodies(model);
   model.supaShare = opts.share || null;   // код ссылки для клиента/цеха (?s=)
   model.supaId = opts.supaId || null;
   if (!CLIENT) $('#tabs').hidden = false;
@@ -2889,7 +2894,7 @@ async function openModel(id, opts = {}) {
     const panel = $('#dimPanel'), bPanel = $('#bDimPanel');
     const PAL = [null, 0xd81e2c, 0x1e5fd6, 0x1f9d55, 0xe8590c, 0x8b5cf6, 0xdb2777, 0x0891b2, 0x111827];
     const saved = store.get('bqr-dimopts', {});
-    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, seq: !!saved.seq, seqAxis: { h: true, w: true, d: true, ...(saved.seqAxis || {}) }, scale: +saved.scale || 1, color: saved.color ?? null, innerColor: saved.innerColor ?? null, fitColor: saved.fitColor ?? null, rulerColor: saved.rulerColor ?? null };
+    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, seq: !!saved.seq, facades: !!saved.facades, facColor: saved.facColor ?? null, seqAxis: { h: true, w: true, d: true, ...(saved.seqAxis || {}) }, scale: +saved.scale || 1, color: saved.color ?? null, innerColor: saved.innerColor ?? null, fitColor: saved.fitColor ?? null, rulerColor: saved.rulerColor ?? null };
     if (viewer.setDimOpts) viewer.setDimOpts(opts);
     const save = () => store.set('bqr-dimopts', viewer.dimOpts || opts);
     const sync = () => {
@@ -2898,7 +2903,8 @@ async function openModel(id, opts = {}) {
       $('#dOverall').classList.toggle('off-parent', !dimsOn); $('#dBlocks').classList.toggle('off-parent', !dimsOn);
       $('#dSeq').classList.toggle('on', opts.seq); $('#dSeq').classList.toggle('off-parent', !dimsOn); $('#dSeqAx').hidden = !opts.seq;
       $('#dSeqAx').querySelectorAll('button').forEach(b => { const on = opts.seqAxis[b.dataset.ax] !== false; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-      const any = dimsOn || $('#bFacade').classList.contains('on') || $('#bFit').classList.contains('on') || (viewer.measureCount && viewer.measureCount() > 0);
+      $('#dFac').classList.toggle('on', opts.facades);
+      const any = dimsOn || opts.facades || $('#bFacade').classList.contains('on') || $('#bFit').classList.contains('on') || (viewer.measureCount && viewer.measureCount() > 0);
       bPanel.classList.toggle('has-on', !!any);
       bPanel.classList.toggle('on', !panel.hidden);
     };
@@ -2920,6 +2926,7 @@ async function openModel(id, opts = {}) {
     $('#dOverall').onclick = () => { opts.overall = !opts.overall; viewer.setDimOpts({ overall: opts.overall }); if (opts.overall) turnDimsOn(); save(); sync(); };
     $('#dBlocks').onclick = () => { opts.blocks = !opts.blocks; viewer.setDimOpts({ blocks: opts.blocks }); if (opts.blocks) turnDimsOn(); save(); sync(); };
     $('#dSeq').onclick = () => { opts.seq = !opts.seq; if (opts.seq && !Object.values(opts.seqAxis).some(Boolean)) opts.seqAxis = { h: true, w: true, d: true }; viewer.setDimOpts({ seq: opts.seq, seqAxis: opts.seqAxis }); if (opts.seq) turnDimsOn(); save(); sync(); };
+    $('#dFac').onclick = () => { opts.facades = !opts.facades; if (opts.facades && viewer.hideFacades) $('#bFacade').click(); viewer.setDimOpts({ facades: opts.facades }); save(); sync(); };
     $('#dSeqAx').onclick = e => { const b = e.target.closest('button[data-ax]'); if (!b) return; const k = b.dataset.ax; opts.seqAxis = { ...opts.seqAxis, [k]: opts.seqAxis[k] === false }; viewer.setDimOpts({ seqAxis: opts.seqAxis }); turnDimsOn(); save(); sync(); };
     for (const id of ['#bDims', '#bFacade', '#bFit']) $(id).addEventListener('click', () => setTimeout(sync, 0));
     // мм ↔ дюймы (1/16): размеры в 3D, карточка, списки, бирки, чертежи
@@ -2937,7 +2944,7 @@ async function openModel(id, opts = {}) {
     sc.onchange = () => { opts.scale = sc.value / 100; viewer.setDimOpts({ scale: opts.scale }); save(); };
     const hex = c => '#' + c.toString(16).padStart(6, '0');
     // Цвет выбирается для каждого вида размеров отдельно: габариты, между полками, посадка, линейка.
-    const DEF = { color: 0xd81e2c, innerColor: 0x1e5fd6, fitColor: 0x1f9d55, rulerColor: 0xe8590c };
+    const DEF = { color: 0xd81e2c, innerColor: 0x1e5fd6, fitColor: 0x1f9d55, rulerColor: 0xe8590c, facColor: 0x6d28d9 };
     let kind = 'color';
     const drawPal = () => {
       const cur = opts[kind] ?? null;
@@ -3249,7 +3256,7 @@ async function adminPage() {
     </div>
     <p class="admnew"${newU.size + newM.size ? '' : ' hidden'}><span>Новое с прошлого захода подсвечено зелёным — исчезает, когда откроете.</span> <button class="btn sm" id="admSeenAll" type="button">Всё просмотрено</button></p>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button><button data-view="err">Анализ ошибок<em class="plusn bad" id="anCnt"></em></button><button data-view="svc">Сервисы</button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button><button data-view="err">Анализ ошибок<em class="plusn bad" id="anCnt"></em></button><button data-view="att">Посещаемость</button><button data-view="svc">Сервисы</button></div>
     <div id="admUsers" class="admgrid"><div class="admmain">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск: логин, почта, имя, страна, город">
@@ -3275,7 +3282,7 @@ async function adminPage() {
     <div id="admUpd" hidden></div>
     <div id="admMsg" hidden></div>
     <div id="admErr" hidden></div>
-    <div id="admSvc" hidden></div>
+    <div id="admAtt" hidden></div><div id="admSvc" hidden></div>
   </div>`;
 
   const loginOf = id => (users.find(u => u.id === id) || {}).login || '—';
@@ -3317,6 +3324,7 @@ async function adminPage() {
     if (b.dataset.view === 'upd') drawUpd();
     $('#admMsg').hidden = b.dataset.view !== 'msg';
     if (b.dataset.view === 'msg') drawMsg($('#admMsg'));
+    $('#admAtt').hidden = b.dataset.view !== 'att'; if (b.dataset.view === 'att') import('./attend.js').then(A => A.drawAttend($('#admAtt'), { api, users, models, esc })).catch(x => toast('Ошибка: ' + (x.message || x)));
     $('#admSvc').hidden = b.dataset.view !== 'svc'; if (b.dataset.view === 'svc') drawServices($('#admSvc'), { api, users, esc, toast });
     $('#admErr').hidden = b.dataset.view !== 'err'; scrollEnds(); if (window.__seUpd) window.__seUpd();
     if (b.dataset.view === 'err') anMod().then(A => A.drawAnalysis($('#admErr'), { api, users, models, me, esc, toast, popWin })).catch(x => toast('Ошибка: ' + (x.message || x)));
@@ -3325,6 +3333,7 @@ async function adminPage() {
   const anMod = () => import('./analysisadmin.js');
   anMod().then(A => A.analysisCount(api, models)).then(n => { const e = $('#anCnt'); if (e) e.textContent = n ? ' ' + n : ''; }).catch(() => {});
   if (params.get('err')) document.querySelector('.admsw [data-view=err]').click();
+  if (params.get('att')) document.querySelector('.admsw [data-view=att]').click();
   if (params.get('svc')) document.querySelector('.admsw [data-view=svc]').click();
   if (params.get('support')) document.querySelector('.admsw [data-view=support]').click();
   if (params.get('msg')) document.querySelector('.admsw [data-view=msg]').click();
@@ -3570,6 +3579,7 @@ async function openSupaModel(uuid) {
     return;
   }
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
+  model.ownerId = m.owner;
   setupReview(m.review, !!(me && (m.owner === me.id || me.role === 'admin')), uuid);
   brand.then(applyBrand);
   if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); setupCover(m); agentButton(m); }
@@ -3590,11 +3600,26 @@ function saveRev(patch, R0 = REV) {
     if (!d.render) delete d.render;
     if (!d.dims || !Object.keys(d.dims).length) delete d.dims;
     if (!d.mat) delete d.mat;
-    const val = d.steps.length || d.mat || d.anim || d.see || d.blank || d.render || d.dims || (d.build && Object.keys(d.build).length) ? d : null;
+    if (!d.cut) delete d.cut;
+    const val = d.steps.length || d.mat || d.cut || d.anim || d.see || d.blank || d.render || d.dims || (d.build && Object.keys(d.build).length) ? d : null;
     await api.setReview(R0.id, val);
     R0.data = val;
   };
   return (R0.q = (R0.q || Promise.resolve()).catch(() => {}).then(run));
+}
+// Вкладка «Раскрой»: раскладка руками у владельца и админа хранится в модели (review.cut) — её и открывает QR-код с листа
+let cutLink;                                             // раскладка из самой ссылки (#k=…) — один раз
+async function renderCut() {
+  const box = $('#tab-cut'), R0 = REV, own = !!(me && model.ownerId && me.id === model.ownerId);
+  const meta = { logo: drawLogo(), partUrl, toast, url: modelUrl(false), model3d: modelUrl(false), sheet: +params.get('sheet') || 0, state: R0.data && R0.data.cut, server: R0.data && R0.data.cut };
+  if (R0.edit && R0.id) { meta.owner = own; meta.save = st => { meta.server = st; clearTimeout(R0.t.cut); R0.t.cut = setTimeout(() => { if (R0 === REV) saveRev({ cut: st }, R0).catch(e => toast('Раскладка не сохранилась в модели: ' + e.message)); }, 1200); }; }
+  if (cutLink === undefined) { cutLink = null; if (/[#&]k=/.test(location.hash)) try { cutLink = await openPacked(location.hash); } catch (e) { console.warn('ссылка раскроя', e); toast('Ссылка на карты кроя повреждена'); } }
+  if (cutLink) {
+    const p = planOf(cutLink, model), o = cutLink; meta.state = p; delete meta.save;
+    if (o.t === 's') { meta.only = { n: +o.n || 1, N: +o.N || 1, i: +o.i || 0, B: +o.B || 1 }; meta.all = modelUrl(false) + '&tab=cut'; return renderCutting(box, { ...model, supaId: null, supaShare: null, id: 'link', own: p.own }, meta); }
+  }
+  if (meta.sheet) params.delete('sheet');
+  renderCutting(box, model, meta);
 }
 // Отложенное сохранение одного раздела: key — раздел, get — что записать, ok — что сказать.
 function saveLater(key, get, ok) {
@@ -3715,6 +3740,7 @@ function setupReview(review, canEdit, id) {
   if (viewer && viewer.applySee && review && review.see) viewer.applySee(review.see);
   if (viewer && viewer.applyAnim && review && review.anim) { try { viewer.applyAnim(review.anim); } catch (e) { console.warn('anim', e); } openBtn(); }
   applyDimPos(); applyTex();
+  if (current === 'cut') renderCut();
   const b = $('#bReview'); if (!b || !viewer || !viewer.blockBoxOf) return;
   let cur = review && review.steps && review.steps.length ? review : null;
   // Обзор не настроен — гостю показываем простой: шкафы по очереди, с открытыми дверями.
@@ -4201,7 +4227,7 @@ if (KAPP) {
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы.
   { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
-    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'cut', 'room', 'pdf', 'hinge', 'vitrina', 'programs'].some(k => sp.has(k));
+    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'cut', 'room', 'pdf', 'hinge', 'vitrina', 'ldsp', 'programs'].some(k => sp.has(k));
     if (nav && !onStart) {
       nav.hidden = false;
       if (W) $('#navHome').href = './?w=' + W;
@@ -4220,13 +4246,16 @@ if (KAPP) {
   if (params.get('admin') === '1') return adminPage();
   if (params.get('scripts')) return scriptsPage();
   if (params.get('programs')) return programsPage();
-  for (const k of ['room', 'vitrina', 'hinge', 'cut']) if (params.get(k)) { serviceUsed(k, api.rpcRaw); break; }      // отчёт «Сервисы»
+  // посещаемость: заход не на модель (их считает openModel) — раз в 10 минут, свой компьютер не в счёт
+  if (!['id', 's', 'm', 'p100', 'skp'].some(k => params.get(k)) && !/^(localhost|127\.|\[::1)/.test(location.hostname)) try { if (Date.now() - (+sessionStorage.getItem('bqr-vis') || 0) > 600000) { sessionStorage.setItem('bqr-vis', Date.now()); api.logVisit(null, false); } } catch { /* приватный режим */ }
+  for (const k of ['room', 'vitrina', 'ldsp', 'hinge', 'cut']) if (params.get(k)) { serviceUsed(k, api.rpcRaw); break; }      // отчёт «Сервисы»
   if (params.get('room')) { applyStyle(); $('#home').hidden = false; roomPage($('#home'), { logo: drawLogo(), toast }); return; }
+  if (params.get('ldsp')) { applyStyle(); $('#home').hidden = false; ldspPage($('#home'), { toast }); return; }
   if (params.get('vitrina')) { applyStyle(); $('#home').hidden = false; vitrinaPage($('#home')); return; }
   if (params.get('coins')) { applyStyle(); $('#home').hidden = false; coinsPage($('#home'), { me, api, toast, authForm, bindAuth, errText: dbErr }); return; }
   if (params.get('hinge')) { applyStyle(); $('#home').hidden = false; hingePage($('#home')); return; }
   if (params.get('pdf')) { applyStyle(); $('#home').hidden = false; pdfPage($('#home'), { toast }); return; }
-  if (params.get('cut')) { applyStyle(); $('#home').hidden = false; cutListPage($('#home'), { logo: drawLogo(), toast }); return; }
+  if (params.get('cut')) { applyStyle(); $('#home').hidden = false; cutListPage($('#home'), { logo: drawLogo(), toast, base: BASE }); return; }
   if (params.get('skp')) return sketchupBridge();
   if (params.get('p100')) return pro100Bridge(params.get('p100'), params.get('k') || '');
   if (params.get('id')) return openSupaModel(params.get('id'));
@@ -4304,7 +4333,7 @@ async function openPhotoRender() {
     <svg class="ph-flt" width="0" height="0" aria-hidden="true"></svg>
     <div class="ph-view"></div>
     <div class="ph-foot"><div class="ph-bar"><i></i></div><span class="ph-st"></span><span class="sp"></span>
-      <button class="ph-go primary">Начать</button><button class="ph-stop" hidden>Готово сейчас</button>
+      <button class="ph-clip" title="Видео: камера облетает изделие, двери и ящики открываются">▶ 3D клип</button><button class="ph-go primary">Начать</button><button class="ph-stop" hidden>Готово сейчас</button>
       <button class="ph-post primary" hidden title="Свет, лампы, цвет, резкость, свечение, кадр — на готовой картинке, без нового расчёта">✦ Обработка</button><button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-one" hidden>4 файла</button><button class="ph-again" hidden>Ещё раз</button><button class="ph-asm" hidden title="Поставить эту картинку на лист «Рендер» сборочного чертежа">В сборочный чертёж</button></div>
   </div>`;
   // у каждого ползунка — своя кнопка «Сбросить»
@@ -4652,6 +4681,13 @@ async function openPhotoRender() {
     } finally { sig = null; m.classList.remove('busy'); view.querySelectorAll('.now').forEach(c => c.classList.remove('now')); }
   };
   el('.ph-go').onclick = start;
+  el('.ph-clip').onclick = async e => {                     // «3D клип»: видео с тем же светом и ракурсом
+    if (sig) return; const b = e.currentTarget; b.disabled = true; back();
+    try {
+      const s = sc[cur], A = await import('./clip.js');
+      await A.openClip(v, { view: s.view, pose: poseFor(cur), light: s.light, lp: s.lp, kelvin: s.k, hdri: s.hd, adj: s.adj }, { toast, esc, name: (model && model.name) || 'KONTUR' });
+    } catch (x) { console.warn('clip', x); toast('3D клип не открылся: ' + (x.message || x), 5000); } finally { b.disabled = false; }
+  };
   el('.ph-asm').onclick = async () => {
     const src = got[cur] || urls[0]; if (!src) return;
     try { await putRender(await adjImage(src, sc[got[cur] ? cur : 0].adj)); if (current === 'assembly') showTab('assembly'); } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }

@@ -41,7 +41,7 @@ function offset(C, P, d) {                             // d > 0 наружу, < 
 }
 // Деталь → координаты листа (X вправо вдоль длины листа, Y вверх). flip — деталь лежит нижней пластью вверх.
 export function placer(u, SW, trim) {
-  const p = u.p, bb = p.bb && p.outer && p.outer.length > 2 ? p.bb : { x0: 0, y0: 0, x1: u.L, y1: u.W }, lx = bb.x1 - bb.x0, ly = bb.y1 - bb.y0, longX = lx >= ly, L = longX ? lx : ly, W = longX ? ly : lx;
+  const p = u.p, bb = p.bb && p.outer && p.outer.length > 2 ? p.bb : { x0: 0, y0: 0, x1: u.L, y1: u.W }, lx = bb.x1 - bb.x0, ly = bb.y1 - bb.y0, longX = p._lx ?? (!(p.outer && p.outer.length > 2) || lx >= ly), L = longX ? lx : ly, W = longX ? ly : lx;
   const X = trim + u.x, Y = SW - (trim + u.y + u.h);
   return flip => (x, y) => {
     let a = longX ? x - bb.x0 : y - bb.y0, b = longX ? y - bb.y0 : lx - (x - bb.x0);
@@ -97,7 +97,7 @@ const chain = (a, xy) => { const L = a.slice(), o = []; let c = [0, 0]; while (L
 
 // Лист → проходы по инструментам: [{ t, d, s, title, moves: [{ kind: 'drill'|'path', pts, fp, f }] }]
 export function sheetJob(bin, SL, SW, cfg, c, C) {
-  const parts = bin.used.map(u => partOps(u, SW, cfg.trim, c)), warn = parts.flatMap(p => p.warn), T = Math.max(...parts.map(p => p.T)), drills = drillsOf(c), tools = [];
+  const parts = bin.used.map(u => partOps(u, SW, cfg.trim, c)), warn = [...(bin.bad && bin.bad.length ? [`Детали накладываются или стоят ближе пропила: ${bin.bad.map(u => '№' + (u.p.n ?? '')).join(', ')}`] : []), ...parts.flatMap(p => p.warn)], T = Math.max(0, ...parts.map(p => p.T)), drills = drillsOf(c), tools = [];
   const contour = { t: c.cT, d: c.cD, s: c.cS, title: `фреза ${c.cD} мм, контуры`, moves: [] }, gr = { t: c.gT, d: c.gD, s: c.gS, title: `фреза ${c.gD} мм, пазы`, moves: [] }, inner = [];
   const byD = new Map(), miss = new Map();
   for (const p of parts) for (const h of p.holes) {
@@ -220,10 +220,10 @@ const down = (blob, name) => { const a = document.createElement('a'); a.href = U
 // ------------------------------------------------------------ панель
 export function cncPanel(box0, { model, res, cfg, sides, partUrl, setKerf }) {
   let c = load(), cur = 0, C = null, jobs = [], tab = 'path';
-  const sheets = res.flatMap(r => r.bins.map((b, i) => ({ r, b, i }))), date = new Date().toLocaleDateString('ru-RU');
+  const sheets = res.flatMap(r => r.bins.map((b, i) => ({ r, b, i }))).filter(s => s.b.used.length), date = new Date().toLocaleDateString('ru-RU');
   const base = latin(model.order || model.name || 'raskroy');
   const info = k => { const s = sheets[k]; return { file: `${base}_${String(k + 1).padStart(2, '0')}_${latin(s.r.k).slice(0, 18)}_${s.i + 1}`, latin: `${base} ${latin(s.r.k)} ${s.i + 1}`.toUpperCase(), num: k + 1, date, sheet: `Лист ${k + 1}`, order: model.order || '', name: model.name || '', url: partUrl, sides }; };
-  const job = k => jobs[k] || (jobs[k] = sheetJob(sheets[k].b, sheets[k].r.s.L, sheets[k].r.s.W, cfg, c, C));
+  const job = k => jobs[k] || (jobs[k] = sheetJob(sheets[k].b, sheets[k].b.L, sheets[k].b.W, cfg, c, C));
   const n = (k, t, u = '', st = 'any') => `<label>${t} <input type="number" step="${st}" data-c="${k}" value="${c[k]}">${u ? ' ' + u : ''}</label>`, ck = (k, t) => `<label class="chk"><input type="checkbox" data-c="${k}"${c[k] ? ' checked' : ''}> ${t}</label>`;
   const sl = (k, a) => `<select data-c="${k}">${a.map(([v, t]) => `<option value="${v}"${String(c[k]) === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`, ta = (k, t, r) => `<label class="cta">${t}<textarea data-c="${k}" rows="${r}" spellcheck="false">${esc(c[k])}</textarea></label>`;
   function draw() {

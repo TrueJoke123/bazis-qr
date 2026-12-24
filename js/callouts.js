@@ -18,7 +18,7 @@ const lastCol = () => { try { const v = localStorage.getItem('kontur-co-color');
 
 export function initCallouts(viewer, { src, who, toast, onChange } = {}) {
   const cv = viewer.renderer.domElement, host = cv.parentElement;
-  const parts = viewer.model.parts;
+  const parts = viewer.model.allParts || viewer.model.parts;
   const layer = document.createElement('div'); layer.className = 'co-layer';
   const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('class', 'co-svg');
   layer.appendChild(svg); host.appendChild(layer);

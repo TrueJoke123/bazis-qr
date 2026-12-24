@@ -209,14 +209,14 @@ function hdrTexture(hd, az, tone) {
 }
 
 // Сцена для трассировки: видимые детали (без контурных линий, размеров, подсказок), пол, стены-угол, свет.
-function buildScene(v, GradientEquirectTexture, cam, L, tone, spot, hd) {
+export function buildScene(v, GradientEquirectTexture, cam, L, tone, spot, hd) {
   const scene = new THREE.Scene();
   v.scene.updateMatrixWorld(true);
   const box = new THREE.Box3();
   const add = (src, mat) => {
     const m = new THREE.Mesh(src.geometry, mat);
     m.matrixAutoUpdate = false; m.matrix.copy(src.matrixWorld); m.matrixWorld.copy(src.matrixWorld);
-    scene.add(m);
+    m.userData.src = src; scene.add(m);
     box.expandByObject(src);
   };
   for (const it of v.items) {

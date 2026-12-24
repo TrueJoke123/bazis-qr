@@ -27,7 +27,7 @@ export function bindDimDrag(viewer, host) {
   };
   const list = () => {
     const out = [];
-    for (const g of [viewer.dimGroup, viewer.innerGroup, viewer.fitGroup, viewer.measureGroup])
+    for (const g of [viewer.dimGroup, viewer.innerGroup, viewer.fitGroup, viewer.facGroup, viewer.measureGroup])
       if (g && g.visible && g.parent) g.traverse(o => { if (o.userData.dim) out.push(o.userData.dim); });
     return out;
   };

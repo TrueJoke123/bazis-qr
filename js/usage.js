@@ -5,6 +5,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
 
 export const SERVICES = [
   ['hinge', 'Расчёт количества петель', '?hinge=1'],
+  ['ldsp', 'Калькулятор ЛДСП', '?ldsp=1'],
   ['vitrina', 'Калькулятор стоимости витрин', '?vitrina=1'],
   ['cut', 'Раскрой листового материала', '?cut=1'],
   ['room', 'Замеры помещения', '?room=1'],
@@ -47,6 +48,7 @@ export async function serviceUsed(key, rpc) {
   } catch { /* отчёт не должен мешать работе */ }
 }
 
+export const drawTable = (h, rows) => `<div class="sv-w"><table class="tbl sv-t"><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 // ---- вкладка «Сервисы». ctx: { api, users, esc, toast }
 const PER = [[1, 'Сегодня'], [7, '7 дней'], [30, '30 дней'], [90, '90 дней'], [0, 'За всё время']];
 let per = 30;
