@@ -4,7 +4,7 @@
 // Вызывает её база (триггер и расписание). Вход ничего не принимает и наружу ничего не отдаёт: за один вызов
 // проверяется одна модель из очереди, пустая очередь — пустой ответ. Поэтому verify_jwt = false безопасен.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { checkModel, liveErrors, normCfg, RULES, toldKeys } from 'https://cdn.jsdelivr.net/gh/truejoke123/bazis-qr@1bf01a59d17f28f5ffe1dd7093f01ec0966a18b3/js/agentrules.js';
+import { checkModel, liveErrors, normCfg, RULES, toldKeys } from 'https://cdn.jsdelivr.net/gh/truejoke123/bazis-qr@02f7d7b69735330bd39732e8d50f9e217205c08c/js/agentrules.js';
 
 Deno.serve(async () => {
   const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
