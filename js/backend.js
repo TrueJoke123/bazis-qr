@@ -147,16 +147,21 @@ export async function applyNewPassword(password) {
 
 // ---------------------------------------------------------------- модели
 // Список своих моделей (или, у админа, можно передать ownerId).
-// Колонка thumb (превью) есть, только если выполнен schema6.sql — иначе выбираем без неё.
+// Картинки (thumb) в списках не запрашиваем: они тяжёлые, их по видимым карточкам берёт thumbs.js через getThumbs.
 let hasThumb = true, hasPub = true, hasBf = true;   // published — schema-feed.sql, bfile_* — schema11.sql
 export async function listModels(ownerId) {
   const run = cols => { let q = sb.from('models').select(cols).order('updated_at', { ascending: false }); if (ownerId) q = q.eq('owner', ownerId); return q; };
   const base = 'id,owner,slug,name,ord,parts,share_code,views,updated_at';
-  const cols = () => base + (hasThumb ? ',thumb' : '') + (hasPub ? ',published' : '') + (hasBf ? ',bfile_name,bfile_size' : '');
+  const cols = () => base + (hasPub ? ',published' : '') + (hasBf ? ',bfile_name,bfile_size' : '');
   let { data, error } = await run(cols());
   if (error && /bfile/.test(error.message)) { hasBf = false; ({ data, error } = await run(cols())); }
   if (error && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(cols())); }
-  if (error && /thumb/.test(error.message)) { hasThumb = false; ({ data, error } = await run(cols())); }
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+// Картинки нескольких моделей: [{ id, thumb }].
+export async function getThumbs(ids) {
+  const { data, error } = await sb.from('models').select('id,thumb').in('id', ids);
   if (error) throw new Error(error.message);
   return data || [];
 }
@@ -172,11 +177,10 @@ export async function setThumb(id, thumb) {
 export async function listAllModels() {
   const run = cols => sb.from('models').select(cols).order('updated_at', { ascending: false });
   const base = 'id,owner,slug,name,ord,parts,share_code,views,updated_at,created_at';
-  const cols = () => base + (hasThumb ? ',thumb' : '') + (hasPub ? ',published' : '') + (hasBf ? ',bfile_name,bfile_size' : '');
+  const cols = () => base + (hasPub ? ',published' : '') + (hasBf ? ',bfile_name,bfile_size' : '');
   let { data, error } = await run(cols());
   if (error && /bfile/.test(error.message)) { hasBf = false; ({ data, error } = await run(cols())); }
   if (error && /published/.test(error.message)) { hasPub = false; ({ data, error } = await run(cols())); }
-  if (error && /thumb/.test(error.message)) { hasThumb = false; ({ data, error } = await run(cols())); }
   if (error) throw new Error(error.message);
   return data || [];
 }
@@ -368,9 +372,24 @@ export async function visitStats() {
 }
 
 export async function listUsers() {
-  const { data, error } = await sb.from('profiles').select('*').order('created_at', { ascending: false });
+  // без brand_logo: это картинка на сотни килобайт, в списках она не нужна
+  const { data, error } = await sb.from('profiles').select('id,login,email,role,blocked,paused,created_at,display_name,first_name,gender,country,city').order('created_at', { ascending: false });
   if (error) throw new Error(error.message);
   return data || [];
+}
+// Имя одного пользователя (админу — подпись над чужими моделями).
+export async function userName(id) {
+  const { data } = await sb.from('profiles').select('login,first_name,display_name').eq('id', id).maybeSingle();
+  return data ? (data.first_name || data.display_name || data.login) : '';
+}
+// Сколько пользователей и моделей появилось после since: база отдаёт только числа.
+export async function newCounts(since) {
+  const one = async t => {
+    const { count, error } = await sb.from(t).select('id', { count: 'exact', head: true }).gt('created_at', since);
+    if (error) throw new Error(error.message || 'нет ответа'); return count || 0;
+  };
+  const [u, m] = await Promise.all([one('profiles'), one('models')]);
+  return { u, m };
 }
 
 // ---------------------------------------------------------------- кто в сети (Realtime Presence)

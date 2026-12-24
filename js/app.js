@@ -8,6 +8,7 @@ import { renderAssembly } from './assembly.js';
 import { renderDetail, renderBlank } from './sheets.js';
 import { renderSmeta } from './smeta.js';
 import * as api from './backend.js';
+import { thumbAttr, scanThumbs, dropThumb, clearThumbs } from './thumbs.js';
 import { initI18n } from './i18n.js';
 import { applyLayout, startLayoutEdit } from './layout.js';
 import { makeOrb, mountOrbs } from './orb.js';
@@ -346,7 +347,7 @@ function accDialog() {
         box.querySelector('#devBtn').onclick = () => devicesDialog();
         api.mySessions().then(l => { const e = box.querySelector('#devN'); if (e && l.length) e.textContent = l.length; }).catch(() => {});
         box.querySelector('#pwBtn').onclick = () => passwordDialog();
-        box.querySelector('#logout').onclick = async () => { try { await api.signOut(); } catch {} me = null; closeDialog(); updateAcc(); location.href = './'; };
+        box.querySelector('#logout').onclick = async () => { try { await api.signOut(); } catch {} await clearThumbs(); me = null; closeDialog(); updateAcc(); location.href = './'; };
       });
   } else {
     dialog(`<h2 class="authttl" data-in="Вход в KONTUR" data-up="Регистрация в KONTUR">Вход в KONTUR</h2>${authForm()}
@@ -451,19 +452,15 @@ function admSeen() { return LS.get('bqr-adm-seen') || new Date(Date.now() - 7 * 
 let admNewsCache = null;
 async function admNews() {
   if (!(me && me.role === 'admin') || CLIENT) return null;
-  if (admNewsCache && Date.now() - admNewsCache.at < 60000) return admNewsCache;
-  try {
-    const [users, models] = await Promise.all([api.listUsers(), api.listAllModels()]);
-    const since = admSeen(), isNew = t => !!t && t > since;
-    admNewsCache = { at: Date.now(), u: users.filter(u => isNew(u.created_at)).length, m: models.filter(m => isNew(m.created_at)).length };
-  } catch { admNewsCache = null; }
+  // Один раз на открытие страницы и только числа: раньше здесь каждую минуту скачивались оба списка целиком.
+  if (!admNewsCache) admNewsCache = api.newCounts(admSeen()).catch(() => { admNewsCache = null; return null; });
   return admNewsCache;
 }
 async function refreshAdmBadge() {
   const btn = $('#accBtn'); if (!btn) return;
   let b = btn.querySelector('.admplus');
-  const n = await admNews(), sum = n ? n.u + n.m : 0;
-  if (!sum || params.get('admin') === '1') { if (b) b.remove(); return; }
+  const n = params.get('admin') === '1' ? null : await admNews(), sum = n ? n.u + n.m : 0;
+  if (!sum) { if (b) b.remove(); return; }
   if (!b) { b = document.createElement('em'); b.className = 'admplus'; btn.appendChild(b); }
   b.textContent = '+' + sum; b.title = `Новых с прошлого захода в «Управление»: пользователей ${n.u}, моделей ${n.m}`;
 }
@@ -631,6 +628,12 @@ function shareDialog(src) {
 }
 
 // Действия на карточке модели в списке (поделиться / удалить). true — если обработал.
+// after(ch) — что изменилось: { id, set: {поля} | del: true, redraw }. Список правится на месте, без новой загрузки.
+const patchModels = (list, ch) => {
+  const i = list.findIndex(m => m.id === ch.id); if (i < 0) return null;
+  const m = list[i]; if (ch.del) list.splice(i, 1); else Object.assign(m, ch.set);
+  return m;
+};
 async function modelCardAction(e, after) {
   const btn = e.target.closest('button[data-act]'); if (!btn) return false;
   const act = btn.dataset.act;
@@ -638,19 +641,19 @@ async function modelCardAction(e, after) {
   const card = btn.closest('.mcard'); if (!card) return false;
   const { id, code, name, ord } = card.dataset;
   if (act === 'b3d') { toB3d(id, name); return true; }
-  if (act === 'bfile') { bfileDialog(id, after); return true; }
+  if (act === 'bfile') { bfileDialog(id, async () => { const r = await api.bfileInfo(id).catch(() => null); if (r && after) after({ id, set: { bfile_name: r.bfile_name, bfile_size: r.bfile_size }, redraw: true }); }); return true; }
   if (act === 'pub') {   // показать/убрать модель в ленте «Работы пользователей» на главной
     const on = card.dataset.pub !== '1';
     if (on && !confirm(`Показать «${name}» всем в ленте «Работы пользователей» на главной? Любой посетитель сможет открыть модель (как по ссылке для клиента). Убрать можно в любой момент.`)) return true;
     btn.disabled = true;
-    try { await api.setPublished(id, on); card.dataset.pub = on ? '1' : ''; btn.classList.toggle('on', on); btn.querySelector('span').textContent = on ? 'В ленте ✓' : 'В ленту'; toast(on ? '✓ Модель в ленте на главной' : 'Модель убрана из ленты'); }
+    try { await api.setPublished(id, on); card.dataset.pub = on ? '1' : ''; btn.classList.toggle('on', on); btn.querySelector('span').textContent = on ? 'В ленте ✓' : 'В ленту'; toast(on ? '✓ Модель в ленте на главной' : 'Модель убрана из ленты'); if (after) after({ id, set: { published: on } }); }
     catch (x) { toast('Ошибка: ' + (x.message || x)); }
     btn.disabled = false; return true;
   }
   if (act === 'share') { if (!code) { toast('У модели пока нет ссылки — откройте её один раз'); return true; } shareDialog({ name, ord, code }); return true; }
   if (!confirm(`Удалить модель «${name}»? Отменить нельзя.`)) return true;
   btn.disabled = true;
-  try { await api.deleteModel(id); toast('✓ Модель удалена'); if (after) after(); }
+  try { await api.deleteModel(id); toast('✓ Модель удалена'); if (after) after({ id, del: true, redraw: true }); }
   catch (x) { toast('Ошибка: ' + (x.message || x)); btn.disabled = false; }
   return true;
 }
@@ -840,14 +843,14 @@ const srcSum = list => {
 };
 const smcard = (m, i, owner) => `<div class="mcard" style="animation-delay:${Math.min(i, 20) * 40}ms" data-id="${esc(m.id)}" data-code="${esc(m.share_code || '')}" data-name="${esc(m.name)}" data-ord="${esc(m.ord || '')}" data-pub="${m.published ? '1' : ''}">
   <a class="mcard-link" href="?id=${encodeURIComponent(m.id)}">
-    ${m.thumb ? `<span class="mth"><img src="${esc(m.thumb)}" alt="" loading="lazy"></span>` : `<span class="mi">${ICON.cab}</span>`}<b>${esc(m.name)}${srcTag(m)}</b><span class="mo">${esc(m.ord || '')}</span>
+    <span class="mth" ${thumbAttr(m)}></span><b>${esc(m.name)}${srcTag(m)}</b><span class="mo">${esc(m.ord || '')}</span>
     <small>${owner ? '👤 ' + esc(owner) + ' · ' : ''}${m.parts ? m.parts + ' дет. · ' : ''}${m.size ? `<span title="${esc(m.sizeTip || '')}">📦 ${fmtBytes(m.size)}</span> · ` : ''}${m.views ? m.views + ' просм. · ' : ''}${new Date(m.updated_at).toLocaleDateString('ru-RU')}</small>
   </a>
   <div class="mcard-acts">
     ${isP100(m) ? `<button class="mbtn mb3d" data-act="b3d" title="Скачать b3d: Базис построит эту модель скриптом KONTUR и сохранит файлом .b3d">${ICON.down}<span>Скачать b3d</span></button>` : ''}
     ${m.bfile_name !== undefined && (m.bfile_name || !m.owner || (me && m.owner === me.id)) ? `<button class="mbtn bfb${m.bfile_name ? ' on' : ''}" data-act="bfile" title="${m.bfile_name ? 'Файл Базиса: ' + esc(m.bfile_name) + ' · ' + fmtBytes(m.bfile_size) : 'Приложить файл Базиса (.b3d)'}">${ICON.down}<span>${m.bfile_name ? 'Базис ✓' : 'Базис'}</span></button>` : ''}
     ${m.published !== undefined ? `<button class="mbtn pub${m.published ? ' on' : ''}" data-act="pub" title="Показывать модель всем в ленте «Работы пользователей» на главной">${ICON.feed}<span>${m.published ? 'В ленте ✓' : 'В ленту'}</span></button>` : ''}
-    ${m.thumb !== undefined ? `<a class="mbtn" href="?id=${encodeURIComponent(m.id)}&cover=1" title="Выбрать вид на обложку для лент «Работы» и «Работы пользователей»">${ICON.cover}<span>Обложка</span></a>` : ''}
+    ${m.id ? `<a class="mbtn" href="?id=${encodeURIComponent(m.id)}&cover=1" title="Выбрать вид на обложку для лент «Работы» и «Работы пользователей»">${ICON.cover}<span>Обложка</span></a>` : ''}
     <button class="mbtn share" data-act="share" title="Ссылка и QR для клиента или цеха">${ICON.share}<span>Поделиться</span></button>
     <button class="mbtn del" data-act="del" title="Удалить модель">${ICON.trash}<span>Удалить</span></button>
   </div>
@@ -1239,13 +1242,17 @@ function orderDialog(title = '') {
 // «Мои работы» — модели владельца из Supabase. У администратора RLS отдаёт ВСЕ модели,
 // поэтому свои фильтруем по owner, а чужие показываем отдельной вкладкой «Пользователей».
 let worksTab = 'mine';
-async function myWorks() {
+// keep — уже загруженные списки: вкладки и правки карточек обходятся без новой загрузки.
+async function myWorks(keep) {
   window.__pfDecorate = null;
-  $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
+  if (!keep) $('#home').innerHTML = `<div class="doc"><div class="loading" style="position:static;padding:80px">${DOTS}</div></div>`;
   const admin = me.role === 'admin';
   let all = [], users = [];
-  try { all = admin ? await api.listAllModels() : await api.listModels(me.id); } catch { all = []; }
-  if (admin) { try { users = await api.listUsers(); } catch { users = []; } }
+  if (keep) ({ all, users } = keep);
+  else {
+    try { all = admin ? await api.listAllModels() : await api.listModels(me.id); } catch { all = []; }
+    if (admin) { try { users = await api.listUsers(); } catch { users = []; } }
+  }
   const loginOf = Object.fromEntries(users.map(u => [u.id, u.login]));
   const mine = all.filter(m => !m.owner || m.owner === me.id);
   const others = admin ? all.filter(m => m.owner && m.owner !== me.id) : [];
@@ -1255,6 +1262,7 @@ async function myWorks() {
     const rows = list.filter(m => !q || (m.name + ' ' + (m.ord || '') + ' ' + (loginOf[m.owner] || '')).toLowerCase().includes(q));
     $('#mGrid').innerHTML = rows.map((m, i) => smcard(m, i, worksTab === 'others' ? (loginOf[m.owner] || '—') : '')).join('') || '<p class="muted">Ничего не найдено.</p>';
     if (window.__pfDecorate) window.__pfDecorate();
+    scanThumbs($('#mGrid'), ICON.cab);
   };
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
   const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «KONTUR_Выгрузка».';
@@ -1265,10 +1273,10 @@ async function myWorks() {
   const pfx = worksTab === 'mine' && list.length ? portfolioCol(mine) : null;
   if (list.length) {
     draw('');
-    $('#mGrid').onclick = e => { if (pfx && pfx.click(e)) return; modelCardAction(e, myWorks); };
+    $('#mGrid').onclick = e => { if (pfx && pfx.click(e)) return; modelCardAction(e, ch => { patchModels(all, ch); if (ch.redraw) myWorks({ all, users }); }); };
   }
   if ($('#mSearch')) $('#mSearch').oninput = e => { draw(e.target.value.trim().toLowerCase()); if (pfx) pfx.decorate(); };
-  document.querySelectorAll('.wtabs button').forEach(b => { b.onclick = () => { worksTab = b.dataset.w; myWorks(); }; });
+  document.querySelectorAll('.wtabs button').forEach(b => { b.onclick = () => { worksTab = b.dataset.w; myWorks({ all, users }); }; });
   $('#p100Btn').onclick = pro100Dialog;
   $('#skpBtn').onclick = sketchupDialog;
   $('#fileBtn').onclick = fileDialog;
@@ -1291,7 +1299,7 @@ function portfolioCol(mine) {
     }, 450);
   };
   const row = (id, i) => { const m = byId.get(id); return `<div class="pfrow" draggable="true" data-id="${esc(id)}">
-      <span class="pfn">${i + 1}</span><span class="pfth">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : ICON.cab}</span>
+      <span class="pfn">${i + 1}</span><span class="pfth" ${thumbAttr(m)}>${ICON.cab}</span>
       <span class="pft"><b>${esc(m.name)}</b>${m.ord ? `<small>${esc(m.ord)}</small>` : ''}</span>
       <span class="pfa"><button type="button" data-pf="up" title="Выше">↑</button><button type="button" data-pf="down" title="Ниже">↓</button><button type="button" data-pf="del" title="Убрать из портфолио">✕</button></span></div>`; };
   const foot = () => {
@@ -1303,7 +1311,7 @@ function portfolioCol(mine) {
   const list = () => {
     const l = col.querySelector('.pflist');
     l.innerHTML = items.length ? items.map(row).join('') : '<p class="pfempty">Перетащите сюда модели слева или нажмите «В портфолио» на карточке.</p>';
-    col.querySelector('.pfcnt').textContent = items.length;
+    col.querySelector('.pfcnt').textContent = items.length; scanThumbs(l, ICON.cab);
     decorate(); foot();
   };
   const put = (id, at) => {
@@ -3145,7 +3153,8 @@ async function drawMsg(box) {
     try { await api.setBroadcastActive(+b.dataset.bc, b.dataset.v === '1'); drawMsg(box); } catch (x) { toast('Ошибка: ' + (x.message || x)); b.disabled = false; }
   });
 }
-async function adminPage() {
+// view — какую вкладку открыть после кнопки «Обновить». Данные загружаются здесь один раз, правки меняют их на месте.
+async function adminPage(view) {
   $('#home').hidden = false;
   if (!me || me.role !== 'admin') {
     $('#home').innerHTML = '<div class="doc"><h1>Нет доступа</h1><p class="muted">Нужны права администратора.</p><p><a href="./">← На главную</a></p></div>';
@@ -3252,18 +3261,18 @@ async function adminPage() {
   };
 
   $('#home').innerHTML = `<div class="doc admdoc">
-    <div class="homehead"><div><small>Администратор</small><h1>Управление</h1></div><span class="sp"></span><a class="btn" href="./?my=1" style="text-decoration:none">${ICON.list}<span>Мои работы</span></a></div>
+    <div class="homehead"><div><small>Администратор</small><h1>Управление</h1></div><span class="sp"></span><button class="btn" id="admReload" type="button" title="Загрузить списки заново">↻ <span>Обновить</span></button><a class="btn" href="./?my=1" style="text-decoration:none">${ICON.list}<span>Мои работы</span></a></div>
     <div class="statrow">
       <div class="stat"><b>${totalVisits}</b><span>всего заходов</span></div>
       <div class="stat"><b>${todayRow ? num(todayRow.total) : 0}</b><span>сегодня</span></div>
       <div class="stat"><b>${users.length}${plus(newU.size, 'u')}</b><span>пользователей</span></div>
-      <div class="stat"><b>${models.length}${plus(newM.size, 'm')}</b><span>моделей</span></div>
-      <div class="stat"><b>${models.length - models.filter(isP100).length} / ${models.filter(isP100).length}</b><span>Базис / PRO100</span></div>
-      ${sizes ? `<div class="stat"><b>${fmtBytes(allBytes)}</b><span>вес всех файлов</span></div>` : ''}
+      <div class="stat"><b><i class="cnt" data-cnt="m">${models.length}</i>${plus(newM.size, 'm')}</b><span>моделей</span></div>
+      <div class="stat"><b data-cnt="src">${models.length - models.filter(isP100).length} / ${models.filter(isP100).length}</b><span>Базис / PRO100</span></div>
+      ${sizes ? `<div class="stat"><b data-cnt="size">${fmtBytes(allBytes)}</b><span>вес всех файлов</span></div>` : ''}
     </div>
     <p class="admnew"${newU.size + newM.size ? '' : ' hidden'}><span>Новое с прошлого захода подсвечено зелёным — исчезает, когда откроете.</span> <button class="btn sm" id="admSeenAll" type="button">Всё просмотрено</button></p>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
-    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (${models.length})${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (${users.filter(u => u.blocked).length})</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button><button data-view="err">Анализ ошибок<em class="plusn bad" id="anCnt"></em></button><button data-view="att">Посещаемость</button><button data-view="svc">Сервисы</button></div>
+    <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (<i class="cnt" data-cnt="m">${models.length}</i>)${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (<i class="cnt" data-cnt="blk">${users.filter(u => u.blocked).length}</i>)</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button><button data-view="err">Анализ ошибок<em class="plusn bad" id="anCnt"></em></button><button data-view="att">Посещаемость</button><button data-view="svc">Сервисы</button></div>
     <div id="admUsers" class="admgrid"><div class="admmain">
       <div class="utools">
         <input id="uSearch" type="search" placeholder="Поиск: логин, почта, имя, страна, город">
@@ -3297,9 +3306,27 @@ async function adminPage() {
   const drawAll = q => {
     const rows = allSorted.filter(m => !q || (m.name + ' ' + (m.ord || '') + ' ' + loginOf(m.owner)).toLowerCase().includes(q));
     $('#allGrid').innerHTML = rows.map((m, i) => smcard(m, i, loginOf(m.owner))).join('') || '<p class="muted">Ничего не найдено.</p>';
+    scanThumbs($('#allGrid'), ICON.cab);
   };
   drawAll('');
-  $('#allGrid').onclick = e => modelCardAction(e, adminPage);
+  // Изменили модель или пользователя — правим загруженные списки и перерисовываем, заново не качаем.
+  const redraw = () => {
+    const cnt = (k, v) => document.querySelectorAll(`#home [data-cnt=${k}]`).forEach(e => { e.textContent = v; });
+    const p = models.filter(isP100).length;
+    cnt('m', models.length); cnt('src', models.length - p + ' / ' + p); cnt('blk', users.filter(u => u.blocked).length);
+    cnt('size', fmtBytes(Object.values(ownBytes).reduce((a, b) => a + b, 0)));
+    drawUsers(); drawAll($('#mSearchAll').value.trim().toLowerCase()); if (!$('#admBlack').hidden) drawBlack();
+  };
+  const onModel = ch => {
+    const m = patchModels(models, ch); if (!m) return;
+    if (ch.del) {
+      patchModels(allSorted, ch); patchModels(byOwner[m.owner] || [], ch); ownBytes[m.owner] = (ownBytes[m.owner] || 0) - (m.size || 0);
+      seen(newM, [m.id]); drawChart();
+    }
+    if (ch.redraw) redraw();
+  };
+  $('#allGrid').onclick = e => modelCardAction(e, onModel);
+  $('#admReload').onclick = () => { const b = document.querySelector('.admsw .on'); adminPage(b ? b.dataset.view : 'users'); };
   const markNew = () => params.get('admin') === '1' && document.querySelectorAll('#home .mcard[data-id]').forEach(c => c.classList.toggle('isnew', newM.has(c.dataset.id)));
   new MutationObserver(markNew).observe($('#home'), { childList: true, subtree: true }); markNew();
   // Отметить просмотренным: убрать подсветку и уменьшить +N.
@@ -3403,6 +3430,7 @@ async function adminPage() {
       <h3 class="ugrph" data-gt="${k}"><span class="chev">▾</span>${title} <em>${g.length}</em>${hint ? `<small>${hint}</small>` : ''}</h3>
       <div class="ugrpl">${g.map(userSection).join('') || '<p class="muted">Нет.</p>'}</div></div>`).join('')
       : `<p class="muted">${users.length ? 'Никого не найдено.' : 'Пользователей пока нет.'}</p>`;
+    scanThumbs(list, ICON.cab);
     $('#uFold').textContent = collapsedAll ? 'Развернуть всех' : 'Свернуть всех';
     const n = users.filter(u => online.has(u.id)).length;
     $('#uOnline').innerHTML = `<i class="odot${n ? ' on' : ''}"></i> в сети: ${n}`;
@@ -3447,26 +3475,27 @@ async function adminPage() {
       head.closest('.ucard').classList.toggle('shut', !open);
       return;
     }
-    if (await modelCardAction(e, adminPage)) return;
+    if (await modelCardAction(e, onModel)) return;
     const btn = e.target.closest('button[data-act]'); if (!btn) return;
     const id = btn.dataset.id, act = btn.dataset.act, u = users.find(x => x.id === id);
     if (act === 'block') {
       const v = btn.dataset.v === '1';
       if (!confirm(v ? `Заблокировать «${u.login}»? Он не сможет входить и менять свои модели.` : `Разблокировать «${u.login}»?`)) return;
       btn.disabled = true;
-      try { await api.setBlocked(id, v); toast('✓ Готово'); adminPage(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
+      try { await api.setBlocked(id, v); toast('✓ Готово'); u.blocked = v; redraw(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
     } else if (act === 'pause') {
       const v = btn.dataset.v === '1';
       if (!confirm(v ? `Приостановить «${u.login}»? Новые модели загружать не сможет, уже загруженными будет пользоваться.` : `Разрешить «${u.login}» снова загружать модели?`)) return;
       btn.disabled = true;
-      try { await api.setPaused(id, v); toast('✓ Готово'); adminPage(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
+      try { await api.setPaused(id, v); toast('✓ Готово'); u.paused = v; redraw(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
     } else if (act === 'role') {
       const v = btn.dataset.v;
       if (!confirm(v === 'admin' ? `Сделать «${u.login}» администратором? Он получит полный доступ.` : `Снять права администратора с «${u.login}»?`)) return;
       btn.disabled = true;
-      try { await api.setRole(id, v); toast('✓ Готово'); adminPage(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
+      try { await api.setRole(id, v); toast('✓ Готово'); u.role = v; redraw(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
     }
   };
+  if (view) document.querySelector(`.admsw [data-view=${view}]`)?.click();
 }
 
 // «Модели папки»: слева в 3D — все модели владельца с картинками; щелчок — открыть. Сворачивается.
@@ -3476,16 +3505,17 @@ async function worksBar(cur, min = 2) {
   try { list = await api.listModels(cur.owner); } catch { return; }
   if (list.length < min) return;
   let owner = me.id === cur.owner ? (me.first_name || me.display_name || me.login) : '';
-  if (!owner) { try { const u = (await api.listUsers()).find(x => x.id === cur.owner); owner = u ? (u.first_name || u.display_name || u.login) : 'Пользователь'; } catch { owner = 'Пользователь'; } }
+  if (!owner) { try { owner = await api.userName(cur.owner); } catch { /* ниже */ } owner = owner || 'Пользователь'; }
   $('#wbOwner').textContent = owner; $('#wbCount').textContent = 'Моделей: ' + list.length;
   $('#wbList').innerHTML = list.map(x => `<a class="wbc${x.id === cur.id ? ' on' : ''}" href="?id=${encodeURIComponent(x.id)}" title="${esc(x.name)}">
-      <span class="wbp">${x.thumb ? `<img src="${esc(x.thumb)}" alt="" loading="lazy">` : ICON.cab}</span>
+      <span class="wbp" ${thumbAttr(x)}>${ICON.cab}</span>
       <b>${esc(x.name)}</b><small>${x.ord ? esc(x.ord) + ' · ' : ''}${new Date(x.updated_at).toLocaleDateString('ru-RU')}</small></a>`).join('');
   const show = on => { bar.hidden = !on; btn.hidden = on; LS.set('bqr-works', on ? '1' : '0'); document.body.classList.toggle('works-open', on); if (viewer) setTimeout(() => viewer.resize(), 0); };
   const saved = LS.get('bqr-works');
   if (min < 2) show(false); else show(saved ? saved === '1' : innerWidth > 1100);
   $('#wbHide').onclick = () => show(false); btn.onclick = () => show(true);
   const on = $('#wbList .on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  scanThumbs($('#wbList'), ICON.cab);
 }
 // Обложка для лент «Работы» и «Работы пользователей»: хозяин выбирает вид, картинка кладётся в models.thumb.
 const COVERS = [['cam', 'Как на экране'], ['iso', '3D справа'], ['isoL', '3D слева'], ['front', 'Спереди'], ['right', 'Справа'], ['left', 'Слева'], ['back', 'Сзади'], ['top', 'Сверху']];
@@ -3531,7 +3561,7 @@ function coverDialog(m) {
       let ok = false; try { ok = await api.setThumb(m.id, url); } catch { /* нет сети */ }
       save.disabled = false;
       if (!ok) { err.textContent = 'Не удалось сохранить. Проверьте интернет и попробуйте ещё раз.'; return; }
-      coverSet = true; m.thumb = url; closeDialog(); toast('✓ Обложка сохранена');
+      coverSet = true; m.thumb = url; dropThumb(m.id); closeDialog(); toast('✓ Обложка сохранена');
     };
   });
 }
@@ -3555,7 +3585,7 @@ function autoThumb(m) {
       const k = Math.max(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k;
       g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
       const url = c.toDataURL('image/jpeg', 0.72);
-      if (url.length < 110000) await api.setThumb(m.id, url);
+      if (url.length < 110000) { await api.setThumb(m.id, url); dropThumb(m.id); }
     } catch { /* нет превью — не страшно */ }
   }, 4500);
 }
@@ -4226,7 +4256,7 @@ if (KAPP) {
   const recov = params.get('reset') || api.recovery.link || api.recovery.error;
   if (!(params.get('s') && params.get('f') !== '1') && !recov && !params.get('pf') && !params.get('skp')) setTimeout(() => whatsNew(false), 1200);
   if (infoMissing() && !params.get('s') && !recov && !params.get('pf')) setTimeout(infoDialog, 1800);
-  refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) { refreshBell(); refreshAdmBadge(); } }, 60000);
+  refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) refreshBell(); }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
   if (me && ownNeon(me.brand_neon) && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
   if (me && !params.get('s') && !params.get('id')) rememberBrand({ brand: me.brand_name, logo: me.brand_logo });

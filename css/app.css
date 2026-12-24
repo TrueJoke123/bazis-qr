@@ -2324,3 +2324,4 @@ html.kapp .cbuf-wrap, html.kapp .cbuf-wrap.shut { display: block; } html.kapp .c
 .clip-dlg a.cl-save { display: inline-flex; align-items: center; padding: 9px 14px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 700; text-decoration: none; }
 .clip-dlg a.cl-save[hidden] { display: none; }
 @media (max-width: 700px) { .clip-dlg .cl-set { max-height: 34vh; overflow: auto; gap: 6px 10px; } .clip-dlg .cl-set, .clip-dlg .cl-pts, .clip-dlg .cl-foot { padding: 6px 10px; } }
+.cnt { font-style: normal; }
