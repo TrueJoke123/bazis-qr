@@ -193,6 +193,9 @@ h2 small { font-weight: 500; }
 .orow .car.open { transform: rotate(90deg); }
 .orow .car.none { visibility: hidden; }
 .orow .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ofast { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 30px; color: var(--muted); font-size: 12px; }
+.ofast .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ounit { flex: none; font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 6px; border: 1px solid var(--accent); color: var(--accent); }
 .orow.off .nm { color: var(--muted); text-decoration: line-through; }
 .orow small { flex: none; }
 .eye { width: 30px; height: 26px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; color: var(--accent); flex: none; }
@@ -1137,6 +1140,7 @@ section:has(#dimPanel:not([hidden])) .navpad, section:has(#objPanel:not([hidden]
 .rve-h .sp, .rve-acts .sp { flex: 1; }
 .rve-b { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .rve-acts { display: flex; align-items: center; gap: 8px; }
+.rve input[type=number] { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; }
 
 /* Карточка модели: три отдельные кнопки внизу — «Скачать b3d» (PRO100), «Поделиться», «Удалить» */
 .mcard .mcard-acts { position: static; opacity: 1; transform: none; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }

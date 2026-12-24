@@ -9,6 +9,7 @@ import { wallLegs, hideLegs } from './roomwalls.js';
 import { Fast3D } from './fast3d.js';
 import { bindDimDrag, clearGroup, dimKey } from './dimdrag.js';
 import { Loupe } from './loupe.js';
+import { drawSeq } from './seqdims.js';
 
 // Раскраска по материалам (режим «Рентген»).
 const LEG_RE = /нож(к|ек)|опор|подпят|колес|колёс/i, TIP_RE = /tip-?\s?on|толкател|push|от нажатия/i;
@@ -49,7 +50,7 @@ export class Viewer {
     this.hideFacades = false; this.innerGroup = null; this._facades = null;
     this.fit2 = false; this.fitGroup = null;
     // Настройки размеров (панель «Размеры»): общие / по шкафам, масштаб цифр, свой цвет.
-    this.dimOpts = { overall: true, blocks: true, scale: 1, color: null, innerColor: null, fitColor: null, rulerColor: null };
+    this.dimOpts = { overall: true, blocks: true, seq: false, seqAxis: { h: true, w: true, d: true }, scale: 1, color: null, innerColor: null, fitColor: null, rulerColor: null };
     this.measuring = false; this.measureGroup = null; this._mA = null;
     this.autoRoom = true; this._occluded = new Set(); this._furnBox = null;
     this.updateTheme();
@@ -1848,7 +1849,7 @@ export class Viewer {
       this._faceDims(B, fr, !!this.block, r.coreItems || r.items, 'b:' + name);
       if (this.block) this._shelfGaps(r.items, fac, B, fr);
     }
-    if (!this.block && this.dimOpts.overall) this._overallDims(blocks);
+    if (this.dimOpts.seq || (!this.block && this.dimOpts.overall)) this._overallDims(blocks);
     this.render();
   }
 
@@ -1860,12 +1861,16 @@ export class Viewer {
     const B = new THREE.Box3(), fac = this.facadeSet();
     for (const it of this.items) {
       if (!it.box || it.box.isEmpty() || it.cat === 'room' || (it.part.buy && !/цокол|плинтус/i.test(it.part.name || ''))) continue;
+      if (this.block && (it.part.buy || (it.part.block || '—') !== this.block)) continue;
       if (!(this.hideFacades && fac.has(it.part))) B.union(it.box);
     }
     if (B.isEmpty()) return;
-    B.min.y = this._legFloor(B);                 // и с ножками, опорами, подпятниками: от пола
+    B.min.y = this._legFloor(B, this.block || undefined);                 // и с ножками, опорами, подпятниками: от пола
     const S = B.getSize(new THREE.Vector3()), span = Math.max(S.x, S.y, S.z);
     const h = Math.min(Math.max(span * 0.034, 50), 160), off = h * 1.6;
+    // Последовательные размеры — ближе к изделию, общие габариты — за ними
+    const q = this.dimOpts.seq ? drawSeq(this, blocks, B, h, off, rmm) : { h: 0, w: 0, d: 0 };
+    if (this.block || !this.dimOpts.overall) return;
     // Передняя плоскость: самого левого шкафа — для высоты, самого высокого — для ширины.
     let left = null, top = null;
     for (const r of blocks.values()) {
@@ -1875,9 +1880,9 @@ export class Viewer {
     }
     if (!left) left = top = B;
     const zL = left.max.z + 1.5, zT = top.max.z + 1.5;
-    this._outDim(V(B.min.x, B.min.y, zL), V(B.min.x, B.max.y, zL), V(-off, 0, 0), V(0, 0, 1), rmm(S.y), h, 'o:h');
-    this._outDim(V(B.min.x, B.max.y, zT), V(B.max.x, B.max.y, zT), V(0, off, 0), V(0, 0, 1), rmm(S.x), h, 'o:w');
-    if (S.z > 1) this._outDim(V(B.max.x, B.min.y, B.max.z), V(B.max.x, B.min.y, B.min.z), V(off, 0, 0), V(0, 1, 0), rmm(S.z), h, 'o:d');
+    this._outDim(V(B.min.x, B.min.y, zL), V(B.min.x, B.max.y, zL), V(-off - q.h, 0, 0), V(0, 0, 1), rmm(S.y), h, 'o:h');
+    this._outDim(V(B.min.x, B.max.y, zT), V(B.max.x, B.max.y, zT), V(0, off + q.w, 0), V(0, 0, 1), rmm(S.x), h, 'o:w');
+    if (S.z > 1) this._outDim(V(B.max.x, B.min.y, B.max.z), V(B.max.x, B.min.y, B.min.z), V(off + q.d, 0, 0), V(0, 1, 0), rmm(S.z), h, 'o:d');
   }
   // Низ изделия с учётом ножек, опор и подпятников. Ножка со своей формой — по ней; ножка-крепёж без формы —
   // по высоте из названия («h100»), у регулируемых («100-115») — до пола модели (y = 0), если он в этих пределах.
@@ -1893,7 +1898,7 @@ export class Viewer {
     for (const u of hardware(this.model)) {
       if (!re.test(u.name || '') || !u.p || (block && u.block !== block) || Math.abs(u.p[1] - base) > 130) continue;
       const a = u.name.match(/(\d{2,3})\s*[-–]\s*(\d{2,3})/), h = u.name.match(/(?:^|[\s(])[hнH]\s*=?\s*(\d{2,3})/);
-      if (a) { if (base >= +a[1] - 5 && base <= +a[2] + 5) y = Math.min(y, 0); } else if (h) y = Math.min(y, base - +h[1]);
+      if (a) { if (base >= +a[1] - 5 && base <= +a[2] + 5) y = Math.min(y, 0); } else if (h) y = Math.min(y, u.p[1] - base > +h[1] * 0.5 ? u.p[1] - +h[1] : base - +h[1]);   // цоколь до пола: ножка крепится выше низа изделия
     }
     return y;
   }
@@ -2035,8 +2040,8 @@ export class Viewer {
   }
 
   // Размер с выносными: точки p1,p2 на изделии, линия — сдвинута на off, цифра — снаружи.
-  _outDim(p1, p2, off, n, text, h, key) {
-    this._flatDim(p1.clone().add(off), p2.clone().add(off), n, text, h, off.clone().normalize(), key, [p1, p2]);
+  _outDim(p1, p2, off, n, text, h, key, lab) {
+    this._flatDim(p1.clone().add(off), p2.clone().add(off), n, text, h, off.clone().normalize(), key, [p1, p2], lab);
   }
 
   // Куда смотрит шкаф: ось и знак нормали лицевой стороны (по фасадам; нет фасадов — вперёд, +Z).
@@ -2219,7 +2224,8 @@ export class Viewer {
   // Плоский размер: линия a→b на плоскости с нормалью n, засечки, цифра лежит на плоскости рядом
   // с линией со стороны side (единичный вектор в плоскости, внутрь шкафа).
   // key — постоянное имя размера (для запоминания места), from — точки на изделии, от которых идут выносные.
-  _flatDim(a, b, n, text, h, side, key, from) {
+  // lab — {h, out}: своя высота цифры и вынос наружу (узкие звенья последовательного размера).
+  _flatDim(a, b, n, text, h, side, key, from, lab) {
     // Тот же отрезок уже размерен (два блока с общей кромкой) — второй раз не рисуем.
     if (this._dimSeen) {
       if (this._dimSeen.some(([p, q]) => (p.distanceTo(a) < 40 && q.distanceTo(b) < 40) || (p.distanceTo(b) < 40 && q.distanceTo(a) < 40))) return;
@@ -2253,7 +2259,8 @@ export class Viewer {
       // Сторона цифры — та, куда «вверх» текста смотрит в сторону side, иначе с другой стороны линии.
       const off = ty.dot(side) >= 0 ? 1 : -1;
       mid.add(ty.clone().multiplyScalar(off * h * 0.62)).add(n.clone().multiplyScalar(0.5));
-      this._flatLabel(text, mid, tx, ty, n, Math.min(h0, len * 0.45));
+      if (lab && lab.out) mid.addScaledVector(side, lab.out);
+      this._flatLabel(text, mid, tx, ty, n, lab ? lab.h : Math.min(h0, len * 0.45));
     });
   }
 
@@ -2640,7 +2647,14 @@ export class Viewer {
         fm.shot(fastIds, m === 'color' ? null : hot);
       }
       if (!grp || (!grp.drawer && !grp.sub)) box.min.y = this._legFloor(box, b || undefined);   // высота — от пола, с ножками
-      this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam), box, false); if (opts.tight) this._tightFit(box, opts.tight); this.render();
+      // Кадр — с фурнитурой листа (опоры, петли сбоку): иначе она и её выноски уходят за рамку. Очень далёкую не считаем — деталь стала бы мелкой
+      const vbox = box.clone();
+      if (opts.fitHw && b) {
+        const lim = box.getSize(new THREE.Vector3()).length() * 0.6, far = box.clone().expandByScalar(lim), P3 = new THREE.Vector3();
+        for (const it of this.items) if (it.part.buy && it.obj.visible && it.box && !it.box.isEmpty() && far.containsBox(it.box)) vbox.union(it.box);
+        if (hw) for (const u of mine) if (far.containsPoint(P3.set(...u.p))) vbox.expandByPoint(P3);
+      }
+      this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam), vbox, false); if (opts.tight) this._tightFit(vbox, opts.tight); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
       const vec = opts.vec ? this._vecEdges(m === 'xray') : null;   // линии деталей вектором — для выгрузки листа в DXF
       const pr = v => { const q = v.clone().project(this.camera); return { x: (q.x + 1) / 2 * 100, y: (1 - (q.y + 1) / 2) * 100 }; };
@@ -2679,7 +2693,7 @@ export class Viewer {
           dims.push({ a: best.a, b: best.b, o, t: rmm([s.x, s.y, s.z][i]) });
         });
       }
-      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec, ops, dims, ext: this._extOf(box) };
+      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec, ops, dims, ext: this._extOf(vbox) };
     };
     return this._withShotCanvas(size, () => {
       try { return blocks.map(one); } finally {
@@ -3272,7 +3286,7 @@ export class Viewer {
 
   bindPick() {
     const ray = new THREE.Raycaster(), v = new THREE.Vector2();
-    let down = null;
+    let down = null, wait = 0, fired = null;                 // fired — карточка, открытая первым нажатием двойного щелчка
     const cv = this.renderer.domElement;
     cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
     // Средняя кнопка (колёсико) по двери или ящику — открыть / закрыть.
@@ -3290,26 +3304,37 @@ export class Viewer {
     // Двойной щелчок по двери или ящику — открыть / закрыть.
     cv.addEventListener('dblclick', e => {
       if (this.measuring) return;
+      clearTimeout(wait); wait = 0;
       const r = cv.getBoundingClientRect();
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v, this.camera);
       const hit = ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false)[0];
-      if (hit && hit.object.userData.item.mover) this.toggleMover(hit.object.userData.item.mover);
+      if (!hit || !hit.object.userData.item.mover) return;
+      if (fired && e.timeStamp - fired.t < 900) this.onPick(fired.prev);      // щёлкали медленно, карточка успела открыться — убираем
+      fired = null;
+      this.toggleMover(hit.object.userData.item.mover);
     });
     cv.addEventListener('pointermove', e => { if (this.measuring) this._measureMove(e); });
     cv.addEventListener('pointerup', e => {
-      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+      if (e.button === 1 || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;   // колёсико только открывает двери
       if (this.measuring) { this._measureClick(e); return; }
-      this._pickAt(e);
+      // По двери или ящику карточку показываем чуть позже: вдруг это двойное нажатие — тогда только анимация.
+      clearTimeout(wait); wait = 0;
+      const part = at(e), it = part && this.items.find(x => x.part === part);
+      if (!it || !it.mover) { fired = null; this.onPick(part); return; }
+      if (fired && e.timeStamp - fired.t < 700 && fired.part === part) return;    // второе нажатие медленной пары — решит dblclick
+      const prev = this.selected ? this.selected.part : null, t = e.timeStamp;
+      wait = setTimeout(() => { wait = 0; fired = { t, prev, part }; this.onPick(part); }, 300);
     });
-    this._pickAt = e => {
+    const at = e => {
       const r = cv.getBoundingClientRect();
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v, this.camera);
       const meshes = this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh);
       const hit = ray.intersectObjects(meshes, false)[0];
-      this.onPick(hit ? hit.object.userData.item.part : null);
+      return hit ? hit.object.userData.item.part : null;
     };
+    this._pickAt = e => this.onPick(at(e));
   }
 
   // ---------------------------------------------------------------- линейка (замер мышью)

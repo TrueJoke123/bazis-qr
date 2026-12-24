@@ -286,13 +286,22 @@ export function initAnnotations(root, store) {
   }
   // Перемещение номера выноски: r.m = { 'C<i>': [dx, dy] } в единицах SVG картинки; линия тянется за номером
   // Номер (C<i>) и точка на детали (D<i>) двигаются отдельно; линия пересчитывается от края кружка до точки
+  // Номер, который тащат рукой, останавливается у рамки вида
+  function inFrame(g, [dx, dy]) {
+    if (!dx && !dy) return [0, 0];
+    const vb = g.ownerSVGElement.viewBox.baseVal; let b; try { b = g.getBBox(); } catch { return [dx, dy]; }
+    if (!vb || !vb.width || !b.width) return [dx, dy];
+    const c = (d, a, w, A, W) => { const lo = A + 0.3 - a, hi = A + W - 0.3 - a - w; return lo > hi ? d : +Math.min(hi, Math.max(lo, d)).toFixed(2); };
+    return [c(dx, b.x, b.width, vb.x, vb.width), c(dy, b.y, b.height, vb.y, vb.height)];
+  }
   function moveCallout(sheet, i, key) {
     const { lines, groups, dots } = calloutEls(sheet), g = groups[i], ln = lines[i], dt = dots[i]; if (!g) return;
-    const m = rec(key).m, [cx, cy] = m['C' + i] || [0, 0], [px, py] = m['D' + i] || [0, 0];
+    const m = rec(key).m, [cx, cy] = inFrame(g, m['C' + i] || [0, 0]); const [px, py] = m['D' + i] || [0, 0];
     g.setAttribute('transform', `translate(${cx} ${cy})`);
     if (!ln) return;
     if (ln.dataset.x2 == null) { ln.dataset.x2 = ln.getAttribute('x2'); ln.dataset.y2 = ln.getAttribute('y2'); }
-    const x2 = +ln.dataset.x2 + px, y2 = +ln.dataset.y2 + py;
+    const vb = m['D' + i] && ln.ownerSVGElement.viewBox.baseVal; let x2 = +ln.dataset.x2 + px, y2 = +ln.dataset.y2 + py;
+    if (vb && vb.width) { x2 = Math.min(vb.x + vb.width - 0.5, Math.max(vb.x + 0.5, x2)); y2 = Math.min(vb.y + vb.height - 0.5, Math.max(vb.y + 0.5, y2)); }
     ln.setAttribute('x2', x2.toFixed(2)); ln.setAttribute('y2', y2.toFixed(2));
     if (dt) { dt.setAttribute('cx', x2.toFixed(2)); dt.setAttribute('cy', y2.toFixed(2)); }
     if (g.dataset.sh) {                                        // выноска с полкой: линия — от ближнего конца полки

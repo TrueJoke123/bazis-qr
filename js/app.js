@@ -1,5 +1,6 @@
 import * as cloudSet from './cloudset.js';
 import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl, kitText, kitOpen } from './model.js';
+import { applyTree, treeRoot } from './tree.js';
 import { DR_NAME } from './names.js';
 import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
@@ -2060,6 +2061,8 @@ $('#toast').addEventListener('click', e => { if (e.target.dataset.undo !== undef
 const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 function buildTree() {
+  const real = treeRoot(model);                             // скрипт 4.32+: дерево Базиса как есть
+  if (real) { let top = real; while (top.kids.size === 1 && !top.parts.length && !top.fast.size) top = [...top.kids.values()][0]; return top; }
   const root = { name: '', path: '', kids: new Map(), parts: [], all: [] };
   for (const p of model.parts) {
     let node = root; root.all.push(p);                       // п.2 все детали, как в структуре Базиса
@@ -2075,10 +2078,11 @@ function buildTree() {
   return top;
 }
 function nodeHtml(node, depth) {
-  const rows = [];
-  [...node.kids.values()].forEach((k, i) => rows.push(`<div class="onode" data-id="${depth}-${i}"><div class="orow" data-k="${i}"><button class="car${k.kids.size || k.parts.length ? '' : ' none'}">▶</button><span class="nm" title="${esc(k.name)}">${esc(k.name)}</span><small>${k.all.length}</small>${drawersIn(k.all).length || drawerLike(k) ? `<button class="odr-b" title="Выдвижение ящика: насколько и как быстро">⇥</button>` : ''}<button class="eye"></button></div><div class="odr" hidden></div><div class="okids" hidden></div></div>`));
-  node.parts.forEach((p, i) => rows.push(`<div class="onode"><div class="orow part" data-p="${i}"><button class="car none">▶</button><span class="nm" title="${esc(p.name)}">${p.n ? '№' + p.n + ' · ' : ''}${esc(p.name || p.label)}</span><button class="eye"></button></div></div>`));
-  return rows.join('');
+  const rows = [], put = (o, h) => rows.push({ o: o ?? 0, h });      // у дерева Базиса строки стоят в его порядке
+  [...node.kids.values()].forEach((k, i) => put(k.at, `<div class="onode" data-id="${depth}-${i}"><div class="orow" data-k="${i}"><button class="car${k.kids.size || k.parts.length ? '' : ' none'}">▶</button><span class="nm" title="${esc(k.name)}">${esc(k.name)}</span>${k.u ? '<em class="ounit" title="Сборочная единица Базиса">СЕ</em>' : ''}<small>${k.all.length}</small>${drawersIn(k.all).length || drawerLike(k) ? `<button class="odr-b" title="Выдвижение ящика: насколько и как быстро">⇥</button>` : ''}<button class="eye"></button></div><div class="odr" hidden></div><div class="okids" hidden></div></div>`));
+  node.parts.forEach((p, i) => put(p._i, `<div class="onode"><div class="orow part" data-p="${i}"><button class="car none">▶</button><span class="nm" title="${esc(p.name)}">${p.n ? '№' + p.n + ' · ' : ''}${esc(p.name || p.label)}</span><button class="eye"></button></div></div>`));
+  if (node.fast) [...node.fast].forEach(([n, q]) => put(1e9, `<div class="onode ofast"><span class="nm" title="${esc(n)}">⌀ ${esc(n)}</span><small>${q > 1 ? '× ' + q : ''}</small></div>`));
+  return (node.fast ? rows.sort((a, b) => a.o - b.o) : rows).map(r => r.h).join('');
 }
 function bindTree(el, node) {
   el.querySelectorAll(':scope > .onode > .orow').forEach(row => {
@@ -2587,7 +2591,7 @@ async function openModel(id, opts = {}) {
     return;
   }
   await loadStep(28, 54, 'Построение деталей…');
-  model = prepare(data);
+  applyTree(data); model = prepare(data);
   model.supaShare = opts.share || null;   // код ссылки для клиента/цеха (?s=)
   model.supaId = opts.supaId || null;
   if (!CLIENT) $('#tabs').hidden = false;
@@ -2885,13 +2889,15 @@ async function openModel(id, opts = {}) {
     const panel = $('#dimPanel'), bPanel = $('#bDimPanel');
     const PAL = [null, 0xd81e2c, 0x1e5fd6, 0x1f9d55, 0xe8590c, 0x8b5cf6, 0xdb2777, 0x0891b2, 0x111827];
     const saved = store.get('bqr-dimopts', {});
-    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, scale: +saved.scale || 1, color: saved.color ?? null, innerColor: saved.innerColor ?? null, fitColor: saved.fitColor ?? null, rulerColor: saved.rulerColor ?? null };
+    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, seq: !!saved.seq, seqAxis: { h: true, w: true, d: true, ...(saved.seqAxis || {}) }, scale: +saved.scale || 1, color: saved.color ?? null, innerColor: saved.innerColor ?? null, fitColor: saved.fitColor ?? null, rulerColor: saved.rulerColor ?? null };
     if (viewer.setDimOpts) viewer.setDimOpts(opts);
     const save = () => store.set('bqr-dimopts', viewer.dimOpts || opts);
     const sync = () => {
       const dimsOn = $('#bDims').classList.contains('on');
       $('#dOverall').classList.toggle('on', opts.overall); $('#dBlocks').classList.toggle('on', opts.blocks);
       $('#dOverall').classList.toggle('off-parent', !dimsOn); $('#dBlocks').classList.toggle('off-parent', !dimsOn);
+      $('#dSeq').classList.toggle('on', opts.seq); $('#dSeq').classList.toggle('off-parent', !dimsOn); $('#dSeqAx').hidden = !opts.seq;
+      $('#dSeqAx').querySelectorAll('button').forEach(b => { const on = opts.seqAxis[b.dataset.ax] !== false; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
       const any = dimsOn || $('#bFacade').classList.contains('on') || $('#bFit').classList.contains('on') || (viewer.measureCount && viewer.measureCount() > 0);
       bPanel.classList.toggle('has-on', !!any);
       bPanel.classList.toggle('on', !panel.hidden);
@@ -2913,6 +2919,8 @@ async function openModel(id, opts = {}) {
     const turnDimsOn = () => { if (!$('#bDims').classList.contains('on')) $('#bDims').click(); };
     $('#dOverall').onclick = () => { opts.overall = !opts.overall; viewer.setDimOpts({ overall: opts.overall }); if (opts.overall) turnDimsOn(); save(); sync(); };
     $('#dBlocks').onclick = () => { opts.blocks = !opts.blocks; viewer.setDimOpts({ blocks: opts.blocks }); if (opts.blocks) turnDimsOn(); save(); sync(); };
+    $('#dSeq').onclick = () => { opts.seq = !opts.seq; if (opts.seq && !Object.values(opts.seqAxis).some(Boolean)) opts.seqAxis = { h: true, w: true, d: true }; viewer.setDimOpts({ seq: opts.seq, seqAxis: opts.seqAxis }); if (opts.seq) turnDimsOn(); save(); sync(); };
+    $('#dSeqAx').onclick = e => { const b = e.target.closest('button[data-ax]'); if (!b) return; const k = b.dataset.ax; opts.seqAxis = { ...opts.seqAxis, [k]: opts.seqAxis[k] === false }; viewer.setDimOpts({ seqAxis: opts.seqAxis }); turnDimsOn(); save(); sync(); };
     for (const id of ['#bDims', '#bFacade', '#bFit']) $(id).addEventListener('click', () => setTimeout(sync, 0));
     // мм ↔ дюймы (1/16): размеры в 3D, карточка, списки, бирки, чертежи
     const drawUnit = () => $('#dUnit').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.u === getUnit()));
