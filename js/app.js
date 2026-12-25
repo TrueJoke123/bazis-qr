@@ -1270,7 +1270,7 @@ async function myWorks(keep) {
   };
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
   const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «KONTUR_Выгрузка».';
-  $('#home').innerHTML = `<div class="doc"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
+  $('#home').innerHTML = `<div class="doc wide"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
       <span class="muted">${list.length} мод.</span><span class="sp"></span><span class="upbox"><a class="btn sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a></span><span class="upbox"><button class="btn sm" id="fileBtn" title="Загрузить файл модели с компьютера: .json KONTUR, .dae, .obj, .glb">${ICON.down}<span>Загрузить файл</span></button></span><span class="upbox"><button class="btn sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button></span><span class="upbox"><button class="btn sm" id="skpBtn" title="Загрузить модель из SketchUp (экспорт COLLADA .dae)">${ICON.cube}<span>Из SketchUp</span></button></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
     ${tabs}
     ${list.length ? (worksTab === 'mine' ? '<div class="pfwrap"><div class="pfmain"><div class="mlist" id="mGrid"></div></div><aside class="pfcol" id="pfCol"></aside></div>' : '<div class="mlist" id="mGrid"></div>') : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
@@ -1792,10 +1792,7 @@ function setTheme(next, save = true) {
   themeLabel(); applyStyle();
 }
 function themeLabel() {
-  const btn = $('#themeBtn'); if (!btn) return;
-  const sun = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
-  const moon = '<svg viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z"/></svg>';
-  const d = effectiveTheme() === 'dark'; btn.innerHTML = d ? sun : moon; btn.title = d ? 'Светлая тема' : 'Тёмная тема';
+  document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === effectiveTheme()));
 }
 function syncStylePop() {
   document.querySelectorAll('.nybtn').forEach(b => { b.classList.toggle('on', NY.nyOn()); b.setAttribute('aria-pressed', NY.nyOn()); });
@@ -1820,13 +1817,39 @@ function syncStylePop() {
 }
 const BG3D = ['', '#ffffff', '#eef0f3', '#e4dccf', '#9aa3ad', '#2b2f36', '#000000'];
 const BGPAGE = ['', '#000000', '#0d0716', '#0c1220', '#1b1d22', '#ffffff', '#f3eefb', '#efe9e1'];
+// Размер нижней панели 3D (.dock) в процентах; у телефона и у широкого экрана — свой.
+const dockKey = () => innerWidth > 760 ? 'w' : 'n';
+const dockMax = () => innerWidth > 760 ? 180 : 130;
+const dockSize = () => { const v = +(store.get('bqr-dock-size', {}) || {})[dockKey()]; return v >= 60 ? Math.min(v, dockMax()) : 100; };
+function applyDock() {
+  const v = dockSize();
+  document.documentElement.style.setProperty('--dz', v / 100);
+  document.querySelectorAll('.dkv, #stDkV').forEach(b => { b.textContent = v + '%'; });
+  const r = $('#stDk'); if (r) { r.max = dockMax(); r.value = v; }
+  applyLayout();
+}
+function setDock(v) { store.set('bqr-dock-size', { ...store.get('bqr-dock-size', {}), [dockKey()]: Math.max(60, Math.min(dockMax(), v)) }); applyDock(); }
+document.addEventListener('click', e => { const b = e.target.closest('.dksz [data-dz]'); if (b) setDock(+b.dataset.dz ? dockSize() + 10 * b.dataset.dz : 100); });
+addEventListener('resize', applyDock);
+// Меню «три полоски» в шапке: уведомления, поддержка, справка, язык, оформление, темы.
+function topMenu(on) {
+  const m = $('#topMenu'), b = $('#menuBtn'); if (!m || !b) return;
+  m.hidden = !on; b.classList.toggle('on', on); b.setAttribute('aria-expanded', on ? 'true' : 'false');
+  if (!on) return;
+  const r = b.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(r.right, innerWidth - 8) - m.offsetWidth) + 'px'; m.style.top = r.bottom + 8 + 'px';
+}
+function initTopMenu() {
+  const m = $('#topMenu'), b = $('#menuBtn'); if (!m || !b) return;
+  b.onclick = () => topMenu(m.hidden);
+  m.addEventListener('click', e => { if (e.target.closest('#topMenu > button')) topMenu(false); }, true);   // язык и тема меню не закрывают
+  document.addEventListener('pointerdown', e => { if (!m.hidden && !e.target.closest('#topMenu, #menuBtn')) topMenu(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') topMenu(false); });
+  addEventListener('resize', () => topMenu(false));
+}
 function initTheme() {
-  const btn = $('#themeBtn');
-  themeLabel();
-  btn.onclick = () => {
-    setTheme(effectiveTheme() === 'dark' ? 'light' : 'dark');
-    btn.animate([{ transform: 'rotate(-90deg) scale(.6)' }, { transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
-  };
+  themeLabel(); initTopMenu(); applyDock();
+  $('#themeSeg').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); };
   // Панель «Оформление»: тема, неон вкл/выкл (отдельно для светлой и тёмной), цвет неона, значки/надписи.
   const pop = $('#stylePop'), sb = $('#styleBtn');
   if (pop && sb) {
@@ -1834,6 +1857,7 @@ function initTheme() {
       '<input type="color" title="Свой цвет неона">';
     sb.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; sb.classList.toggle('on', !pop.hidden); syncStylePop(); };
     document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !sb.contains(e.target)) { pop.hidden = true; sb.classList.remove('on'); } });
+    $('#stDk').oninput = e => setDock(+e.target.value);
     $('#stTheme').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); };
     $('#stUi').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) { LS.set('bqr-ui', b.dataset.v); applyStyle(); } };
     $('#stNy').onclick = () => { NY.setNy(!NY.nyOn()); syncStylePop(); };
@@ -3075,7 +3099,7 @@ async function openModel(id, opts = {}) {
   grps.forEach(g => {
     g.querySelector('.gbtn').onclick = e => { e.stopPropagation(); closeGrps(g); g.classList.toggle('open'); };
     // переключатели (галочки) оставляют меню открытым, действия — закрывают
-    g.querySelectorAll('.pop > :not(.tg)').forEach(b => b.addEventListener('click', () => g.classList.remove('open')));
+    g.querySelectorAll('.pop > :not(.tg):not(.spdrow)').forEach(b => b.addEventListener('click', () => g.classList.remove('open')));
     g.querySelector('#bNotes')?.addEventListener('click', () => g.classList.remove('open'));
   });
   if (!window.__grpDoc) {
@@ -3468,7 +3492,7 @@ async function adminPage(view) {
   };
   if (params.get('upd')) document.querySelector('.admsw [data-view=upd]').click();
   const list = $('#uList');
-  const grpShut = new Set(uopt.shut || []);
+  const grpShut = new Set(uopt.shut || []), UP_DAYS = 14;
   const saveOpt = () => store.set('bqr-admusers', { collapsed: collapsedAll, sort: sortBy, shut: [...grpShut], chartN: uopt.chartN });
   const drawUsers = () => {
     const q = $('#uSearch').value.trim().toLowerCase();
@@ -3481,15 +3505,22 @@ async function adminPage(view) {
       size: (a, b) => ((ownBytes[b.id] || 0) - (ownBytes[a.id] || 0)) || cmpName(a, b),
       time: (a, b) => ((tUser[b.id] ? sumDays(tUser[b.id], 7) : 0) - (tUser[a.id] ? sumDays(tUser[a.id], 7) : 0)) || cmpName(a, b),
     }[sortBy] || cmpName;
-    const rows = users.filter(u => !q || [u.login, u.email, u.first_name, u.country, u.city].join(' ').toLowerCase().includes(q)).sort(cmp);
+    let rows = users.filter(u => !q || [u.login, u.email, u.first_name, u.country, u.city].join(' ').toLowerCase().includes(q)).sort(cmp);
     // п.26 Три списка: администраторы, новые (зарегистрированы за последние 30 дней), старые.
     const newSince = new Date(Date.now() - 61 * 864e5).toISOString();
+    // Загрузившие новую модель — выше всех, в сети они или нет; последний загрузивший первый.
+    const upAt = {}, upSince = new Date(Date.now() - UP_DAYS * 864e5).toISOString();
+    for (const id in byOwner) upAt[id] = byOwner[id].reduce((x, m) => String(m.created_at || '') > x ? String(m.created_at) : x, '');
+    const isUp = u => u.role !== 'admin' && (upAt[u.id] || '') >= upSince;
+    const fresh = rows.filter(isUp).sort((a, b) => upAt[b.id].localeCompare(upAt[a.id]));
+    if (fresh.length) rows = rows.filter(u => !isUp(u));
     const groups = [
+      ...(fresh.length ? [['up', 'Загрузили новые модели', fresh, `за последние ${UP_DAYS} дней, последний загрузивший — первый`]] : []),
       ['adm', 'Администраторы', rows.filter(u => u.role === 'admin')],
       ['new', 'Новые пользователи', rows.filter(u => u.role !== 'admin' && String(u.created_at) >= newSince), 'зарегистрированы за последние 2 месяца'],
       ['old', 'Старые пользователи', rows.filter(u => u.role !== 'admin' && !(String(u.created_at) >= newSince)), 'зарегистрированы больше 2 месяцев назад'],
     ];
-    list.innerHTML = rows.length ? groups.map(([k, title, g, hint]) => `<div class="ugrp${grpShut.has(k) ? ' shut' : ''}" data-grp="${k}">
+    list.innerHTML = rows.length || fresh.length ? groups.map(([k, title, g, hint]) => `<div class="ugrp${grpShut.has(k) ? ' shut' : ''}" data-grp="${k}">
       <h3 class="ugrph" data-gt="${k}"><span class="chev">▾</span>${title} <em>${g.length}</em>${hint ? `<small>${hint}</small>` : ''}</h3>
       <div class="ugrpl">${g.map(userSection).join('') || '<p class="muted">Нет.</p>'}</div></div>`).join('')
       : `<p class="muted">${users.length ? 'Никого не найдено.' : 'Пользователей пока нет.'}</p>`;
@@ -3958,14 +3989,13 @@ function notesDialog(part) {
 let notifs = [];
 async function refreshBell() {
   const b = $('#bellBtn'); if (!b) return;
-  b.hidden = !me;
-  if (b.hidden) return;
+  if (!me) { notifs = []; refreshBellCount(); return; }
   try { notifs = await api.listNotifications(); } catch { notifs = []; }
   refreshBellCount();
 }
 function refreshBellCount() {
-  const n = notifs.filter(x => !x.read).length, c = $('#bellCnt'); if (!c) return;
-  c.hidden = !n; c.textContent = n > 9 ? '9+' : String(n);
+  const n = notifs.filter(x => !x.read).length, t = n > 9 ? '9+' : String(n);
+  for (const c of [$('#bellCnt'), $('#menuCnt')]) if (c) { c.hidden = !n; c.textContent = t; }
 }
 // На какие уведомления можно ответить прямо из колокольчика.
 function canReply(x) {
@@ -4273,7 +4303,7 @@ initTheme();
 initI18n();
 { const hb = $('#helpBtn'); if (hb) hb.onclick = helpDialog; }
 { const sp = $('#supBtn'); if (sp) sp.onclick = supportDialog; }
-{ const bb = $('#bellBtn'); if (bb) bb.onclick = bellDialog; }
+{ const bb = $('#bellBtn'); if (bb) bb.onclick = () => { if (me) bellDialog(); else { toast('Войдите, чтобы видеть уведомления'); $('#accBtn').click(); } }; }
 // «Что нового»: после каждого обновления сайта — окно со списком изменений (один раз).
 // Список — updates.json (новые сверху). Клиенту по ссылке «только 3D» не показываем.
 async function whatsNew(force) {
@@ -4890,7 +4920,7 @@ async function openPhotoRender() {
     const actions = document.querySelector('header.top .actions');
     if (!actions) { setTimeout(place, 120); return; }
     if (document.getElementById('wabtn')) return;
-    const bell = document.getElementById('bellBtn');
+    const bell = document.getElementById('menuBtn');
     SERVICES.forEach(s => {
       const btn = document.createElement('button');
       btn.id = s.id;

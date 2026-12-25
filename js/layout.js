@@ -35,11 +35,12 @@ function place(el, p) {
   // Панель крепим к ближнему краю экрана: у правого края — за правую сторону, внизу — за нижнюю.
   // Тогда раскрывающиеся кнопки («Виды», «Блоки», «⋮») растут внутрь экрана, а не уходят за край.
   const right = x + r.width / 2 > W / 2, bottom = y + r.height / 2 > H / 2;
+  const z = el.matches('.dock') ? parseFloat(getComputedStyle(el).zoom) || 1 : 1;   // у нижней панели свой масштаб: её пиксели крупнее экранных
   Object.assign(el.style, {
     position: 'fixed', inset: 'auto',
-    left: right ? 'auto' : x + 'px', right: right ? Math.max(4, W - x - r.width) + 'px' : 'auto',
-    top: bottom ? 'auto' : y + 'px', bottom: bottom ? Math.max(4, H - y - r.height) + 'px' : 'auto',
-    maxWidth: 'calc(100vw - 8px)', transform: 'none', margin: '0', zIndex: '40',
+    left: right ? 'auto' : x / z + 'px', right: right ? Math.max(4, W - x - r.width) / z + 'px' : 'auto',
+    top: bottom ? 'auto' : y / z + 'px', bottom: bottom ? Math.max(4, H - y - r.height) / z + 'px' : 'auto',
+    maxWidth: `calc((100vw - 8px) / ${z})`, transform: 'none', margin: '0', zIndex: '40',
   });
 }
 

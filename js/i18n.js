@@ -97,6 +97,15 @@ const D = {
   'Поддержка — написать нам': ['Қолдау — бізге жазыңыз', 'Support — write to us'],
   'Справка — как пользоваться просмотрщиком': ['Анықтама — қалай пайдалану керек', 'Help — how to use the viewer'],
   'Светлая / тёмная тема': ['Ашық / күңгірт тақырып', 'Light / dark theme'],
+  'Справка': ['Анықтама', 'Help'],
+  'Оформление': ['Безендіру', 'Appearance'],
+  'Темы': ['Тақырыптар', 'Themes'],
+  'Светлая': ['Ашық', 'Light'],
+  'Тёмная': ['Күңгірт', 'Dark'],
+  'Меню: уведомления, поддержка, справка, язык, оформление, темы': ['Мәзір: хабарландырулар, қолдау, анықтама, тіл, безендіру, тақырыптар', 'Menu: notifications, support, help, language, appearance, themes'],
+  'Размер панели': ['Панель өлшемі', 'Panel size'],
+  'Загрузили новые модели': ['Жаңа модель жүктегендер', 'Uploaded new models'],
+  'Войдите, чтобы видеть уведомления': ['Хабарландыруларды көру үшін кіріңіз', 'Sign in to see notifications'],
   'Язык интерфейса': ['Интерфейс тілі', 'Interface language'],
   'Детали': ['Бөлшектер', 'Parts'],
   'Спецификация': ['Спецификация', 'Specification'],
@@ -466,14 +475,12 @@ export function setLang(l) {
   try { localStorage.setItem('profi3d-lang', lang); } catch { /* ok */ }
   document.documentElement.lang = lang;
   busy = true; try { walk(document.body); } finally { busy = false; }
-  const b = document.getElementById('langBtn'); if (b) b.textContent = LABEL[lang];
+  document.querySelectorAll('#langSeg button').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
 }
 export function initI18n() {
-  const b = document.getElementById('langBtn');
-  if (b) {
-    b.textContent = LABEL[lang];
-    b.onclick = () => setLang(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]);
-  }
+  const s = document.getElementById('langSeg'), cur = s && s.querySelector(`[data-lang="${lang}"]`);
+  if (cur) cur.classList.add('on');
+  if (s) s.onclick = e => { const b = e.target.closest('button[data-lang]'); if (b) setLang(b.dataset.lang); };
   mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'placeholder'] });
   if (lang !== 'ru') setLang(lang);
 }

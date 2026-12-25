@@ -2398,3 +2398,27 @@ main:has(> #useNote) > .page { flex: 1; min-height: 0; height: auto; }
 .tex-s { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 9px; border: 1px solid var(--line); border-radius: 12px; } .tex-s button { min-height: 38px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); font-size: 14px; } .tex-s button.on { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); font-weight: 700; }
 .tex-q { width: 100%; box-sizing: border-box; min-height: 38px; margin-bottom: 8px; } .tex-gr { display: flex; gap: 5px; margin-bottom: 9px; padding-bottom: 5px; overflow-x: auto; scrollbar-width: thin; } .tex-gr button { flex: none; white-space: nowrap; padding: 6px 11px; min-height: 32px; font-size: 12.5px; border-radius: 16px; border: 1px solid var(--line); background: transparent; color: var(--ink); } .tex-gr button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
 .tex-l { margin-top: 8px; }
+/* Меню «три полоски» в шапке */
+#menuBtn { position: relative; flex: none; } #menuBtn.on { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.topmenu { width: min(340px, calc(100vw - 16px)); box-sizing: border-box; }
+.topmenu > button, .topmenu .tmrow { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; box-sizing: border-box; padding: 6px 12px; font-size: 14px; font-weight: 600; }
+.topmenu .ic { display: inline-flex; flex: none; } .topmenu .ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.topmenu .tmrow { flex-wrap: wrap; row-gap: 6px; } .topmenu .tmrow > .seg2 { margin-left: auto; }
+.topmenu .seg2 button { display: inline-block; padding: 7px 10px; font-size: 13px; }
+.topmenu .bdg { position: static; margin-left: auto; }
+/* Размер нижней панели 3D (настройка bqr-dock-size) */
+.dock { zoom: var(--dz, 1); } .dock:not(.open) { max-width: calc((100vw - 20px) / var(--dz, 1)); }
+.dock.open { max-width: calc(min(100vw - 24px, 1160px) / var(--dz, 1)) !important; }
+@media (max-width: 760px) {
+  .dock { flex-wrap: wrap; justify-content: center; } .dock.open { width: calc((100vw - 20px) / var(--dz, 1)); }
+  .dock:not(.open) { width: max-content; border-radius: 26px; } .dock #modeSeg { max-width: 100%; box-sizing: border-box; }
+  html:not(.kapp) .dock #modeSeg .tx { display: none; }
+  /* список группы — поверх панели от её низа: так он целиком на экране при любом размере */
+  .dock.open { z-index: 41; } html:not(.kapp) .dock .grp.open > .pop { bottom: 6px; background: var(--panel); max-height: calc((100vh - var(--hdr, 190px) - 40px) / var(--dz, 1)); overflow-y: auto; }
+}
+.dksz button { width: 32px; min-height: 32px; justify-content: center; text-align: center; padding: 4px; } .dksz .dkv { width: 52px; } .dksz span { flex: 1; }
+#stDk { width: 100%; accent-color: var(--accent); }
+/* «Мои работы» — на всю ширину страницы */
+.doc.wide { max-width: none; padding-left: clamp(14px, 2.2vw, 44px); padding-right: clamp(14px, 2.2vw, 44px); }
+/* На телефоне меню — в первой строке, в правом углу */
+@media (max-width: 520px) { .actions > #menuBtn { order: 0; min-height: 38px; } .actions > :is(#accBtn, #wabtn, #tgbtn, #maxbtn) { order: 2; } }
