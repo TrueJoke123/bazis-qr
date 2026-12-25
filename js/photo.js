@@ -142,6 +142,7 @@ function normalsOf(v, view, pose, w) {
   const s = new THREE.Scene(), mat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   v.scene.updateMatrixWorld(true);
   for (const it of v.items) if (shown(it.mesh) && it.mesh.material.opacity >= 0.05) { const m = new THREE.Mesh(it.mesh.geometry, mat); m.matrixAutoUpdate = false; m.matrix.copy(it.mesh.matrixWorld); s.add(m); }
+  if (v.photoRoom) for (const o of v.photoRoom.children) s.add(new THREE.Mesh(o.geometry, mat));
   const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 }), r = v.renderer, px = new Uint8Array(W * H * 4);
   const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
   r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); r.render(s, photoCam(v, view, W / H, pose));
@@ -279,6 +280,10 @@ export function buildScene(v, GradientEquirectTexture, cam, L, tone, spot, hd) {
   env.topColor.copy(tone); env.bottomColor.set(0x77746f).multiply(tone); env.exponent = 1.6; env.update();
   scene.environment = env; scene.environmentIntensity = L.env;
   scene.background = null;              // прозрачный — в картинке станет фоном (finish)
+  if (v.photoRoom) {                    // комната-декорация (js/photoset.js); белый пол уходит под неё
+    floor.position.y -= 40;
+    for (const o of v.photoRoom.children) { const m = new THREE.Mesh(o.geometry, o.material.clone()); m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); m.matrixWorld.copy(o.matrixWorld); scene.add(m); }
+  }
 
   // Большой мягкий «софтбокс»; место — относительно камеры. Без затухания (decay 0): пол освещён ровно.
   const dir = new THREE.Vector3().subVectors(cam.position, c).setY(0);

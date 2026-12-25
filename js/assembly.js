@@ -2,7 +2,8 @@
 // Лист 1 — общий вид: спецификация сборочных единиц, материалы, фурнитура и крепёж, кромка + изометрия
 // с выносками на блоки и QR всей модели. Дальше — по листу на блок: спецификация деталей по материалам
 // (кромка, габарит), фурнитура блока + изометрия с выносками на детали и QR на 3D-сборку этого блока.
-import { edgesOf, fmt, fmtL, rL, esc, hwList, drawerGroups, hierPos, hasHier, cmpPos, kitText } from './model.js';
+import { edgesOf, fmt, fmtL, rL, esc, drawerGroups, hierPos, hasHier, cmpPos, kitText } from './model.js';
+import { hwUnits, hwPlaced, hwBar, hwBind } from './hwset.js';
 import { unitGroups, mergeUnits } from './tree.js';
 import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets, logoHtml, flow } from './sheets.js';
 import { isCurved } from './drawing.js';
@@ -312,7 +313,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   const bk = p => bkM.get(p) || p.block || '—', rb = b => String(b).split('\u0002')[0];   // rb — блок сайта
   const all = (model.blocks || []).filter(b => b && b !== '—').concat('—').flatMap(b => { const ks = [...new Set(own.filter(p => (p.block || '—') === b).map(bk))]; return split.has(b) ? ks.sort(cmpPos) : ks; });
   let blocks = all.filter(b => !per.off.includes(b)); if (!blocks.length && !cfg.cover) blocks = all.slice();
-  const glue = glueOf(model), units = hwList(model), numOf = new Map(all.map((b, i) => [b, i + 1])), posB = new Map(all.map((b, i) => [b, String(i + 1)]));
+  const glue = glueOf(model), units = hwPlaced(model), hwAll = hwUnits(model), numOf = new Map(all.map((b, i) => [b, i + 1])), posB = new Map(all.map((b, i) => [b, String(i + 1)]));
   if (hier) {                                         // номер блока — общая часть позиций его деталей: «01» у 01.01, 01.02…
     const pre = all.map(b => { const c = new Map(), l = own.filter(p => bk(p) === b);
       for (const p of l) { const m = [0, preOf(p)]; if (m[1]) c.set(m[1], (c.get(m[1]) || 0) + 1); }
@@ -420,7 +421,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
 
   // Титульный лист: листовой материал и фурнитура — из модели (галочками) или своим текстом; виды модели на следующих листах
   const ttMats = [...new Set(own.map(p => p.mat).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
-  const ttFur = (() => { const m = new Map(); for (const u of units) { const t = splitName(u.name).title, k = normName(t); if (!k) continue; const o = m.get(k) || { t, nk: k, k: u.kind, q: 0 }; o.q += u.q; m.set(k, o); } return [...m.values()].sort((a, b) => abc(a.t, b.t)); })();
+  const ttFur = (() => { const m = new Map(); for (const u of hwAll) { const t = splitName(u.name).title, k = normName(t); if (!k) continue; const o = m.get(k) || { t, nk: k, k: u.kind, q: 0 }; o.q += u.q; m.set(k, o); } return [...m.values()].sort((a, b) => abc(a.t, b.t)); })();
   function ttExtra() {
     const sec = (k, t, list) => `<div class="ttx"><label>${t} <select data-tm="${k}">${opts([['', 'Не показывать'], ['m', 'Выбрать из модели'], ['t', 'Заполнить самому']], TT[k] || '')}</select></label>
       ${TT[k] === 'm' ? `<div class="ttl">${list.map((n, i) => `<label class="chk"><input type="checkbox" data-tl="${k}:${i}"${TT[k + 'Off'].includes(n) ? '' : ' checked'}> ${esc(n)}</label>`).join('') || '<span class="muted">В модели ничего нет</span>'}</div>` : ''}
@@ -434,6 +435,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     <span class="muted">${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · <span id="asmN"></span> лист(ов)</span>
     <button class="primary" id="asmPrint">🖨 Печать в PDF</button></div>
     <p class="muted noprint">Лист 1 — общий вид и сводные таблицы, дальше — по листу на блок. QR на листе блока: первый открывает сам блок в 3D, второй — его 3D-сборку. Печать: «Альбомная», поля минимальные.</p>
+    ${hwAll.length ? hwBar(model) : ''}
     <div class="row noprint asmcall"><b>Выноски на чертежах:</b>
       <button type="button" class="callsw${cfg.pCall ? ' on' : ''}" data-call="pCall" aria-pressed="${!!cfg.pCall}">${cfg.pCall ? '✓' : '✕'} Детали</button>
       <button type="button" class="callsw${cfg.fCall && cfg.furn ? ' on' : ''}" data-call="fCall" aria-pressed="${!!(cfg.fCall && cfg.furn)}">${cfg.fCall && cfg.furn ? '✓' : '✕'} Фурнитура</button>
@@ -468,7 +470,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     for (const p of own) { const g = mats.get(p.mat) || { q: 0, a: 0 }; g.q++; g.a += partArea(p); mats.set(p.mat, g); }
     const matRows = [...mats].sort((a, b) => b[1].q - a[1].q).map(([m, g]) => `<tr><td>${esc(m)}</td><td>${g.q}</td><td>${f2(g.a)}</td></tr>`).join('');
     const furn = new Map();
-    if (cfg.fTab) { const nm = new Map(); for (const u of units) { const t = splitName(u.name).title, k = normName(t); if (!nm.has(k)) nm.set(k, t); furn.set(nm.get(k), (furn.get(nm.get(k)) || 0) + u.q); } }
+    if (cfg.fTab) { const nm = new Map(); for (const u of hwAll) { const t = splitName(u.name).title, k = normName(t); if (!nm.has(k)) nm.set(k, t); furn.set(nm.get(k), (furn.get(nm.get(k)) || 0) + u.q); } }
     const furnRows = [...furn].sort((a, b) => abc(a[0], b[0]));
     const furnTot = furnRows.reduce((a, r) => a + r[1], 0);
     const edges = new Map();
@@ -654,10 +656,10 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       for (const h of p.holes || []) { const n = `Ø${f1(h.dia)} × ${h.through ? 'сквозное' : f1(h.dep)}`; hol.set(n, (hol.get(n) || 0) + 1); }
       for (const c of p.cuts || []) cuts.set(c, (cuts.get(c) || 0) + 1);
     }
-    for (const u of units) { const a = splitName(u.name), k = normName(a.title) + '|' + normName(a.art), o = fur.get(k) || { ...a, q: 0, k: u.kind }; o.q += u.q; fur.set(k, o); }
+    for (const u of hwAll) { const a = splitName(u.name), k = normName(a.title) + '|' + normName(a.art), o = fur.get(k) || { ...a, q: 0, k: u.kind }; o.q += u.q; fur.set(k, o); }
     const byQ = (a, b) => b[1] - a[1], fu = [...fur.values()].sort((a, b) => abc(a.title, b.title) || abc(a.art || '', b.art || '')), nh = [...hol.values()].reduce((a, x) => a + x, 0);
     const html = `<h3>Итоги</h3><table class="sct pd kv"><tbody>${[['Проект', model.name], ['Заказ', model.order], ['Габарит (Ш x В x Г), мм', gab(ms[0], ms[1], ms[2])], ['Блоков', all.length], ['Деталей', own.length],
-      ['Криволинейных и гнутых', own.filter(p => p.k === 'p' && (isCurved(p) || p.bend)).length], ['Площадь деталей, м²', f2(area(own))], ['Кромка, м', f2([...edges.values()].reduce((a, e) => a + e.len, 0))], ['Фурнитура и крепёж, шт.', units.reduce((a, u) => a + u.q, 0)], ['Отверстий', nh], ['Пазов и фрезеровок', [...cuts.values()].reduce((a, x) => a + x, 0)]]
+      ['Криволинейных и гнутых', own.filter(p => p.k === 'p' && (isCurved(p) || p.bend)).length], ['Площадь деталей, м²', f2(area(own))], ['Кромка, м', f2([...edges.values()].reduce((a, e) => a + e.len, 0))], ['Фурнитура и крепёж, шт.', hwAll.reduce((a, u) => a + u.q, 0)], ['Отверстий', nh], ['Пазов и фрезеровок', [...cuts.values()].reduce((a, x) => a + x, 0)]]
       .filter(r => r[1]).map(r => `<tr><td>${r[0]}</td><td>${esc(String(r[1]))}</td></tr>`).join('')}</tbody></table>`
       + tb('Блоки', ['Поз.', 'Название', 'Деталей', 'Площадь, м²', 'Фурнитуры'], all.map(b => { const l = own.filter(p => bk(p) === b); return [posB.get(b), labelB(b), l.length, f2(area(l)), units.reduce((a, u) => a + (ubM.get(u) === b ? u.q : 0), 0)]; }))
       + tb('Материалы', ['Материал', 'Толщина, мм', 'Деталей', 'Площадь, м²'], [...mats.values()].sort((a, b) => area(b.l) - area(a.l)).map(g => [g.m, fmtL(g.t), g.l.length, f2(area(g.l))]))
@@ -739,6 +741,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   root.querySelector('#asmN').textContent = total;
   const set = root.querySelector('.asmset');
   const again = () => { save('bqr-asm', { ...cfg, open: set.open }); save(mkey, per); const y = scrollY; renderAssembly(root, model, viewer, meta); scrollTo(0, y); };
+  hwBind(root, again);
   // Переставить лист: from — номер среди показанных, at — перед каким встать (total — в конец). Номера и ссылки «лист N» считаются заново.
   const moveSheet = (from, at) => {
     const sh = shown[from]; if (!sh || at === from || at === from + 1) return;

@@ -7,6 +7,7 @@ import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
 import { renderDetail, renderBlank } from './sheets.js';
 import { renderSmeta } from './smeta.js';
+import { hwTotals, hwBar, hwBind, HW_TITLES } from './hwset.js';
 import { USE, useModel, useNote, useAll, setUseAll, offText, offList } from './useflags.js';
 import { dimStyle, dimStyleUi } from './dimstyle.js';
 import * as api from './backend.js';
@@ -2326,12 +2327,8 @@ function renderSpec() {
     const k = e.mat + (e.t ? ' ' + fmt(e.t) + ' мм' : '');
     edgeSum.set(k, (edgeSum.get(k) || 0) + e.len / 1000);
   }
-  const hwF = kitOpen(model.furn), hwC = kitOpen(model.fasteners.filter(f => !f.buy));   // составная фурнитура — её вложенными позициями
-  const fast = countBy(hwC, f => f.name, f => f.q);
-  const furn = countBy(hwF, f => f.name, f => f.q);
-  const kitOf = new Map();   // состав составной фурнитуры — строкой под названием (скрипт 4.28+)
-  for (const f of [...hwF, ...hwC]) { const t = kitText(f); if (t) { if (!kitOf.has(f.name)) kitOf.set(f.name, new Set()); kitOf.get(f.name).add(t); } }
-  const kitRow = k => kitOf.has(k) ? [...kitOf.get(k)].slice(0, 8).map(t => `<div class="cm">${esc(t)}</div>`).join('') : '';
+  const hw = ['b', 'f'].map(k => [HW_TITLES[k], hwTotals(model, k)]).filter(x => x[1].length);   // покупные изделия и фурнитура — подсчёт общий со сборкой (js/hwset.js)
+  const pcs = l => l.reduce((a, o) => a + o.q, 0);
 
   // данные для выгрузки в Excel
   const num = v => Math.round((+v || 0) * 10) / 10;
@@ -2346,12 +2343,11 @@ function renderSpec() {
     sheets: [
       ['Детали', xParts], ['Материалы', xMats],
       ...(edgeSum.size ? [['Кромка', [['Материал', 'Длина, м'], ...[...edgeSum].map(([k, v]) => [k, Math.round(v * 100) / 100])]]] : []),
-      ...(furn.length ? [['Фурнитура', [['Наименование', 'Кол-во'], ...furn]]] : []),
-      ...(fast.length ? [['Крепёж', [['Наименование', 'Кол-во'], ...fast]]] : []),
+      ...hw.map(([t, l]) => [t, [['Наименование', 'Кол-во', 'Состав и размер'], ...l.map(o => [o.name, o.q, o.note.join('; ')]), ['Итого', pcs(l), '']]]),
     ],
   };
   let h = `<div class="dochead"><h1>Спецификация</h1><button id="specXls" title="Скачать спецификацию в Excel (.xlsx)">⬇ Excel</button><button onclick="print()">Печать</button></div>
-    <p class="muted">${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · ${model.own.length} деталей</p>`;
+    <p class="muted">${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · ${model.own.length} деталей</p>${hw.length ? hwBar(model) : ''}`;
   for (const g of [...groups.values()].sort((a, b) => b.area - a.area)) {
     h += `<h2>${esc(g.mat)} <small>${g.n} шт · ${fmt(g.area)} м²</small></h2><table class="tbl"><thead><tr><th>№№</th><th>Обозначение</th><th>Наименование</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Кол.</th><th>Кромка</th></tr></thead><tbody>`;
     for (const r of g.rows.values()) {
@@ -2362,9 +2358,8 @@ function renderSpec() {
     h += '</tbody></table>';
   }
   if (edgeSum.size) h += `<h2>Кромка</h2><table class="tbl"><thead><tr><th>Материал</th><th>Длина, м</th></tr></thead><tbody>${[...edgeSum].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${fmt(v)}</td></tr>`).join('')}</tbody></table>`;
-  if (furn.length) h += `<h2>Фурнитура</h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${furn.map(([k, v]) => `<tr><td>${esc(k)}${kitRow(k)}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
-  if (fast.length) h += `<h2>Крепёж</h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${fast.map(([k, v]) => `<tr><td>${esc(k)}${kitRow(k)}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
-  $('#tab-spec').innerHTML = h;
+  for (const [t, l] of hw) h += `<h2>${t} <small>${pcs(l)} шт</small></h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${l.map(o => `<tr><td>${esc(o.name)}${o.note.slice(0, 8).map(x => `<div class="cm">${esc(x)}</div>`).join('')}</td><td>${o.q}</td></tr>`).join('')}</tbody></table>`;
+  $('#tab-spec').innerHTML = h; hwBind($('#tab-spec'), renderSpec);
   $('#specXls').onclick = exportSpecXlsx;
 }
 let specXlsx = null;
@@ -2385,10 +2380,6 @@ async function exportSpecXlsx() {
   b.disabled = false; b.textContent = t;
 }
 function polyArea2(p) { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += p[j][0] * p[i][1] - p[i][0] * p[j][1]; return s / 2; }
-function countBy(arr, f, q = () => 1) {
-  const m = new Map(); for (const x of arr) { const k = f(x) || '—'; m.set(k, (m.get(k) || 0) + q(x)); }
-  return [...m].sort((a, b) => a[0].localeCompare(b[0], 'ru'));
-}
 
 // ------------------------------------------------------------ чек-лист
 const ckKey = () => 'bqr-check-' + wq + model.id;
@@ -4396,8 +4387,8 @@ async function openPhotoRender() {
   const v = viewer, m = document.createElement('div');
   m.className = 'modal photo-dlg';
   document.body.appendChild(m);
-  let PH;
-  try { PH = await import('./photo.js'); } catch { m.remove(); toast('Рендер не загрузился — проверьте интернет', 3000); return; }
+  let PH, PS;
+  try { [PH, PS] = await Promise.all([import('./photo.js'), import('./photoset.js')]); } catch { m.remove(); toast('Рендер не загрузился — проверьте интернет', 3000); return; }
   const { LIGHTS, VIEWS, HDRIS, photoRender, photoPreview, poseOf, okAdj, adjOn, adjTables, adjImage, okHd, photoNormals } = PH;
   const orbitPose = PH.orbitPose;
   let q = store.get('bqr-photo-q', 'good'); if (!PHOTO_Q[q]) q = 'good';
@@ -4408,12 +4399,13 @@ async function openPhotoRender() {
   const okSp = p => { p = p && typeof p === 'object' ? p : {}; return { on: !!p.on, x: isFinite(p.x) ? Math.min(1, Math.max(0, +p.x)) : 0.5, y: isFinite(p.y) ? Math.min(1, Math.max(0, +p.y)) : 0.45,
     a: Math.min(80, Math.max(8, +p.a || 30)), k: Math.min(6500, Math.max(2700, +p.k || 3500)), i: Math.min(3, Math.max(0.2, +p.i || 1)) }; };
   const okLp = p => p && isFinite(p.x) && isFinite(p.y) ? { x: Math.min(1, Math.max(0, +p.x)), y: Math.min(1, Math.max(0, +p.y)), i: Math.min(2.5, Math.max(0.3, +p.i || 1)) } : { x: 0.3, y: 0.15, i: 1 };
-  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); s.lp = okLp(s.lp); s.sp = okSp(s.sp); s.adj = okAdj(s.adj); s.hd = okHd(s.hd); s.wl = ['all', 'auto', 'none'].includes(s.wl) ? s.wl : 'all'; if (s.hd.m === 'file' && !PH.hdrReady()) s.hd.m = 'studio'; return s; });
+  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); s.lp = okLp(s.lp); s.sp = okSp(s.sp); s.adj = okAdj(s.adj); s.hd = okHd(s.hd); s.wl = ['all', 'auto', 'none'].includes(s.wl) ? s.wl : 'all'; if (s.hd.m === 'file' && !PH.hdrReady()) s.hd.m = 'studio'; s.rm = !!s.rm; s.bg = PS.okBg(s.bg); return s; });
   const keep = () => store.set('bqr-photo-sc', { four, sc });
   if (!photoPoses.has(v)) photoPoses.set(v, []);
   const poses = photoPoses.get(v);
   const now = poseOf(v);
   if (!four || !poses[0]) poses[0] = now;                     // одна сцена — всегда вид, который сейчас на экране
+  sc.forEach((s, i) => { if (s.view === 'cur' && PS.PRESETS[s.pz] && (!four || !poses[i])) { const d = v.renderer.domElement; poses[i] = PS.presetPose(v, s.pz, d.width / d.height || 1.6); } });   // окно открыли снова — ракурс пресета под эту модель
   const poseFor = i => poses[i] || (poses[i] = now);
   // ---- двери, ящики и стены — свои в каждом окне; 3D-вид и соседние окна не меняются
   if (!photoState.has(v)) photoState.set(v, { ks: [], hide: [] });
@@ -4423,7 +4415,7 @@ async function openPhotoRender() {
   const ksOf = i => own.ks[i] || (own.ks[i] = doorsNow()), hideOf = i => own.hide[i] || (own.hide[i] = new Set());
   const rooms = v.roomParts();
   const hidden = i => sc[i].wl === 'none' ? new Set(rooms) : hideOf(i);
-  const inShot = i => fn => v.withShot({ ks: ksOf(i), hide: hidden(i), auto: sc[i].wl === 'auto' ? () => PH.photoCam(v, sc[i].view, ar(), poseFor(i)) : null }, fn);
+  const inShot = i => fn => PS.withSet(v, { rm: sc[i].rm && !rooms.length, bg: sc[i].bg }, () => v.withShot({ ks: ksOf(i), hide: hidden(i), auto: sc[i].wl === 'auto' ? () => PH.photoCam(v, sc[i].view, ar(), poseFor(i)) : null }, fn));
   let sig = null, urls = [], got = [];
   const raw = [], nrms = [], posts = [];                       // обработка: исходный рендер, карта поверхностей, настройки
   const opt = o => Object.entries(o).map(([k, x]) => `<option value="${k}">${x.name}</option>`).join('');
@@ -4431,6 +4423,7 @@ async function openPhotoRender() {
     <div class="mhead"><b>Рендер</b><span class="ph-q">${Object.entries(PHOTO_Q).map(([k, o]) => `<button data-q="${k}" title="${o.w} px — ${o.hint}">${o.name}</button>`).join('')}</span>
       <span class="sp"></span><button class="ph-min" title="Свернуть: рендер продолжится, а вы пользуйтесь 3D просмотром">—</button><button class="ph-full" title="Развернуть во весь экран">⛶</button><button class="ph-x" title="Закрыть">✕</button></div>
     <div class="ph-set">
+      <span class="ph-ps" role="group" aria-label="Пресет"><span class="muted">Пресет</span>${Object.entries(PS.PRESETS).map(([k, p]) => `<button type="button" data-pz="${k}" title="${p.hint}. Потом всё можно поменять вручную" aria-pressed="false">${p.name}</button>`).join('')}</span>
       <span class="ph-n"><button data-n="1">1 сцена</button><button data-n="4">4 сцены</button></span>
       <label><span>Свет</span><select class="ph-light">${opt(LIGHTS)}</select></label>
       <label class="ph-lil" hidden><span>Сила</span><input type="range" class="ph-li" min="0.3" max="2.5" step="0.1"><b class="ph-liv"></b></label>
@@ -4445,6 +4438,8 @@ async function openPhotoRender() {
       <label class="ph-hdo" hidden><span>Поворот</span><input type="range" class="ph-hr" min="-180" max="180" step="5"><b class="ph-hrv"></b></label>
       <label><span>Вид</span><select class="ph-v">${opt(VIEWS)}</select></label>
       <label class="ph-wl" title="Стены, пол и потолок в кадре выбранной сцены" hidden><span>Стены</span><select class="ph-ws"><option value="all">Показывать</option><option value="auto">Скрывать мешающие</option><option value="none">Скрыть все</option></select></label>
+      <label class="ph-rml" title="В модели нет своих стен: поставить изделие в простую комнату с полом и стенами" hidden><input type="checkbox" class="ph-rm"><span>Комната</span></label>
+      <label title="Фон картинки там, где нет изделия и комнаты"><span>Фон</span><select class="ph-bg">${opt(PS.BGS)}</select></label>
       <button class="ph-wb" type="button" title="Скрыть или показать каждую стену отдельно. Ещё проще — нажмите на стену на картинке" aria-expanded="false" hidden>Выбрать стены</button>
       <button class="ph-open" title="Открыть все фасады и выдвинуть ящики в выбранном окне. Один фасад или ящик — нажмите на него на картинке" hidden>Открыть фасады и ящики</button>
       <button class="ph-take" title="Запомнить для выбранной сцены вид, который сейчас на экране">Взять вид с экрана</button>
@@ -4609,6 +4604,8 @@ async function openPhotoRender() {
     el('.ph-awv').textContent = s.adj.w ? (s.adj.w > 0 ? 'теплее ' : 'холоднее ') + Math.abs(s.adj.w) : '0';
     m.querySelectorAll('.ph-n button').forEach(b => b.classList.toggle('on', (b.dataset.n === '4') === four));
     view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('on', four && +c.dataset.i === cur));
+    el('.ph-rml').hidden = !!rooms.length; el('.ph-rm').checked = s.rm; el('.ph-bg').value = s.bg;
+    m.querySelectorAll('.ph-ps button').forEach(b => { const on = PS.presetOn(s, b.dataset.pz, !!rooms.length); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     r0sync(); openSync(); wallSync();
   };
   // ---- фасады и ящики прямо в окне рендера: общая кнопка и нажатие на картинку
@@ -4677,7 +4674,7 @@ async function openPhotoRender() {
   let raf = 0, pend = null;
   const orbit = (i, dYaw, dPitch, zoom, pan) => {
     poses[i] = inShot(i)(() => orbitPose(v, sc[i].view, poseFor(i), ar(), dYaw, dPitch, zoom, pan));
-    if (sc[i].view !== 'cur') { sc[i].view = 'cur'; keep(); if (i === cur) sync(); }
+    if (sc[i].view !== 'cur' || sc[i].pz) { sc[i].view = 'cur'; sc[i].pz = ''; keep(); if (i === cur) sync(); }
     pend = i;
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pend != null) preview(pend); pend = null; });
   };
@@ -4752,6 +4749,14 @@ async function openPhotoRender() {
   }
 
   m.querySelectorAll('.ph-n button').forEach(b => b.onclick = () => { if (sig) return; four = b.dataset.n === '4'; keep(); build(); });
+  // пресет: свет, фон, ракурс с объективом, стены и коррекция — для выбранной сцены; двери и ящики не трогает
+  m.querySelectorAll('.ph-ps button').forEach(b => b.onclick = () => {
+    if (sig) return; const s = sc[cur], k = b.dataset.pz, P = PS.presetSet(v, k, !!rooms.length);
+    Object.assign(s, P, { hd: okHd(P.hd), adj: okAdj(P.adj), sp: { ...s.sp, on: false }, pz: k }); hideOf(cur).clear();
+    poses[cur] = PS.presetPose(v, k, ar()); changed(true); adjShow(); placeAll();
+  });
+  el('.ph-rm').onchange = e => { sc[cur].rm = e.target.checked; changed(true); };
+  el('.ph-bg').onchange = e => { sc[cur].bg = e.target.value; changed(true); };
   el('.ph-light').onchange = e => { sc[cur].light = e.target.value; changed(); };
   el('.ph-li').oninput = e => { sc[cur].lp.i = +e.target.value; el('.ph-liv').textContent = '×' + (+e.target.value).toFixed(1); keep(); stale(); placeSun(cur); };
   el('.ph-k').oninput = e => { sc[cur].k = +e.target.value; changed(); };
@@ -4769,8 +4774,8 @@ async function openPhotoRender() {
   el('.ph-hr').oninput = e => { sc[cur].hd.r = +e.target.value; el('.ph-hrv').textContent = e.target.value + '°'; keep(); stale(); };
   for (const [c, k] of [['.ph-ae', 'ev'], ['.ph-ac', 'c'], ['.ph-aw', 'w']]) el(c).oninput = e => { sc[cur].adj[k] = +e.target.value; keep(); sync(); adjShow(); };
   el('.ph-a0').onclick = () => { sc[cur].adj = okAdj(); keep(); sync(); adjShow(); };
-  el('.ph-v').onchange = e => { sc[cur].view = e.target.value; changed(true); };
-  el('.ph-take').onclick = () => { poses[cur] = poseOf(v); if (run[cur]) run[cur].clear(); own.ks[cur] = doorsNow(); sc[cur].view = 'cur'; changed(true); };
+  el('.ph-v').onchange = e => { sc[cur].view = e.target.value; sc[cur].pz = ''; changed(true); };
+  el('.ph-take').onclick = () => { poses[cur] = poseOf(v); if (run[cur]) run[cur].clear(); own.ks[cur] = doorsNow(); sc[cur].view = 'cur'; sc[cur].pz = ''; changed(true); };
 
   const base = ((model && model.name) || 'model').replace(/[^\wа-яёА-ЯЁ .-]+/gi, '_') + ' — рендер';
   const down = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
@@ -4808,7 +4813,7 @@ async function openPhotoRender() {
         if (four) view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('now', +c.dataset.i === i));
         const s = sc[i];
         try { nrms[i] = photoNormals(v, s.view, poseFor(i), 1600, inShot(i)); } catch (x) { console.warn('normals', x); }
-        let res; try { res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, hdri: s.hd, kelvin: s.k, view: s.view, pose: poseFor(i), within: inShot(i), denoise: dn,
+        let res; try { res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: s.bg || LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, hdri: s.hd, kelvin: s.k, view: s.view, pose: poseFor(i), within: inShot(i), denoise: dn,
           onCanvas: cv => { cv.className = 'ph-img'; put(i, cv); },
           onProgress: (k, n, _pt, phase) => {
             bar.style.width = ((j + k) / ids.length * 100).toFixed(1) + '%';

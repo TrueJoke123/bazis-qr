@@ -2,7 +2,8 @@
 // Правило для листовых (ЛДСП/МДФ/ХДФ): точное совпадение названия декора и толщины — берём эту цену,
 // иначе — средняя цена за м² такого материала той же толщины. Фурнитура/крепёж: точное совпадение
 // (по артикулу или полному названию), иначе «не найдено» — цену можно вписать руками (запоминается).
-import { edgesOf, fmt, esc, safeUrl, kitOpen } from './model.js';
+import { edgesOf, fmt, esc, safeUrl } from './model.js';
+import { hwTotals, HW_TITLES } from './hwset.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
 
 const SITE_NAME = { profikz: 'profikz.kz', mebelschik: 'mebelschik.kz' };
@@ -85,12 +86,11 @@ export function smetaRows(model) {
     r.len += e.len / 1000; edges.set(k, r);
   }
   for (const r of edges.values()) rows.push({ kind: 'edge', key: 'edge:' + r.mat + '|' + r.t, name: r.mat + (r.t && !/мм/i.test(r.mat) ? ' ' + fmt(r.t) + ' мм' : ''), mat: r.mat, t: r.t, len: r.len });
-  const cnt = (arr, group) => {
-    const m = new Map(); for (const f of kitOpen(arr)) m.set(f.name, (m.get(f.name) || 0) + f.q);
-    for (const [nm, q] of m) { const s = splitName(nm); if (!hasLetters(s.title)) continue; rows.push({ kind: 'item', group, key: 'item:' + nm, name: s.title || nm, art: s.art, qty: q, unit: 'шт' }); }
+  const cnt = (top, group) => {                             // разбивка — как выбрано в спецификации и сборке
+    for (const { name: nm, q } of hwTotals(model, top)) { const s = splitName(nm); if (!hasLetters(s.title)) continue; rows.push({ kind: 'item', group, key: 'item:' + nm, name: s.title || nm, art: s.art, qty: q, unit: 'шт' }); }
   };
-  cnt(model.furn || [], 'Фурнитура');
-  cnt((model.fasteners || []).filter(f => !f.buy), 'Крепёж');
+  cnt('b', HW_TITLES.b);
+  cnt('f', HW_TITLES.f);
   return rows;
 }
 
@@ -246,7 +246,7 @@ export function renderSmeta(root, model, { toast } = {}) {
   const draw = () => {
     if (!alive()) return;
     const groups = [['Листовые материалы', rows.filter(r => r.kind === 'sheet')], ['Кромка', rows.filter(r => r.kind === 'edge')],
-      ...['Прочие материалы', 'Фурнитура', 'Крепёж'].map(g => [g, rows.filter(r => r.kind === 'item' && r.group === g)])].filter(g => g[1].length);
+      ...['Прочие материалы', HW_TITLES.b, HW_TITLES.f].map(g => [g, rows.filter(r => r.kind === 'item' && r.group === g)])].filter(g => g[1].length);
     let total = 0, missing = 0;
     let h = `<div class="dochead"><h1>Смета</h1><button id="smUpd" ${busy ? 'disabled' : ''} title="Заново взять цены с сайтов (иначе — из памяти, сутки)">${busy ? 'Ищу цены…' : '↻ Обновить цены'}</button><button onclick="print()">Печать</button></div>
       <p class="muted">${esc(model.name || '')}${model.order ? ' · ' + esc(model.order) : ''} · цены: profikz.kz, mebelschik.kz · <span id="smProg">${esc(progText)}</span></p>

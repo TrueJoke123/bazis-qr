@@ -1,8 +1,9 @@
 // «Материалы»: замена картинки материала и направления рисунка прямо в 3D.
-// Состояние: { t: { id: { u — data URL, n — имя, a — высота/ширина, c — средний цвет } }, r: { ключ: { t, g, q, w } } }
+// Состояние: { t: { id: { u — data URL (или l — номер в «Библиотеке», js/texlib.js: картинка в модель не пишется), n — имя, a — высота/ширина, c — средний цвет } }, r: { ключ: { t, g, q, w } } }
 // Ключи: m:<материал> — всё изделие, b:<блок>|<материал> — один шкаф, p:<номер> — одна деталь (k — её имя).
 // t: id картинки, '@материал' — как у другого материала модели, '' — как в Базисе; g: 1 — горизонтально, 2 — вертикально, 0 — как в Базисе;
 // q: 1 — повернуть ещё на 90°; w — ширина картинки в мм. Чего нет у детали, берётся у блока, потом у материала.
+import { libUrl, loadLib, findLib, watchThumbs } from './texlib.js';
 const load = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('картинка не открылась')); im.src = src; });
 const enc = (cv, q) => { const u = cv.toDataURL('image/webp', q); return u.startsWith('data:image/webp') ? u : cv.toDataURL('image/jpeg', q); };
 export async function shrink(src, max, q) {
@@ -21,7 +22,7 @@ export async function pack(state, limit) {
   const out = { t: Object.fromEntries(ids.map(id => [id, state.t[id]])), r };
   if (limit == null || JSON.stringify(out).length <= limit) return out;
   for (const [m, q] of [[768, 0.7], [512, 0.65], [384, 0.6], [256, 0.55], [192, 0.5], [128, 0.45]]) {
-    const t = {}; for (const id of ids) t[id] = { ...state.t[id], u: (await shrink(state.t[id].u, m, q)).u };
+    const t = {}; for (const id of ids) t[id] = state.t[id].l ? state.t[id] : { ...state.t[id], u: (await shrink(state.t[id].u, m, q)).u };
     const s = { t, r }; if (JSON.stringify(s).length <= limit) return s;
   }
   throw new Error('слишком много картинок для одной модели');
@@ -37,12 +38,12 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
   const parts = viewer.items.map((it, i) => ({ p: it.part, i })).filter(x => !x.p.buy && x.p.mat), byMat = new Map();
   for (const x of parts) { if (!byMat.has(x.p.mat)) byMat.set(x.p.mat, []); byMat.get(x.p.mat).push(x); }
   const names = [...byMat.keys()].sort((a, b) => byMat.get(b).length - byMat.get(a).length);
-  let mat = null, scope = '', sel = null, mine = [], multi = null;   // multi — выбранные детали (Set) в режиме «Выбрать несколько»
+  let mat = null, scope = '', sel = null, mine = [], multi = null, src = 'loc', LIB = null, libErr = false, grp = '', find = '', eye = null;   // multi — выбранные детали (Set) в режиме «Выбрать несколько»
   const box = document.createElement('div'); box.id = 'texPanel'; box.className = 'objpanel glass tex'; host.appendChild(box);
   box.innerHTML = '<div class="oph"><button class="btn ghost icon" data-a="back" title="Все материалы" hidden>‹</button><b>Материалы</b><span class="sp"></span><button class="btn ghost icon" data-a="x" title="Закрыть">✕</button></div><div class="tex-b"></div><input type="file" accept="image/*" multiple hidden>';
   const body = box.querySelector('.tex-b'), file = box.querySelector('input[type=file]'), back = box.querySelector('[data-a=back]');
   const info = m => (model.mats || {})[m] || {};
-  const bg = (t, m) => { const x = t && t[0] !== '@' ? S.t[t] || mine.find(y => y.id === t) : null; if (x) return `background-image:url(${x.u})`; const i = info(t ? t.slice(1) : m); return i.tex ? `background-image:url(${esc(i.tex)})` : `background-color:${esc(i.c || viewer.flatOf(t ? t.slice(1) : m) || '#ccc')}`; };
+  const bg = (t, m) => { const x = t && t[0] !== '@' ? S.t[t] || mine.find(y => y.id === t) : null; if (x) return `background-image:url(${x.l ? libUrl(x.l, 'thumb') : x.u})`; const i = info(t ? t.slice(1) : m); return i.tex ? `background-image:url(${esc(i.tex)})` : `background-color:${esc(i.c || viewer.flatOf(t ? t.slice(1) : m) || '#ccc')}`; };
   const effOf = ({ p, i }) => ({ ...S.r['m:' + p.mat], ...S.r[`b:${p.block || ''}|${p.mat}`], ...S.r['p:' + i] });
   // У выбранных деталей всё может быть разным: t = null, g = -1 — ничего не отмечено
   const effMulti = () => { const a = [...multi].map(effOf), all = f => a.every(r => f(r) === f(a[0])), t = r => r.t || '', g = r => r.g || 0;
@@ -79,7 +80,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     const L = byMat.get(mat), R = eff(), own1 = multi ? [...multi].some(x => S.r['p:' + x.i]) : S.r[scope];
     const bl = [...new Set(L.map(x => x.p.block || ''))].filter(Boolean);
     const opt = (v, t) => `<option value="${esc(v)}" ${v === scope ? 'selected' : ''}>${esc(t)}</option>`;
-    const own2 = Object.entries(S.t).map(([id, x]) => ({ id, ...x })), pics = [...mine, ...own2.filter(x => !mine.some(y => y.id === x.id))];
+    const own2 = Object.entries(S.t).filter(([, x]) => !x.l).map(([id, x]) => ({ id, ...x })), pics = [...mine, ...own2.filter(x => !mine.some(y => y.id === x.id))];
     const mapOf = (t, m) => !!((t && t[0] !== '@') || info(t ? t.slice(1) : m).tex), hasMap = multi ? [...multi].some(x => mapOf(effOf(x).t, x.p.mat)) : mapOf(R.t, mat), pic = R.t && R.t[0] !== '@' && S.t[R.t];
     const tile = (t, n, del) => `<div class="tex-t ${(R.t === null ? null : R.t || '') === t ? 'on' : ''}"><button data-t="${esc(t)}" title="${esc(n)}"><i style="${bg(t, mat)}"></i><span>${esc(n)}</span></button>${del ? `<button class="del" data-del="${esc(t)}" title="Удалить картинку" aria-label="Удалить картинку">✕</button>` : ''}</div>`;
     const dir = (g, t) => `<button data-g="${g}" class="${(R.g || 0) === g ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>${t}</button>`;
@@ -87,15 +88,30 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
       <label class="tex-f"><span>Где менять</span><select data-s>${opt('m:' + mat, `Всё изделие (${L.length} дет.)`)}${sel ? opt('p:' + sel.i, 'Только деталь: ' + (sel.p.label || sel.p.name || '№ ' + sel.p.n)) : ''}${bl.map(b => opt(`b:${b}|${mat}`, 'Блок: ' + b)).join('')}</select></label>
       ${sel ? '' : '<p class="hint">Чтобы поменять одну деталь, нажмите на неё в 3D.</p>'}
       ${manyBtn}`}
-      <h4>Картинка</h4><div class="tex-g">${tile('', 'Как в Базисе')}<div class="tex-t add"><button data-a="add"><i>＋</i><span>Добавить картинку</span></button></div>${pics.map(x => tile(x.id, x.n, true)).join('')}</div>
+      <h4>Картинка</h4><div class="tex-s" role="group" aria-label="Откуда взять картинку"><button data-src="loc" class="${src === 'loc' ? 'on' : ''}" aria-pressed="${src === 'loc'}">Локально</button><button data-src="lib" class="${src === 'lib' ? 'on' : ''}" aria-pressed="${src === 'lib'}">Библиотека</button></div>
+      ${src === 'lib' ? libHtml(tile, pic) : `<div class="tex-g">${tile('', 'Как в Базисе')}<div class="tex-t add"><button data-a="add"><i>＋</i><span>Загрузить с компьютера</span></button></div>${pics.map(x => tile(x.id, x.n, true)).join('')}</div>`}
       ${names.length > 1 || multi ? `<details ${R.t && R.t[0] === '@' ? 'open' : ''}><summary>Материалы этой модели</summary><div class="tex-g">${names.filter(m => multi || m !== mat).map(m => tile('@' + m, m)).join('')}</div></details>` : ''}
       <h4>Направление рисунка</h4><div class="tex-d">${dir(2, '↕ Вертикально')}${dir(1, '↔ Горизонтально')}${dir(0, 'Как в Базисе')}<button data-a="rot" class="${R.q ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>⟳ Повернуть на 90°</button></div>
       ${hasMap ? '' : '<p class="hint">У этого материала нет картинки, только цвет. Добавьте картинку, тогда заработает и направление.</p>'}
       ${pic ? `<label class="tex-f"><span>Ширина картинки, мм</span><input type="number" min="20" max="10000" step="10" data-w value="${Math.round(R.w || 1000)}"></label><input type="range" min="50" max="4000" step="10" data-w value="${Math.round(R.w || 1000)}"><p class="hint tex-sz">Меньше число — мельче рисунок.</p>` : ''}
       ${own1 ? '<button class="btn ghost" data-a="undo">Вернуть как было</button>' : ''}
       <p class="hint">${own ? 'Сохраняется в модели: клиент увидит это по ссылке.' : 'Сохраняется только в этом браузере.'} В спецификации, смете и раскрое остаётся материал из Базиса.</p>`;
+    if (src === 'lib') libDraw();
     body.scrollTop = keep;
   };
+  // ---- «Библиотека»: группы, поиск, плитки; картинка берётся с сайта, в модель пишется только её номер
+  const libHtml = (tile, pic) => libErr ? '<p class="hint">Библиотека не открылась. Проверьте интернет.</p><button class="btn ghost" data-a="lib">Повторить</button>' : !LIB ? '<p class="hint">Открываю библиотеку…</p>'
+    : `<input type="search" class="tex-q" placeholder="Найти: дуб, мрамор, серый…" aria-label="Поиск в библиотеке" value="${esc(find)}"><div class="tex-gr">${[{ id: '', n: 'Все' }, ...LIB.groups].map(g => `<button data-gr="${g.id}">${esc(g.n)}</button>`).join('')}</div>
+      <div class="tex-g">${tile('', 'Как в Базисе')}${pic && pic.l ? tile(eff().t, pic.n) : ''}</div><div class="tex-g tex-l"></div>`;
+  const libDraw = () => {
+    const el = body.querySelector('.tex-l'); if (!el) { if (!LIB && !libErr) libGet(); return; }
+    const l = findLib(LIB, grp, find), on = eff().t; if (eye) eye.disconnect();
+    body.querySelectorAll('[data-gr]').forEach(b => { const x = !find.trim() && b.dataset.gr === grp; b.classList.toggle('on', x); b.setAttribute('aria-pressed', String(x)); });
+    el.innerHTML = l.map(x => `<div class="tex-t ${on === 'l:' + x.id ? 'on' : ''}"><button data-lib="${x.id}" title="${esc(x.n)}"><i data-th="${x.id}" style="background-color:${esc(x.c)}"></i><span>${esc(x.n)}</span></button></div>`).join('') || '<p class="hint">Ничего не найдено.</p>';
+    eye = watchThumbs(body, el);
+  };
+  const libGet = () => { libErr = false; loadLib().then(L => { LIB = L; }, () => { libErr = true; }).then(() => { if (box.isConnected && src === 'lib' && mat && (!multi || multi.size)) edit(); }); };
+  const useLib = id => { const x = LIB && LIB.items.find(y => y.id === id); if (!x) return; S.t['l:' + id] = { l: id, n: x.n, a: x.a || 1, c: x.c }; put({ t: 'l:' + id, w: x.w || 1000 }); edit(); };
   const open = (m, p) => { endMany(); mat = m; sel = p || null; scope = p ? 'p:' + p.i : 'm:' + m; body.scrollTop = 0; edit(); };
   const addFiles = async fs => {
     const im = [...fs].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|gif)$/i.test(f.name)); if (!im.length) { toast('Нужна картинка: JPG, PNG или WEBP'); return; }
@@ -110,7 +126,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
         mine.unshift(it); last = it; await lib('readwrite', s => s.put(it)).catch(() => {});
       } catch (e) { toast(f.name + ': ' + (e.message || e)); } finally { URL.revokeObjectURL(url); }
     }
-    if (last && mat && box.isConnected) use(last.id);
+    src = 'loc'; if (last && mat && box.isConnected) use(last.id);
   };
   const use = t => {
     const x = t && t[0] !== '@' && mine.find(y => y.id === t); if (x) S.t[t] = { u: x.u, n: x.n, a: x.a, c: x.c };
@@ -130,6 +146,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.a === 'x') close(); else if (d.a === 'back') list(); else if (d.m) open(names[+d.m]);
     else if (d.a === 'add') file.click(); else if (d.t != null) use(d.t);
+    else if (d.src) { src = d.src; edit(); } else if (d.lib) useLib(d.lib); else if (d.gr != null) { grp = d.gr; find = ''; const q = body.querySelector('.tex-q'); if (q) q.value = ''; libDraw(); } else if (d.a === 'lib') { libErr = false; edit(); }
     else if (d.del) drop(d.del);
     else if (d.g) { put({ g: +d.g }); edit(); } else if (d.a === 'rot') { put({ q: eff().q ? 0 : 1 }); edit(); }
     else if (d.a === 'many') many();
@@ -139,6 +156,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     else if (d.a === 'clear') { S.r = {}; commit(); list(); }
   });
   box.addEventListener('input', e => {
+    if (e.target.classList.contains('tex-q')) { find = e.target.value; libDraw(); return; }
     if (e.target === file || e.target.dataset.w == null) return; const v = +e.target.value; if (!(v >= 20 && v <= 10000)) return;
     body.querySelectorAll('[data-w]').forEach(x => { if (x !== e.target) x.value = v; }); put({ w: v });
     const x = mine.find(y => y.id === eff().t); if (x) { x.w = v; lib('readwrite', s => s.put(x)).catch(() => {}); }

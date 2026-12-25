@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { matColor, rL, hardware, hwList } from './model.js';
+import { matColor, rL, hardware } from './model.js';
+import { hwPlaced } from './hwset.js';
+import { libUrl } from './texlib.js';
 import { ViewCube } from './viewcube.js';
 import { prepareSurface } from './geom.js';
 import { wallLegs, hideLegs } from './roomwalls.js';
@@ -1232,8 +1234,8 @@ export class Viewer {
       if (r.t && r.t[0] === '@') {
         const src = this.items.find(x => x.part.mat === r.t.slice(1) && !x.part.buy), so = src && (src.o0 || { map: src.map, flat: src.flat, op: src.baseOp, r: src.mesh.material.roughness, m: src.mesh.material.metalness, e: src.mesh.material.envMapIntensity });
         if (so) { info = mats[r.t.slice(1)]; map = so.map; flat = so.flat; look = so; }
-      } else if (r.t && T[r.t] && /^data:image\/(webp|jpeg|png);base64,/.test(T[r.t].u || '')) {
-        const x = T[r.t], w = Math.min(10000, Math.max(20, +r.w || 1000)); info = { tex: x.u, tw: w, th: w * (x.a > 0 ? x.a : 1) };
+      } else if (r.t && T[r.t] && (T[r.t].l ? libUrl(T[r.t].l) : /^data:image\/(webp|jpeg|png);base64,/.test(T[r.t].u || ''))) {   // своя картинка или из «Библиотеки»
+        const x = T[r.t], w = Math.min(10000, Math.max(20, +r.w || 1000)); info = { tex: x.l ? libUrl(x.l) : x.u, tw: w, th: w * (x.a > 0 ? x.a : 1) };
         map = this._texFor(r.t, info); flat = /^#[0-9a-f]{6}$/i.test(x.c || '') ? x.c : '#cccccc'; look = { op: 1, r: 0.65, m: 0, e: 0.4 };
       }
       const tall = ((info && (info.th || info.ph)) || 0) >= ((info && (info.tw || info.pw)) || 0), g = r.g || p.grain;
@@ -1250,7 +1252,7 @@ export class Viewer {
   // Размер картинки меняют ползунком: одна текстура на картинку и размер, лишние не копим
   _texFor(id, info) {
     const C = this._ownTex || (this._ownTex = new Map()), key = id + '|' + info.tw; if (C.has(key)) return C.get(key);
-    let t = [...C].find(([k]) => k.startsWith(id + '|')); t = t ? t[1].clone() : this._texOf(info);
+    let t = [...C].find(([k, x]) => x && x.image && k.startsWith(id + '|')); t = t ? t[1].clone() : this._texOf(info);
     t.repeat.set(1 / info.tw, 1 / info.th); if (t.image) t.needsUpdate = true; C.set(key, t); return t;
   }
   matName(p) { const st = this._matSt; if (!st) return ''; const it = this.items.find(x => x.part === p), i = this.items.indexOf(it), r = { ...st.r['m:' + p.mat], ...st.r[`b:${p.block || ''}|${p.mat}`], ...st.r['p:' + i] }; return !r.t ? '' : r.t[0] === '@' ? r.t.slice(1) : (st.t[r.t] || {}).n || ''; }
@@ -2755,9 +2757,9 @@ export class Viewer {
   shotIso(blocks, size = 1400, ratio = 0.95, opts = {}) {
     const cam = this.camera.position.clone().sub(this.controls.target).normalize().toArray();
     const skip = this.docSkip || new Set();                  // детали, которых по свойствам Базиса нет в документации
-    const units = hwList(this.docModel || this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
+    const units = hwPlaced(this.docModel || this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
     const fmk = opts.open || opts.tip ? this.facadeMarks() : [];
-    const legOwner = new Map(units.filter(u => u.kind === 'furn').map(u => [u.fi, u.block]));
+    const legOwner = new Map(units.flatMap(u => [...(u.hf || []), ...(u.kind === 'furn' ? [u.fi] : [])].map(i => [i, u.block])));
     const ownBlocks = new Set((this.model.own || []).map(p => p.block));
     const keep = { hf: this.hideFacades, sf: this.showFurn, dark: this.dark, real: this.realistic, bs: this.buildState };
     const fm = this.fast;
@@ -2766,7 +2768,7 @@ export class Viewer {
       const room = new Set(this.items.filter(it => it.cat === 'room' || skip.has(it.part)).map(it => it.part));
       const grp = opts.groups && opts.groups.get(b);
       const mine = grp ? grp.units : units.filter(u => !b || u.block === b);
-      const furnIds = new Set(mine.filter(u => u.kind === 'furn').map(u => u.fi)), fastIds = new Set(mine.filter(u => u.kind === 'fast').map(u => u.fi).concat(mine.filter(u => u.fsi != null).map(u => u.fsi)));
+      const furnIds = new Set(mine.flatMap(u => [...(u.kind === 'furn' ? [u.fi] : []), ...(u.hf || [])])), fastIds = new Set(mine.flatMap(u => [...(u.kind === 'fast' ? [u.fi] : []), ...(u.fsi != null ? [u.fsi] : []), ...(u.hs || [])]));
       const bw = mode === 'xline', m0 = b || bw ? mode : mode === 'line' ? 'line' : 'color', m = bw ? 'xray' : m0;   // xline — как «Прозрачный», но белым с чёрными линиями
       if (grp) for (const it of this.items) if (!it.part.buy && !grp.parts.has(it.part)) room.add(it.part);
       this.hidden = room; this.block = grp ? '' : b; this.dark = false; this.realistic = false; this.glow = false; this.buildState = null;
