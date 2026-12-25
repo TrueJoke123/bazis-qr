@@ -3340,6 +3340,7 @@ async function adminPage(view) {
       <div class="stat"><b data-cnt="src">${models.length - models.filter(isP100).length} / ${models.filter(isP100).length}</b><span>Базис / PRO100</span></div>
       ${sizes ? `<div class="stat"><b data-cnt="size">${fmtBytes(allBytes)}</b><span>вес всех файлов</span></div>` : ''}
     </div>
+    <div id="admSupa" class="supa" hidden></div>
     <p class="admnew"${newU.size + newM.size ? '' : ' hidden'}><span>Новое с прошлого захода подсвечено зелёным — исчезает, когда откроете.</span> <button class="btn sm" id="admSeenAll" type="button">Всё просмотрено</button></p>
     ${days.length ? `<details class="vdays"><summary>Заходы по дням</summary><div class="vtable">${days.map(s => `<div><span>${new Date(s.day).toLocaleDateString('ru-RU')}</span><b>${num(s.total)}</b><small>${num(s.uniq)} уник.</small></div>`).join('')}</div></details>` : '<p class="muted">Посещений пока нет.</p>'}
     <div class="sw admsw"><button data-view="users" class="on">Пользователи (${users.length})${plus(newU.size, 'u')}</button><button data-view="models">Все модели (<span class="cnt" data-cnt="m">${models.length}</span>)${plus(newM.size, 'm')}</button><button data-view="black">Чёрный список (<span class="cnt" data-cnt="blk">${users.filter(u => u.blocked).length}</span>)</button><button data-view="support">Поддержка</button><button data-view="upd">История обновлений</button><button data-view="msg">Сообщения и техработы</button><button data-view="err">Анализ ошибок<em class="plusn bad" id="anCnt"></em></button><button data-view="att">Посещаемость</button><button data-view="svc">Сервисы</button></div>
@@ -3396,6 +3397,7 @@ async function adminPage(view) {
     if (ch.redraw) redraw();
   };
   $('#allGrid').onclick = e => modelCardAction(e, onModel);
+  import('./supausage.js').then(S => S.drawSupa($('#admSupa'), api)).catch(() => { /* расход не обязателен */ });
   $('#admReload').onclick = () => { const b = document.querySelector('.admsw .on'); adminPage(b ? b.dataset.view : 'users'); };
   const markNew = () => params.get('admin') === '1' && document.querySelectorAll('#home .mcard[data-id]').forEach(c => c.classList.toggle('isnew', newM.has(c.dataset.id)));
   new MutationObserver(markNew).observe($('#home'), { childList: true, subtree: true }); markNew();

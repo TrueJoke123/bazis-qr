@@ -2379,3 +2379,9 @@ html.kapp .cbuf-wrap, html.kapp .cbuf-wrap.shut { display: block; } html.kapp .c
 main:has(> #useNote) { display: flex; flex-direction: column; }
 main:has(> #useNote) > .page { flex: 1; min-height: 0; height: auto; }
 @media print { .usenote { display: none !important; } }
+/* Расход Supabase в «Управлении» (js/supausage.js) */
+.supa { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin: 0 0 14px; } .supa[hidden] { display: none; }
+.supa-h { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; align-items: baseline; } .supa-h span, .supa p, .supa small { color: var(--muted); font-size: 13px; } .supa-h .old { color: #e08a00; }
+.supa-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 22px; margin: 10px 0 8px; } .supa-g > div { --k: var(--accent); min-width: 0; } .supa-g .warn { --k: #e08a00; } .supa-g .bad { --k: #e5484d; }
+.supa-g span { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); } .supa-g em { font-style: normal; font-weight: 600; color: var(--k); } .supa-g b { display: block; font-size: 16px; } .supa-g .bad b { color: var(--k); }
+.supa-g i { display: block; height: 7px; border-radius: 7px; background: color-mix(in srgb, var(--muted) 25%, transparent); overflow: hidden; margin: 5px 0 3px; } .supa-g u { display: block; height: 100%; border-radius: 7px; background: var(--k); } .supa p { margin: 0; }

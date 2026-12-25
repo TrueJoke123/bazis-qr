@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src https://bdrgkzucrqnrpjsettpb.supabase.co wss://bdrgkzucrqnrpjsettpb.supabase.co; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Расход Supabase — KONTUR</title>
+</head>
+<body style="background:#0f0d14;color:#f0eef6;font:16px/1.5 system-ui,sans-serif;padding:24px">
+<p id="t">Служебная страница: расширение «Монитор Supabase» передаёт сюда расход для админов.</p>
+<script type="module">
+// Цифры принимаем только от расширения на этой же странице (postMessage из этого окна), не из адреса: чужая ссылка ничего не запишет.
+import * as api from './js/backend.js';
+import { cleanUsage } from './js/supausage.js';
+let busy = false, done = false;
+const say = (ok, text) => { document.getElementById('t').textContent = text; postMessage({ konturUsage: 'reply', ok, text }, location.origin); };
+addEventListener('message', async e => {
+  if (e.source !== window || e.origin !== location.origin || !e.data || e.data.konturUsage !== 'put' || busy || done) return;
+  busy = true;
+  try {
+    const u = cleanUsage(e.data.u), me = u && await api.myProfile();
+    if (!u) say(false, 'Цифры не подошли.');
+    else if (!me || me.role !== 'admin') say(false, 'Войдите на kontur-3d.asia под админом.');
+    else { await api.setSetting('supa_usage', u); done = true; say(true, 'Цифры переданы, их видят все админы в «Управлении».'); }
+  } catch (x) { say(false, 'Сайт не принял цифры: ' + (x.message || x)); }
+  busy = false;
+});
+postMessage({ konturUsage: 'ready' }, location.origin);
+</script>
+</body>
+</html>
