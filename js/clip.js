@@ -68,7 +68,8 @@ export class ClipScene {
       vec3 srgb(vec3 c){ c = clamp(c, 0.0, 1.0); return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308)))); }
       void main(){ vec4 p = texture2D(t, vUv); float a = clamp(p.a, 0.0, 1.0); vec3 c = a > 0.001 ? srgb(neutral(p.rgb / a)) : vec3(0.0); gl_FragColor = vec4(mix(srgb(bg), c, a), 1.0); }`, { t: { value: null }, bg: { value: this.bg }, e: { value: 1.18 * this.ev } });
     // фасады и ящики: открываем только те, что умеют; прежнее положение вернём
-    this.movers = [...(v.movers || []), ...(v.manual || [])]; this.k0 = this.movers.map(m => m.k);
+    this.movers = [...(v.movers || []), ...(v.manual || [])]; this.k0 = this.movers.map(m => m.k); this.hide = o.hide || new Set();
+    if (o.ks) { for (const m of this.movers) m.k = o.ks.get(m) || 0; this.place(); } this.kIn = this.movers.map(m => m.k);   // двери — как в выбранном окне рендера
     const fw = cam.getWorldDirection(new THREE.Vector3()), far = Math.max(span * 0.2, c.clone().sub(cam.position).dot(fw));   // куда смотрит камера: точка на луче напротив изделия
     this.pose = this.toPose(cam, cam.position.clone().addScaledVector(fw, far));
   }
@@ -104,7 +105,7 @@ export class ClipScene {
     this.doors(s.doors, t);
     if (v.autoRoom) { V.position.copy(cam.position); V.quaternion.copy(cam.quaternion); v.controls.target.copy(p.c); V.updateMatrixWorld(true); v.updateRoomOcclusion(); }
     v.scene.updateMatrixWorld(true);
-    for (const m of this.parts) { const q = m.userData.src; let on = true; for (let o = q; o; o = o.parent) if (!o.visible) { on = false; break; } m.visible = on; if (on) { m.geometry = q.geometry; m.matrix.copy(q.matrixWorld); m.matrixWorld.copy(q.matrixWorld); } }
+    for (const m of this.parts) { const q = m.userData.src; let on = true; for (let o = q; o; o = o.parent) if (!o.visible) { on = false; break; } if (on && q.userData.item && this.hide.has(q.userData.item.part)) on = false; m.visible = on; if (on) { m.geometry = q.geometry; m.matrix.copy(q.matrixWorld); m.matrixWorld.copy(q.matrixWorld); } }
     if (v.autoRoom) { V.position.copy(keep[0]); V.quaternion.copy(keep[1]); v.controls.target.copy(keep[2]); V.updateMatrixWorld(true); v.updateRoomOcclusion(); }
     const r = this.r, D = this.span * 3, X = new THREE.Vector3(-this.dir.z, 0, this.dir.x).normalize(), Y = new THREE.Vector3().crossVectors(this.dir, X), n = passes;
     r.setRenderTarget(this.acc); r.clear(); this.addQ.u.t.value = this.rt.texture; this.addQ.u.k.value = 1 / n;
@@ -157,7 +158,7 @@ export async function openClip(v, o, { toast = () => {}, name = 'KONTUR', esc = 
   const close = () => { if (busy) { stop = true; return setTimeout(close, 60); } cancelAnimationFrame(raf); back(); document.removeEventListener('keydown', key, true); m.remove(); C.dispose(); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); if (!busy) close(); } };
   document.addEventListener('keydown', key, true); $('.cl-x').onclick = close;
-  m.querySelector('.cl-set').oninput = e => { const k = e.target.dataset.c; if (!k) return; s[k] = k === 'sec' ? Math.min(60, Math.max(3, +e.target.value || 10)) : k === 'dist' ? +e.target.value : e.target.value; if (k === 'bg') { C.bg.set(s.bg); if (C.L.dark) C.bg.multiplyScalar(0.06); } if (k === 'doors' && s.doors === 'no') { C.movers.forEach((q, i) => { q.k = C.k0[i]; }); C.place(); } if (k === 'move') { free = { th: 0, ph: 0 }; if (s.move === 'points') play = false; else play = true; } keep(); ui(); };
+  m.querySelector('.cl-set').oninput = e => { const k = e.target.dataset.c; if (!k) return; s[k] = k === 'sec' ? Math.min(60, Math.max(3, +e.target.value || 10)) : k === 'dist' ? +e.target.value : e.target.value; if (k === 'bg') { C.bg.set(s.bg); if (C.L.dark) C.bg.multiplyScalar(0.06); } if (k === 'doors' && s.doors === 'no') { C.movers.forEach((q, i) => { q.k = C.kIn[i]; }); C.place(); } if (k === 'move') { free = { th: 0, ph: 0 }; if (s.move === 'points') play = false; else play = true; } keep(); ui(); };
   T.oninput = () => { t = +T.value; play = false; ui(); };
   let dr = null; const box = $('.cl-view');
   box.onpointerdown = e => { if (busy || url) return; dr = [e.clientX, e.clientY]; try { box.setPointerCapture(e.pointerId); } catch { /* палец убрали */ } };

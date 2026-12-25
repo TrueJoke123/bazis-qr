@@ -1,11 +1,12 @@
 // Ручная раскладка в «Раскрое»: что пользователь передвинул, отложил в буфер, какие листы добавил, удалил или
 // повернул, каким деталям поменял размер. Живёт рядом с моделью: localStorage bqr-cut-plan:<модель>, у владельца —
 // ещё и models.review.cut (тогда по QR-коду с листа на телефоне открывается та же раскладка).
-// План: { ts, m: { материал: { b: [{ L, W, d, u: [[id, x, y, r]] }], f: [id в буфере] } }, size: { id: [L, W] }, flip: { 'материал|лист': 1 }, c: настройки }
+// План: { ts, m: { материал: { b: [{ L, W, d, u: [[id, x, y, r]] }], f: [id в буфере] } }, size: { id: [L, W] }, flip: { 'материал|лист': 1 },
+// grain: { id: 'L' | 'W' } — текстура вдоль длины или ширины детали, c: настройки }
 const CORE = ['L', 'W', 'kerf', 'trim', 'rot', 'off', 'size', 'mrot', 'prot', 'dir', 'sdir'];
 export const coreOf = c => Object.fromEntries(CORE.map(k => [k, c[k]]));
-export const empty = () => ({ ts: 0, m: {}, size: {}, flip: {} });
-const norm = p => ({ ...empty(), ...(p || {}), m: { ...((p || {}).m || {}) }, size: { ...((p || {}).size || {}) }, flip: { ...((p || {}).flip || {}) } });
+export const empty = () => ({ ts: 0, m: {}, size: {}, flip: {}, grain: {} });
+const norm = p => ({ ...empty(), ...(p || {}), m: { ...((p || {}).m || {}) }, size: { ...((p || {}).size || {}) }, flip: { ...((p || {}).flip || {}) }, grain: { ...((p || {}).grain || {}) } });
 export function loadPlan(key, server) {
   let own = null; try { own = JSON.parse(localStorage.getItem(key)); } catch { /* приватный режим */ }
   const s = server && typeof server === 'object' && server.m ? server : null;
@@ -14,7 +15,7 @@ export function loadPlan(key, server) {
 export function storePlan(key, plan) {
   try { localStorage.setItem(key, JSON.stringify(plan)); } catch { /* полно */ }
 }
-export const isPlain = p => !Object.keys(p.m).length && !Object.keys(p.size).length && !Object.keys(p.flip).length;
+export const isPlain = p => !Object.keys(p.m).length && !Object.keys(p.size).length && !Object.keys(p.flip).length && !Object.keys(p.grain || {}).length;
 
 /* ---------- деталь другого размера: контур, вырезы, отверстия и пазы сдвигаются вместе с краем, а не растягиваются ---------- */
 export function resized(p, L, W) {

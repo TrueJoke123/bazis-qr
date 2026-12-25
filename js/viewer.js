@@ -847,7 +847,11 @@ export class Viewer {
   moverDur(m) { return (m.type === 'door' ? 1500 : 1150) / (this.openSpeed || 1) / (m.spd || 1); }
   setOpen(on) {
     this.opened = on;
-    for (const m of this.manual) if (on || m.k > 0 || this.moverOpen(m)) this.animMover(m, on ? 1 : 0, 0);   // и заданные вручную
+    for (const [m, to, delay] of this.openPlan(on)) if (on || !m.manual || m.k > 0 || this.moverOpen(m)) this.animMover(m, to, delay);
+  }
+  // Порядок открывания всего: [движение, куда, задержка мс]
+  openPlan(on) {
+    const plan = this.manual.map(m => [m, on ? 1 : 0, 0]);   // и заданные вручную
     const doors = this.movers.filter(m => m.type === 'door'), boxes = this.movers.filter(m => m.type !== 'door');
     const cen = m => { if (!m._c) { const b = new THREE.Box3(); for (const it of m.items) b.union(it.box); m._c = b.getCenter(new THREE.Vector3()); } return m._c; };
     const cols = new Map();
@@ -858,21 +862,59 @@ export class Viewer {
     const sp = this.openSpeed || 1;
     // при открытии: сначала двери, потом ящики; при закрытии — наоборот
     const dStart = on ? 0 : 0, bStart = on && doors.length ? 500 / sp : 0;
-    doors.forEach((m, i) => this.animMover(m, on ? 1 : 0, (on ? dStart : (boxes.length ? 700 / sp : 0)) + Math.min(i * 90, 900) / sp));
+    doors.forEach((m, i) => plan.push([m, on ? 1 : 0, (on ? dStart : (boxes.length ? 700 / sp : 0)) + Math.min(i * 90, 900) / sp]));
     for (const col of cols.values()) {
       col.sort((a, b) => on ? cen(a).y - cen(b).y : cen(b).y - cen(a).y);
-      col.forEach((m, i) => this.animMover(m, on ? 1 : 0, (on ? bStart : 0) + i * this.moverDur(m) * 0.55));
+      col.forEach((m, i) => plan.push([m, on ? 1 : 0, (on ? bStart : 0) + i * this.moverDur(m) * 0.55]));
     }
+    return plan;
   }
   toggleMover(m) { if (m) this.animMover(m, m.k > 0.5 ? 0 : 1, 0); }
-  // Окно рендера: что под точкой кадра (доли 0…1) у камеры cam — фасад или ящик открыть / закрыть
-  moverAt(x, y, cam) {
+  // Окно рендера: что под точкой кадра (доли 0…1) у камеры cam — { mover } фасада или ящика, { room } — деталь помещения.
+  // Сам 3D-вид не меняется: двери каждого окна живут в самом окне (withShot).
+  shotHit(x, y, cam) {
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), cam);
     const hit = ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false)[0], it = hit && hit.object.userData.item;
-    if (!it) return false;
-    if (it.mover) { this.toggleMover(it.mover); return true; }
-    const f = this.manualInfo(it.part); if (!f || !f.front) return false;
-    this.setManual(it.part, { open: true }); return true;
+    if (!it) return null;
+    if (it.cat === 'room') return { room: it.part };
+    if (it.mover) return { mover: it.mover };
+    const f = this.manualInfo(it.part); if (!f || !f.front) return null;
+    this.setManual(it.part, { open: false });                // движение для фасада без анимации Базиса: создаём закрытым
+    const m = this._frontRoot(it).mover; if (!m) return null;
+    this.tweens = this.tweens.filter(t => t.mover !== m); m.k = 0;
+    return { mover: m };
+  }
+  // Детали помещения: стены, пол, потолок и мелочь на них
+  roomParts() { return this.items.filter(it => it.cat === 'room' && this._roomBase(it)).map(it => it.part); }
+  _roomBase(it) { const p = it.part; return !this.hidden.has(p) && (p.buy ? this.showFurn && !this.block : !this.block || p.block === this.block); }
+  // Кадр со своими дверями и стенами: o.ks — Map(движение → 0…1), o.hide — спрятанные детали помещения,
+  // o.auto() — камера кадра: спрятать то, что загораживает изделие от неё; без неё стены видны. После fn всё как было.
+  withShot(o, fn) {
+    if (this.buildState) return fn();
+    const kWas = [], vis = [], its = new Set(), cam = this.camera, tgt = this.controls.target;
+    const put = () => { for (const it of its) { this.placeItem(it); it.obj.updateMatrixWorld(true); } if (its.size && this.fast) this.fast.place(); };
+    if (o.ks) for (const m of [...this.movers, ...this.manual]) { const k = o.ks.get(m) || 0; if (Math.abs(k - m.k) > 1e-6) { kWas.push([m, m.k]); m.k = k; for (const it of this.moverItems(m)) its.add(it); } }
+    const next = this._legNext;
+    try {
+      put();
+      let occ = null, legs = null;
+      const c = o.auto && o.auto();
+      if (c) {
+        const p = cam.position.clone(), t = tgt.clone();
+        try { cam.position.copy(c.position); tgt.copy(c.position).addScaledVector(c.getWorldDirection(new THREE.Vector3()), 1000); occ = this.computeOccludedRoom(); legs = this._legNext; }
+        finally { cam.position.copy(p); tgt.copy(t); this._legNext = next; }
+      }
+      for (const it of this.items) if (it.cat === 'room') {
+        vis.push([it, it.obj.visible]);
+        it.obj.visible = this._roomBase(it) && !(o.hide && o.hide.has(it.part)) && !(occ && occ.has(it.part));
+        if (it._legs) hideLegs(it, legs && legs.get(it) || 0);
+      }
+      return fn();
+    } finally {
+      for (const [m, k] of kWas) m.k = k;
+      put(); if (its.size && this.fast) this.fast.dirty = true;
+      for (const [it, on] of vis) { it.obj.visible = on; if (it._legs) hideLegs(it, this.autoRoom && this._legHide && this._legHide.get(it) || 0); }
+    }
   }
   // ---- «Обзор»: габариты блока, открыть двери/ящики одного блока, облёт блока камерой
   blockBoxOf(b) {

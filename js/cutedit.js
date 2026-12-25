@@ -1,10 +1,10 @@
 // Раскладка руками в «Раскрое»: детали двигаются по листу, между листами одного материала и в «Буфер» справа.
 // Мышь — потянуть; палец — подержать 0,35 с и потянуть. R во время переноса — поворот. Щелчок — поворот на месте,
-// правая кнопка или долгое нажатие — меню: размер, поворот, в буфер. Сами изменения делает cutting.js (ops).
+// правая кнопка или долгое нажатие (на карте, в буфере и в списке деталей) — меню: размер, текстура, поворот, в буфер. Сами изменения делает cutting.js (ops).
 import { esc, fmtL } from './model.js';
 import { spot } from './cutplan.js';
 
-const KEY = 'bqr-cbuf';
+const KEY = 'bqr-cbuf', KEYW = 'bqr-cbuf-w', W0 = 176, WMIN = 120;
 const phone = () => matchMedia('(max-width: 900px)').matches || document.documentElement.classList.contains('kapp');
 let shutPhone = true, bufY = 0;                          // на телефоне буфер открывается кнопкой и между перерисовками помнит себя
 let live = null;                                        // обработчики клавиш — только у последней отрисовки
@@ -17,7 +17,9 @@ export function initCutEdit(wrap, { res, ops, say }) {
   const all = res.flatMap(r => r.buf.map(it => ({ r, it }))), box = document.createElement('aside'), host = document.createElement('div');
   box.className = 'cbuf noprint'; box.setAttribute('aria-label', 'Буфер');
   const max = Math.max(1, ...all.map(x => Math.max(x.it.L, x.it.W)));
-  const card = ({ r, it }) => { const k = 118 / max, w = Math.max(16, it.L * k), h = Math.max(10, it.W * k); return `<button type="button" class="cbuf-i" data-pid="${esc(it.id)}" title="Потяните на лист. Щелчок — действия"><i style="width:${w.toFixed(0)}px;height:${h.toFixed(0)}px;background:${r.color}"></i><small><b>№${esc(it.p.n ?? '')}</b> ${fmtL(it.L)}×${fmtL(it.W)}${it.p.name ? `<br>${esc(String(it.p.name).split(/\r?\n/)[0].slice(0, 40))}` : ''}</small></button>`; };
+  let width = W0; try { width = +localStorage.getItem(KEYW) || W0; } catch { /* приватный режим */ }
+  const mini = it => { const k = Math.max(60, width - 58) / max; return { w: Math.max(16, it.L * k), h: Math.max(10, it.W * k) }; };
+  const card = ({ r, it }) => { const { w, h } = mini(it); return `<button type="button" class="cbuf-i" data-pid="${esc(it.id)}" title="Потяните на лист. Щелчок — действия"><i style="width:${w.toFixed(0)}px;height:${h.toFixed(0)}px;background:${r.color}"></i><small><b>№${esc(it.p.n ?? '')}</b> ${fmtL(it.L)}×${fmtL(it.W)}${it.gr ? ` <i class="cut-gr">${it.gr === 'L' ? '⇔' : '⇕'}</i>` : ''}${it.p.name ? `<br>${esc(String(it.p.name).split(/\r?\n/)[0].slice(0, 40))}` : ''}</small></button>`; };
   box.innerHTML = `<div class="cbuf-h"><button type="button" class="snav-x" aria-label="Свернуть или показать буфер"></button><b>Буфер</b><i>${all.length || ''}</i></div>
     <div class="cbuf-l">${all.length ? `<button type="button" class="cbuf-all">Разложить на свободные места</button>${res.filter(r => r.buf.length).map(r => `<div class="cbuf-g">${esc(r.k)}</div>${r.buf.map(it => card({ r, it })).join('')}`).join('')}` : '<p>Перетащите сюда деталь с карты, чтобы отложить её, а потом положить куда нужно.</p>'}</div>`;
   host.className = 'cbuf-wrap';
@@ -29,15 +31,41 @@ export function initCutEdit(wrap, { res, ops, say }) {
   box.querySelector('.snav-x').onclick = () => { const v = !isShut(); shut(v); if (phone()) shutPhone = v; else try { localStorage.setItem(KEY, v ? '0' : '1'); } catch { /* приватный режим */ } };
   const allB = box.querySelector('.cbuf-all'); if (allB) allB.onclick = () => ops.put(all.map(x => x.it.id));
 
+  // ---------- ширина колонки: тянется за левый край, как «Страницы» — за правый ----------
+  const grip = document.createElement('div'); grip.className = 'cbuf-r'; grip.tabIndex = 0; grip.title = 'Потяните, чтобы изменить ширину колонки. Двойной щелчок — обычная ширина';
+  grip.setAttribute('role', 'separator'); grip.setAttribute('aria-orientation', 'vertical'); grip.setAttribute('aria-label', 'Ширина колонки «Буфер»'); box.append(grip);
+  const lim = v => Math.round(Math.max(WMIN, Math.min(phone() ? innerWidth - 56 : Math.max(W0, Math.min(560, innerWidth * 0.45)), v)));
+  const setW = v => { width = lim(v); host.style.setProperty('--cbw', width + 'px'); grip.setAttribute('aria-valuenow', width); box.querySelectorAll('.cbuf-i').forEach(b => { const it = byId.get(b.dataset.pid), i = b.querySelector('i'), z = it && mini(it); if (z) { i.style.width = z.w.toFixed(0) + 'px'; i.style.height = z.h.toFixed(0) + 'px'; } }); };
+  const saveW = () => { try { if (width === W0) localStorage.removeItem(KEYW); else localStorage.setItem(KEYW, width); } catch { /* приватный режим */ } };
+  const keepAt = fn => {                                   // карты меняют размер вместе с колонкой — то же место остаётся перед глазами
+    const el = [...sc.querySelectorAll('.sc-sheet')].find(s => s.getBoundingClientRect().bottom > innerHeight / 2); if (!el || phone()) return fn();
+    const a = el.getBoundingClientRect(), y = Math.max(a.top, innerHeight / 2), f = a.height ? (y - a.top) / a.height : 0; fn();
+    requestAnimationFrame(() => requestAnimationFrame(() => { const q = el.getBoundingClientRect(), d = q.top + q.height * f - y; if (Math.abs(d) > 1) scroller().scrollTop += d; }));
+  };
+  setW(width);
+  grip.addEventListener('pointerdown', e => {
+    if (e.button) return; e.preventDefault(); e.stopPropagation(); const x0 = e.clientX, w0 = box.offsetWidth; let x = x0, raf = 0;
+    grip.setPointerCapture(e.pointerId); host.classList.add('sizing');
+    const mv = ev => { x = ev.clientX; if (!raf) raf = requestAnimationFrame(() => { raf = 0; setW(w0 - x + x0); }); };
+    const up = () => { cancelAnimationFrame(raf); host.classList.remove('sizing'); grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); if (x !== x0) { keepAt(() => setW(w0 - x + x0)); saveW(); } };
+    grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+  grip.addEventListener('dblclick', () => { keepAt(() => setW(W0)); saveW(); });
+  grip.addEventListener('keydown', e => { const d = e.key === 'ArrowLeft' ? 16 : e.key === 'ArrowRight' ? -16 : 0; if (!d) return; e.preventDefault(); keepAt(() => setW(width + d)); saveW(); });
+
   // ---------- меню детали ----------
-  let menu = null; const closeMenu = () => { if (menu) menu.remove(); menu = null; };
+  let menu = null, menuId = ''; const closeMenu = () => { if (menu) menu.remove(); menu = null; };
   function openMenu(id, x, y) {
-    closeMenu(); const it = byId.get(id); if (!it) return; const inBuf = all.some(a => a.it.id === id);
+    if (menu && menuId === id) return;                    // долгое нажатие и contextmenu на телефоне приходят парой
+    closeMenu(); const it = byId.get(id); if (!it) return; menuId = id; const inBuf = all.some(a => a.it.id === id), twins = [...byId.values()].filter(x => x.k === it.k && x.L === it.L && x.W === it.W && (x.p.name || '') === (it.p.name || '')).map(x => x.id);
     menu = document.createElement('div'); menu.className = 'cut-menu noprint'; menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', 'Действия с деталью');
     menu.innerHTML = `<b>№${esc(it.p.n ?? '')} ${esc(String(it.p.name || '').split(/\r?\n/)[0].slice(0, 60))}</b>
       <form><label>Длина <input name="L" type="number" min="10" max="6000" step="0.1" value="${+it.L.toFixed(2)}"></label><label>Ширина <input name="W" type="number" min="10" max="6000" step="0.1" value="${+it.W.toFixed(2)}"></label><button class="primary">Изменить размер</button></form>
       ${it.p._was ? `<button type="button" data-a="was">Вернуть ${fmtL(it.p0.L)}×${fmtL(it.p0.W)}</button>` : ''}
-      ${inBuf ? '<button type="button" data-a="put">Положить на свободное место</button>' : '<button type="button" data-a="turn">Повернуть на 90°</button><button type="button" data-a="buf">Отложить в буфер</button>'}`;
+      <div class="cut-gm" role="group" aria-label="Направление текстуры"><span>Текстура</span>
+        <button type="button" data-g="L" aria-pressed="${it.g === 'L'}" title="Текстура вдоль длины ${fmtL(it.L)}">⇔ вдоль длины</button><button type="button" data-g="W" aria-pressed="${it.g === 'W'}" title="Текстура вдоль ширины ${fmtL(it.W)}">⇕ вдоль ширины</button>
+        ${twins.length > 1 ? `<label><input type="checkbox" name="all"> для всех одинаковых (${twins.length})</label>` : ''}${it.gr ? '<button type="button" data-g="">Вернуть как в модели</button>' : ''}</div>
+      ${inBuf ? '<button type="button" data-a="put">Положить на свободное место</button>' : (it.gr ? '' : '<button type="button" data-a="turn">Повернуть на 90°</button>') + '<button type="button" data-a="buf">Отложить в буфер</button>'}`;
     document.body.append(menu);
     const r = menu.getBoundingClientRect(); menu.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, x)) + 'px'; menu.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, y)) + 'px';
     menu.querySelector('form').onsubmit = e => {
@@ -46,6 +74,7 @@ export function initCutEdit(wrap, { res, ops, say }) {
       if (Math.abs(L - it.L) < 0.05 && Math.abs(W - it.W) < 0.05) return closeMenu();
       closeMenu(); ops.size(id, L, W);
     };
+    menu.querySelector('.cut-gm').onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; const ch = menu.querySelector('[name=all]'), ids = ch && ch.checked ? twins : [id]; closeMenu(); ops.grain(ids, b.dataset.g); };
     menu.onclick = e => { const a = e.target.dataset.a; if (!a) return; closeMenu(); if (a === 'was') ops.size(id, it.p0.L, it.p0.W); else if (a === 'put') ops.put([id]); else if (a === 'turn') ops.turn(id); else ops.toBuf(id); };
     if (!phone()) menu.querySelector('input').select();
   }
@@ -54,6 +83,7 @@ export function initCutEdit(wrap, { res, ops, say }) {
   // ---------- перенос ----------
   let D = null, skip = 0;                                // skip — после переноса браузер ещё пришлёт щелчок
   const partAt = t => { const g = t.closest && t.closest('.sc.cut .cut-svg g[data-pid], .cbuf-i[data-pid]'); return g && host.contains(g) && !g.closest('.snav') ? g : null; };
+  const rowAt = t => { const r = t.closest && t.closest('.sc.cut .cut-list tr[data-row]'); return r && host.contains(r) && !r.closest('.snav') ? r : null; };   // строка списка справа от карты
   const scroller = () => { for (let p = host.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p; return document.scrollingElement; };
   const mm = (svg, x, y) => { const m = svg.getScreenCTM(); if (!m) return null; const p = new DOMPoint(x, y).matrixTransform(m.inverse()); return { x: p.x - cfg.trim, y: p.y - cfg.trim, k: Math.hypot(m.a, m.b) }; };
   const dims = () => D.r ? [D.it.W, D.it.L] : [D.it.L, D.it.W];
@@ -73,6 +103,7 @@ export function initCutEdit(wrap, { res, ops, say }) {
     box.classList.toggle('drop', inBuf); D.to = inBuf ? { buf: true } : null; if (D.pv) { D.pv.remove(); D.pv = null; } D.el.classList.remove('no', 'hide');
     if (!svg || svg.closest('.snav')) return;
     if (svg.dataset.k !== D.it.k) { D.el.classList.add('no'); D.to = { other: true }; return; }
+    const nr = ops.need(D.it.id, svg.dataset.k, +svg.dataset.i); if (nr !== null && nr !== D.r) { D.r = nr; [D.gx, D.gy] = [D.gy, D.gx]; return show(); }   // текстура задана — деталь ложится только так
     const q = mm(svg, D.x, D.y); if (!q) return; D.k = q.k;
     const r = res.find(z => z.k === D.it.k), b = r.bins[+svg.dataset.i], [uw, uh] = ops.area(b), l = ops.listOf(D.it.k, +svg.dataset.i, D.it.id);
     const p = spot(l, q.x - w * D.gx, q.y - h * D.gy, w, h, uw, uh, cfg.kerf, 12 / q.k);
@@ -106,6 +137,11 @@ export function initCutEdit(wrap, { res, ops, say }) {
     const touch = e.pointerType !== 'mouse'; D = { g, it, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch, id: e.pointerId, on: false };
     if (touch) { const d = D; D.t = setTimeout(() => { if (D === d) { d.held = true; begin(); } }, 350); }
   });
+  // список деталей: долгое нажатие пальцем
+  let R = null; const rowOff = () => { if (R) clearTimeout(R.t); R = null; };
+  host.addEventListener('pointerdown', e => { rowOff(); const r = !edit() && e.pointerType !== 'mouse' && e.isPrimary && rowAt(e.target); if (!r) return; const x = e.clientX, y = e.clientY; R = { x, y, t: setTimeout(() => { R = null; skip = performance.now() + 1500; openMenu(r.dataset.row, x - 120, y + 12); }, 450) }; });
+  document.addEventListener('pointermove', e => { if (R && Math.hypot(e.clientX - R.x, e.clientY - R.y) > 9) rowOff(); }, sig);
+  for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, rowOff, sig);
   document.addEventListener('pointermove', e => {
     if (!D || e.pointerId !== D.id) return; const far = Math.hypot(e.clientX - D.x0, e.clientY - D.y0); D.x = e.clientX; D.y = e.clientY;
     if (D.on) { if (far > 6) D.far = true; D.dirty = true; return; }
@@ -121,13 +157,13 @@ export function initCutEdit(wrap, { res, ops, say }) {
   document.addEventListener('keydown', e => {
     if (!document.contains(host)) return live && live.abort();
     if (e.key === 'Escape' && (menu || D)) { closeMenu(); end(false); e.stopPropagation(); return; }
-    if (D && D.on && /^[rкRК]$/.test(e.key)) { e.preventDefault(); D.r = !D.r; [D.gx, D.gy] = [D.gy, D.gx]; show(); return; }
+    if (D && D.on && /^[rкRК]$/.test(e.key)) { e.preventDefault(); if (D.it.gr) return say('У детали задано направление текстуры'); D.r = !D.r; [D.gx, D.gy] = [D.gy, D.gx]; show(); return; }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.code === 'KeyZ') && !edit() && host.offsetParent && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); ops.undo(); }
   }, { capture: true, ...sig });
-  host.addEventListener('contextmenu', e => { if (edit()) return; const g = partAt(e.target); if (!g) return; e.preventDefault(); if (D && D.touch) return; openMenu(g.dataset.pid, e.clientX + 4, e.clientY + 4); });
+  host.addEventListener('contextmenu', e => { if (edit()) return; const row = rowAt(e.target); if (row) { e.preventDefault(); rowOff(); if (e.pointerType === 'touch') skip = performance.now() + 1500; return openMenu(row.dataset.row, e.clientX - 120, e.clientY + 8); } const g = partAt(e.target); if (!g) return; e.preventDefault(); if (D && D.touch) return; openMenu(g.dataset.pid, e.clientX + 4, e.clientY + 4); });
   host.addEventListener('click', e => {
     if (edit()) return;
-    if (performance.now() < skip) { if (partAt(e.target)) { e.preventDefault(); e.stopPropagation(); } return; }
+    if (performance.now() < skip) { if (partAt(e.target) || rowAt(e.target)) { skip = 0; e.preventDefault(); e.stopPropagation(); } return; }
     const z = e.target.closest('.sc.cut .cut-sz'); if (z && !z.closest('.snav')) return openMenu(z.dataset.id, e.clientX - 120, e.clientY + 12);
     const g = partAt(e.target); if (!g) return;
     if (g.classList.contains('cbuf-i')) openMenu(g.dataset.pid, e.clientX - 200, e.clientY + 8); else ops.turn(g.dataset.pid);

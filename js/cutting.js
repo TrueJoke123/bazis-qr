@@ -6,7 +6,7 @@ import { esc, fmtL, edgesOf, buildLoops, inPoly } from './model.js';
 import { initAnnotations } from './annotate.js';
 import { initSheetZoom } from './sheetzoom.js';
 import { initSheetNav } from './sheetnav.js';
-import { isCurved } from './drawing.js';
+import { isCurved, hasGrain } from './drawing.js';
 import { cutSections } from './sections.js';
 import { isRoom, logoHtml, qrSvg } from './sheets.js';
 import { placer } from './cnc.js';
@@ -16,7 +16,7 @@ import { initCutEdit } from './cutedit.js';
 
 const DEF = { L: 2800, W: 2070, kerf: 4, trim: 10, rot: true, off: [], size: {}, mrot: {}, prot: {}, dir: 'both', sdir: {}, vis: {} };
 // Вид карт кроя
-const VIS = { fill: 'mat', color: '#dbeafe', mc: {}, line: '#333333', lw: 2.5, ld: '', text: '#111111', scr: 'diag', scrC: '#c7c7c7', scrB: '#ffffff', off: 'back', offC: '#86b892', offB: '#f1faf3', edge: 'stripe', edgeC: '#c4101f', edgeW: 1, en: 'name', qr: 'yes' };
+const VIS = { fill: 'mat', color: '#dbeafe', mc: {}, line: '#333333', lw: 2.5, ld: '', text: '#111111', scr: 'diag', scrC: '#c7c7c7', scrB: '#ffffff', off: 'back', offC: '#86b892', offB: '#f1faf3', edge: 'stripe', edgeC: '#c4101f', edgeW: 1, en: 'name', qr: 'yes', tex: 'set' };
 const HATCH = [['diag', 'Косая ╱'], ['back', 'Косая ╲'], ['cross', 'Сетка'], ['hor', 'Горизонтальная'], ['ver', 'Вертикальная'], ['dots', 'Точки'], ['none', 'Без штриховки']];
 const hatch = (id, type, col, bg) => { const l = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="6"/>`;
   return `<pattern id="${id}" width="40" height="40" patternUnits="userSpaceOnUse"${/diag|cross/.test(type) ? ' patternTransform="rotate(45)"' : type === 'back' ? ' patternTransform="rotate(-45)"' : ''}><rect width="40" height="40" fill="${bg}"/>${type === 'none' ? '' : type === 'dots' ? `<circle cx="20" cy="20" r="5" fill="${col}"/>` : type === 'hor' ? l(0, 20, 40, 20) : l(20, 0, 20, 40) + (type === 'cross' ? l(0, 20, 40, 20) : '')}</pattern>`; };
@@ -59,7 +59,12 @@ function place(bin, n) {
 export { edgeSides };
 export const pidOf = p => `${p.n ?? ''}|${p.L}|${p.W}|${p.t}`;
 // Положения детали: ручной поворот (cfg.prot) важнее общих настроек
-const orients = (it, cfg, k) => {
+// Направление текстуры: у листа она идёт вдоль длинной стороны, у детали 'L' — вдоль длины, 'W' — вдоль ширины.
+// it.gr — задано пользователем (деталь ложится только так), it.g — вместе с направлением из Базиса.
+const natGrain = p => hasGrain(p) ? ((p.grain === 1) === longXOf(p) ? 'L' : 'W') : '';
+const needR = (it, L, W) => it.gr ? (it.gr === 'W') !== (L < W) : null;
+const orients = (it, cfg, k, SL, SW) => {
+  const g = needR(it, SL, SW); if (g !== null) return [g ? [it.W + k, it.L + k, true] : [it.L + k, it.W + k, false]];
   const w = it.L + k, h = it.W + k, f = cfg.prot && cfg.prot[it.pid || pidOf(it.p)];
   if (f === true) return [[h, w, true]];
   if (f === false) return [[w, h, false]];
@@ -81,7 +86,7 @@ function nest1(items, cfg, SL, SW, mode) {
   const bins = [], big = [];
   const list = items.slice().sort((a, b) => b.L * b.W - a.L * a.W || b.L - a.L);
   for (const it of list) {
-    const fit = c => orients(it, c, k).filter(([w, h]) => w <= uw + k && h <= uh + k);
+    const fit = c => orients(it, c, k, SL, SW).filter(([w, h]) => w <= uw + k && h <= uh + k);
     let os = fit(cfg); if (!os.length) os = fit({ ...cfg, prot: {} });   // ручной поворот не влезает — как было
     if (!os.length) { big.push(it); continue; }
     let pos = null, bin = null;
@@ -100,7 +105,7 @@ function strips(items, cfg, SL, SW, across) {
   const bins = [], big = [];
   const prep = items.map(it => {
     // положения в координатах листа → в координатах полос; в полосе деталь лучше класть длинной стороной вдоль полосы
-    const fit = c => orients(it, c, k).map(([w, h, r]) => across ? [h, w, r] : [w, h, r]).filter(([w, h]) => w <= UW + 1e-6 && h <= UH + 1e-6);
+    const fit = c => orients(it, c, k, SL, SW).map(([w, h, r]) => across ? [h, w, r] : [w, h, r]).filter(([w, h]) => w <= UW + 1e-6 && h <= UH + 1e-6);
     let os = fit(cfg); if (!os.length) os = fit({ ...cfg, prot: {} });
     os.sort((a, b) => a[1] - b[1]);
     return { it, os };
@@ -276,6 +281,12 @@ export function sheetSvg(bin, cfg, color, codes = new Map(), key = '', idx = 0) 
     }
     const num = `№${esc(u.p.n ?? '')}${u.p._was ? '*' : ''}`;
     if (f >= 10) s += `<text x="${cx}" y="${cy - f * 0.15}" font-size="${f.toFixed(0)}">${num}</text><text x="${cx}" y="${cy + f * 0.95}" font-size="${(f * 0.8).toFixed(0)}">${sz}</text>`;
+    const gd = V.tex === 'no' ? '' : u.gr || (V.tex === 'all' ? u.g : '');     // стрелка вдоль текстуры — в нижнем левом углу
+    if (gd) {
+      const hor = (gd === 'L') !== !!u.r, A = Math.min(fs * 2, (hor ? u.w : u.h) * 0.3), a = Math.min(A * 0.3, fs * 0.42, (hor ? u.h : u.w) * 0.24), m = ew + Math.min(fe * 1.1, u.h * 0.12, u.w * 0.12) + 3;
+      const ax = sh ? cx - (hor ? A / 2 : 0) : x + m + (hor ? 0 : a / 2), ay = sh ? cy + f * 1.2 + a / 2 : hor ? y + u.h - m - a / 2 : y + u.h - m - A;
+      if (A >= 10) s += `<path class="cut-tex" transform="translate(${ax.toFixed(1)} ${ay.toFixed(1)})${hor ? '' : ' rotate(90)'}" stroke-width="${(a * 0.2).toFixed(1)}" d="M0 0L${a.toFixed(1)} ${(-a / 2).toFixed(1)}V${(a / 2).toFixed(1)}ZM${A.toFixed(1)} 0l${(-a).toFixed(1)} ${(-a / 2).toFixed(1)}v${a.toFixed(1)}ZM${(a * 0.8).toFixed(1)} 0H${(A - a * 0.8).toFixed(1)}"/>`;
+    }
     const fg = sh ? '' : figOf(u.p);
     if (fg) s += `<rect class="cut-fig" x="${x + ew}" y="${y + ew}" width="${Math.max(0, u.w - 2 * ew)}" height="${Math.max(0, u.h - 2 * ew)}" stroke-width="${ew * 0.8}" stroke-dasharray="${ew * 4} ${ew * 2.5}"/>` +
       (f >= 10 ? `<text class="cut-figt" x="${x + u.w - ew * 2.2}" y="${y + ew * 2 + f * 0.75}" font-size="${(f * 0.75).toFixed(0)}" text-anchor="end">${fg}</text>` : '');
@@ -295,7 +306,7 @@ function visHtml(v) {
     <div class="row"><label>Остатки ${sel('off', HATCH)}</label><label>штрих ${col('offC')}</label><label>фон ${col('offB')}</label></div>
     <div class="row"><label>Обрезки ${sel('scr', HATCH)}</label><label>штрих ${col('scrC')}</label><label>фон ${col('scrB')}</label></div>
     <div class="row"><label>Кромка на деталях ${sel('edge', [['stripe', 'полоса с пунктиром'], ['line', 'сплошная линия'], ['dash', 'штриховая линия'], ['text', 'буква «К»'], ['none', 'не показывать']])}</label><label>цвет ${col('edgeC')}</label><label>ширина ${sel('edgeW', [['0.6', 'узкая'], ['1', 'обычная'], ['1.6', 'широкая']])}</label>
-      <label>название кромки ${sel('en', [['name', 'на детали'], ['code', 'коротко: К1, К2'], ['none', 'только в списке']])}</label><label>QR-коды ${sel('qr', [['yes', 'показывать'], ['no', 'не показывать']])}</label>
+      <label>название кромки ${sel('en', [['name', 'на детали'], ['code', 'коротко: К1, К2'], ['none', 'только в списке']])}</label><label>Стрелки текстуры ${sel('tex', [['set', 'где изменена'], ['all', 'на всех деталях'], ['no', 'не показывать']])}</label><label>QR-коды ${sel('qr', [['yes', 'показывать'], ['no', 'не показывать']])}</label>
       <button data-vr>Вернуть обычный вид</button></div>`;
 }
 const opened = new Set();                              // раскрытые панели — чтобы перерисовка их не закрывала
@@ -315,7 +326,7 @@ export function renderCutting(root, model, meta = {}) {
   const groups = new Map(), byId = new Map(), ix = new Map(), seen = new Map();
   parts.forEach((p0, i) => {
     const key = `${p0.mat || 'Без материала'} · ${fmtL(p0.t)} мм`, pid = pidOf(p0), c = seen.get(pid) || 0; seen.set(pid, c + 1);
-    const id = c ? pid + '#' + c : pid, z = plan.size[id], p = z ? resized(p0, z[0], z[1]) : p0, it = { p, p0, id, pid, k: key, L: p.L, W: p.W };   // длина — вдоль текстуры, как в Базисе
+    const id = c ? pid + '#' + c : pid, z = plan.size[id], p = z ? resized(p0, z[0], z[1]) : p0, it = { p, p0, id, pid, k: key, L: p.L, W: p.W, gr: /^[LW]$/.test(plan.grain[id]) ? plan.grain[id] : '' }; it.g = it.gr || natGrain(p);   // длина — вдоль текстуры, как в Базисе
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(it); byId.set(id, it); ix.set(id, i);
   });
@@ -377,9 +388,10 @@ export function renderCutting(root, model, meta = {}) {
   const pages = [`<section class="sheet sc-sheet">${head(n, 'Раскрой: ' + model.name, subM, `${meta.model3d ? qr('', '3D-модель', meta.model3d) : ''}${qr('pack', 'Все карты кроя')}`)}
     <div class="sc-tabs cut-sum"><h3>Сводка по материалам</h3><table class="sct"><thead><tr><th>Материал</th><th>Лист, мм</th><th>Деталей</th><th>Листов</th><th>Детали, м²</th><th>Использование</th><th>Кромка, м</th><th>Длина реза, м</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="8">Нет деталей для раскроя</td></tr>'}</tbody></table>
     ${edgeHtml}${rest.length ? `<h3>${restT}</h3>${fitsHere ? restCols(rest, Math.max(1, Math.ceil(rest.length / 3))) : `<p class="cut-n">Список остатков — на ${restPages.length > 1 ? `листах 2–${restPages.length + 1}` : 'листе 2'}.</p>`}` : ''}
-    <p class="cut-n">Размеры деталей — ${parts[0] && parts[0]._list ? 'из списка' : 'из Базиса'} (длина × ширина)${resizedN ? `; звёздочкой отмечены детали, размер которых изменён здесь (${resizedN})` : ''}. Криволинейные детали нарисованы по контуру внутри габарита, «фрез.» — с фрезеровкой или пазом. Кромка — толстая полоса с белым пунктиром по стороне детали. Длина реза — сумма резов листа, общий рез соседних деталей считается один раз. Остатки — свободные места от 150 × 150 мм. Проверьте раскрой перед распилом: направление текстуры учитывается только запретом поворота.</p></div>
+    <p class="cut-n">Размеры деталей — ${parts[0] && parts[0]._list ? 'из списка' : 'из Базиса'} (длина × ширина)${resizedN ? `; звёздочкой отмечены детали, размер которых изменён здесь (${resizedN})` : ''}. Криволинейные детали нарисованы по контуру внутри габарита, «фрез.» — с фрезеровкой или пазом. Кромка — толстая полоса с белым пунктиром по стороне детали. Длина реза — сумма резов листа, общий рез соседних деталей считается один раз. Остатки — свободные места от 150 × 150 мм. Проверьте раскрой перед распилом: текстура листа идёт вдоль его длинной стороны; учитывается запретом поворота у материала и направлением, заданным у детали.</p></div>
     ${foot(n)}</section>`];
   for (const l of restPages) { n++; pages.push(`<section class="sheet sc-sheet">${head(n, restT, subM, qr('pack', 'Все карты кроя'))}<div class="sc-tabs cut-sum">${restCols(l, Math.ceil(l.length / 3))}</div>${foot(n)}</section>`); }
+  const texMark = u => { const g = cfg.vis.tex === 'no' ? '' : u.gr || (cfg.vis.tex === 'all' ? u.g : ''); return g ? ` <i class="cut-gr" title="Текстура вдоль ${g === 'L' ? 'длины' : 'ширины'}">${g === 'L' ? '⇔' : '⇕'}</i>` : ''; };
   const hist = HIST.get(pkey) || HIST.set(pkey, []).get(pkey);
   const cards = [];                                    // { r, b, i, n } — для QR и ссылок на лист
   for (const r of res) {
@@ -397,7 +409,7 @@ export function renderCutting(root, model, meta = {}) {
       const used = b.used.reduce((y, u) => y + u.L * u.W, 0) / (b.L * b.W) * 100;
       pages.push(`<section class="sheet sc-sheet" data-ak="${esc(`${r.k} — лист ${i + 1}`)}">${head(n, `${r.k} — лист ${i + 1} из ${of}`, `${subM.replace(/ · крой: [^·]*$/, '')} · крой: ${r.man ? 'ручная раскладка' : dName(b.dir || cfg.dir)} · лист ${b.L}×${b.W} · деталей ${b.used.length} · использование ${f1(used)} %`, qr('s' + (cards.length - 1), 'Этот лист'))}${bar}
       <div class="cut-body${b.used.length > 44 ? ' two' : ''}">${sheetSvg(b, cfg, r.color, codes, r.k, i)}
-        <div class="cut-list" style="--clf:${clF}px"><div class="cut-lt">${chunk(b.used.slice().sort(numCmp), clN).map(part => `<table class="sct"><thead><tr><th>№</th><th>Д × Ш</th><th>Кр.</th><th>Кр., м</th></tr></thead><tbody>${part.map(u => { const fg = figOf(u.p), el = edgeLen(u); return `<tr><td>${esc(u.p.n ?? '')}${fg ? ` <i class="cut-fgm">${fg}</i>` : ''}</td><td class="cut-sz" data-id="${esc(u.id)}" title="${u.p._was ? `Было ${fmtL(u.p._was[0])}×${fmtL(u.p._was[1])}. ` : ''}Нажмите, чтобы изменить размер">${fmtL(u.L)}×${fmtL(u.W)}${u.p._was ? '*' : ''}${u.r ? ' ↻' : ''}</td><td>${edgeCell(u.p, codes)}</td><td>${el ? f2(el / 1000) : ''}</td></tr>`; }).join('')}</tbody></table>`).join('')}</div>
+        <div class="cut-list" style="--clf:${clF}px"><div class="cut-lt">${chunk(b.used.slice().sort(numCmp), clN).map(part => `<table class="sct"><thead><tr><th>№</th><th>Д × Ш</th><th>Кр.</th><th>Кр., м</th></tr></thead><tbody>${part.map(u => { const fg = figOf(u.p), el = edgeLen(u); return `<tr data-row="${esc(u.id)}"><td>${esc(u.p.n ?? '')}${fg ? ` <i class="cut-fgm">${fg}</i>` : ''}</td><td class="cut-sz" data-id="${esc(u.id)}" title="${u.p._was ? `Было ${fmtL(u.p._was[0])}×${fmtL(u.p._was[1])}. ` : ''}Нажмите, чтобы изменить размер или направление текстуры">${fmtL(u.L)}×${fmtL(u.W)}${u.p._was ? '*' : ''}${u.r ? ' ↻' : ''}${texMark(u)}</td><td>${edgeCell(u.p, codes)}</td><td>${el ? f2(el / 1000) : ''}</td></tr>`; }).join('')}</tbody></table>`).join('')}</div>
           <table class="sct cut-tot"><tbody>${mine.length ? mine.map(([e, l]) => `<tr><td colspan="2" class="cut-ek"><b>${codes.get(e)}</b> ${esc(e)} — ${f2(l / 1000)} м</td></tr>`).join('') : ''}<tr><th>Кромка, м</th><td>${f2(b.edge)}</td></tr><tr><th>Длина реза, м</th><td>${f2(b.cut)}</td></tr><tr><th>Остатки, мм</th><td>${offTxt}</td></tr></tbody></table></div></div>
       ${foot(n)}</section>`);
     });
@@ -415,7 +427,7 @@ export function renderCutting(root, model, meta = {}) {
         <label>Обрезка края, мм <input type="number" data-k="trim" value="${cfg.trim}" min="0" max="100" style="width:60px"></label>
         <label class="chk"><input type="checkbox" data-k="rot"${cfg.rot ? ' checked' : ''}> Можно поворачивать детали (для всех)</label>
         <label>Направление кроя <select data-k="dir">${opt(DIRS, cfg.dir)}</select></label></div>
-      <p class="muted" style="margin:4px 0">Щёлкните деталь на карте — она повернётся на 90°. Потяните — переставите на другое место, другой лист или в «Буфер» справа (пальцем: подержите и тяните; во время переноса клавиша R поворачивает). Правая кнопка или долгое нажатие — размер и другие действия.${Object.keys(cfg.prot || {}).length ? ` Повёрнуто вручную: ${Object.keys(cfg.prot).length} — <a href="#" id="cutProtReset">сбросить</a>.` : ''}</p>
+      <p class="muted" style="margin:4px 0">Щёлкните деталь на карте — она повернётся на 90°. Потяните — переставите на другое место, другой лист или в «Буфер» справа (пальцем: подержите и тяните; во время переноса клавиша R поворачивает). Правая кнопка или долгое нажатие (на карте и в списке деталей) — размер, направление текстуры и другие действия.${Object.keys(cfg.prot || {}).length ? ` Повёрнуто вручную: ${Object.keys(cfg.prot).length} — <a href="#" id="cutProtReset">сбросить</a>.` : ''}</p>
       <div class="row cut-au"><label>Конструктор <input type="text" data-au="au" maxlength="80" value="${esc(C.au || '')}" placeholder="Имя — внизу каждого листа"></label>
         ${CTN.map((x, i) => `<span class="ctp"><label>${i ? `Связь ${i + 1}` : 'Связь с конструктором 1'} <select data-au="ctk${x}">${opt(Object.entries(CT).map(([k, v]) => [k, v[0]]), C['ctk' + x])}</select></label><input type="text" data-au="ctv${x}" maxlength="80" value="${esc(C['ctv' + x] || '')}" placeholder="Номер, ник или адрес" aria-label="Связь с конструктором ${i + 1}: номер, ник или адрес"></span>`).join('')}</div>
       <div class="bl">${keys.map(matRow).join('')}</div>
@@ -443,7 +455,7 @@ export function renderCutting(root, model, meta = {}) {
   const pull = (m, id) => { for (const b of m.b) b.u = b.u.filter(u => u[0] !== id); m.f = m.f.filter(x => x !== id); };
   const freeSpot = (m, b, id) => {                      // свободное место на листе по MaxRects
     const [uw, uh] = area(b), it = byId.get(id), K = cfg.kerf, bin = newBin(uw + K, uh + K); for (const u of live(b)) place(bin, { x: u.x, y: u.y, w: u.w + K, h: u.h + K });
-    const f = findPos(bin, [[it.L + K, it.W + K, false], ...(rotOf(it.k) ? [[it.W + K, it.L + K, true]] : [])], 'ss'); return f && [id, r2(f.x), r2(f.y), f.r ? 1 : 0];
+    const f = findPos(bin, it.gr ? orients(it, cfg, K, b.L, b.W) : [[it.L + K, it.W + K, false], ...(rotOf(it.k) ? [[it.W + K, it.L + K, true]] : [])], 'ss'); return f && [id, r2(f.x), r2(f.y), f.r ? 1 : 0];
   };
   const ops = {
     cfg, byId, area, live, undo,
@@ -462,6 +474,7 @@ export function renderCutting(root, model, meta = {}) {
       if (left) say(`Не помещаются в лист: ${left}`); if (left === ids.length) return false;
     }),
     turn: id => {
+      if (byId.get(id).gr) return say('У детали задано направление текстуры — измените его в меню (правая кнопка или долгое нажатие)');
       const k = byId.get(id).k, r = resOf(k), u = r.bins.flatMap(b => b.used).find(x => x.id === id); if (!u) return;
       if (!r.man) return act(() => { cfg.prot[u.pid] = !u.r; });
       const i = r.bins.findIndex(b => b.used.includes(u)), b = r.bins[i], p = spot(b.used.filter(x => x !== u), u.x, u.y, u.h, u.w, ...area(b), cfg.kerf);
@@ -477,6 +490,21 @@ export function renderCutting(root, model, meta = {}) {
       const m = sync(k), i = m.b.findIndex(b => b.u.some(u => u[0] === id)); if (i < 0) return;
       const b = m.b[i], e = b.u.find(u => u[0] === id), p = spot(live(b).filter(u => u.id !== id), e[1], e[2], e[3] ? W : L, e[3] ? L : W, ...area(b), cfg.kerf);
       if (p) { e[1] = r2(p.x); e[2] = r2(p.y); } else { pull(m, id); m.f.push(id); say('С новым размером деталь на листе не помещается — она в буфере'); }
+    }),
+    need: (id, k, i) => { const r = resOf(k), b = r && r.bins[i]; return b ? needR(byId.get(id), b.L, b.W) : null; },
+    // Направление текстуры: g — 'L', 'W' или '' (как в модели). Деталь поворачивается вслед за текстурой листа.
+    grain: (ids, g) => act(() => {
+      const it0 = byId.get(ids[0]), k = it0.k, r = resOf(k), man1 = r && r.man, sh = man1 ? r.bins.map(b => [b.L, b.W]) : [], s = sizeOf(k); sh.push([s.L, s.W]);
+      if (g && !sh.some(([L, W]) => { const q = needR({ gr: g }, L, W), [w, h] = q ? [it0.W, it0.L] : [it0.L, it0.W]; return w <= L - 2 * cfg.trim + 0.05 && h <= W - 2 * cfg.trim + 0.05; })) { say('С таким направлением текстуры деталь на лист не помещается'); return false; }
+      const m = man1 ? sync(k) : null; let out = 0;
+      for (const id of ids) {
+        const it = byId.get(id); if (g) plan.grain[id] = g; else delete plan.grain[id]; it.gr = g; if (!m || !g) continue;
+        const b = m.b.find(x => x.u.some(u => u[0] === id)); if (!b) continue;
+        const e = b.u.find(u => u[0] === id), q = needR(it, b.L, b.W); if (q === !!e[3]) continue;
+        const p = spot(live(b).filter(u => u.id !== id), e[1], e[2], q ? it.W : it.L, q ? it.L : it.W, ...area(b), cfg.kerf);
+        if (p) { e[1] = r2(p.x); e[2] = r2(p.y); e[3] = q ? 1 : 0; } else { pull(m, id); m.f.push(id); out++; }
+      }
+      if (out) say(`Повёрнутые по текстуре на листе не помещаются — в буфере: ${out}`);
     }),
     add: (k, i) => act(() => { const s = sizeOf(k), m = sync(k); m.b.splice(i + 1, 0, { L: s.L, W: s.W, d: cfg.dir, u: [] }); }),
     del: (k, i) => act(() => { const m = sync(k), [b] = m.b.splice(i, 1); m.f.push(...b.u.map(u => u[0])); say(b.u.length ? `Лист удалён, деталей в буфере: ${m.f.length}` : 'Пустой лист удалён'); }),
@@ -521,17 +549,17 @@ export function renderCutting(root, model, meta = {}) {
   if (!only) try { initCutEdit(wrap, { res, ops, say, codes, edgeNames }); } catch (e) { console.warn('cut edit', e); }
 
   // ---------- ссылки для QR: владелец хранит раскладку в модели, у остальных она едет в самой ссылке ----------
-  const st = { m: plan.m, size: plan.size, flip: plan.flip, c: here(cfg) }, srv = meta.server;
+  const st = { m: plan.m, size: plan.size, flip: plan.flip, grain: plan.grain, c: here(cfg) }, srv = meta.server;
   const same = (a, b) => { const o = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v); return o(a) === o(b); };
-  const inBase = same(st, srv ? { m: srv.m || {}, size: srv.size || {}, flip: srv.flip || {}, c: { ...coreOf(DEF), ...(srv.c || {}) } } : { m: {}, size: {}, flip: {}, c: coreOf(DEF) });
+  const inBase = same(st, srv ? { m: srv.m || {}, size: srv.size || {}, flip: srv.flip || {}, grain: srv.grain || {}, c: { ...coreOf(DEF), ...(srv.c || {}) } } : { m: {}, size: {}, flip: {}, grain: {}, c: coreOf(DEF) });
   const store = !only && !inBase && !!meta.save && (meta.owner || DIRTY.has(pkey));
   if (store) { DIRTY.delete(pkey); meta.save({ ...st, ts: plan.ts || Date.now() }); }
   const short = !!meta.url && !parts.some(p => p._list) && (inBase || store);
   const put = (el, u) => { const t = document.createElement('div'); t.innerHTML = qrSvg(u, u.length > 300 ? 'L' : 'M'); const o = el.querySelector('svg'); if (o) o.remove(); if (t.firstChild) el.prepend(t.firstChild); el.title = u; };
-  const packSheet = c => ({ t: 's', n: c.n, N: total, i: c.i, B: c.r.bins.length, k: c.r.k, g: keys.indexOf(c.r.k), L: c.b.L, W: c.b.W, f: cfg.trim, q: cfg.kerf, ...(parts[0] && parts[0]._list ? { a: model.name, l: c.b.used.map(u => [u.p.n ?? '', r2(u.x), r2(u.y), u.r ? 1 : 0, u.L, u.W, ...'btlr'.split('').map(s => (u.p._et || {})[s] || 0)]), T: c.b.used[0] && c.b.used[0].p.t, M: c.b.used[0] && c.b.used[0].p.mat } : { u: c.b.used.map(u => [ix.get(u.id), r2(u.x), r2(u.y), u.r ? 1 : 0, ...(u.p._was ? [u.L, u.W] : [])]) }) });
+  const packSheet = c => ({ t: 's', n: c.n, N: total, i: c.i, B: c.r.bins.length, k: c.r.k, g: keys.indexOf(c.r.k), L: c.b.L, W: c.b.W, f: cfg.trim, q: cfg.kerf, ...(c.b.used.some(u => u.gr) ? { z: c.b.used.map((u, i) => [i, u.gr === 'W' ? 2 : u.gr ? 1 : 0]).filter(z => z[1]) } : {}), ...(parts[0] && parts[0]._list ? { a: model.name, l: c.b.used.map(u => [u.p.n ?? '', r2(u.x), r2(u.y), u.r ? 1 : 0, u.L, u.W, ...'btlr'.split('').map(s => (u.p._et || {})[s] || 0)]), T: c.b.used[0] && c.b.used[0].p.t, M: c.b.used[0] && c.b.used[0].p.mat } : { u: c.b.used.map(u => [ix.get(u.id), r2(u.x), r2(u.y), u.r ? 1 : 0, ...(u.p._was ? [u.L, u.W] : [])]) }) });
   const packAll = () => { const I = id => ix.get(id), M = {}; for (const [k, m] of Object.entries(plan.m)) if (groups.has(k)) M[keys.indexOf(k)] = { b: m.b.map(b => [b.L, b.W, b.d, b.u.filter(u => ix.has(u[0])).map(u => [I(u[0]), ...u.slice(1)])]), f: m.f.filter(x => ix.has(x)).map(I) };
     const c = here(cfg), d = coreOf(DEF); for (const k of Object.keys(c)) if (same(c[k], d[k])) delete c[k];
-    return { t: 'p', c, m: M, s: Object.entries(plan.size).filter(([id]) => ix.has(id)).map(([id, z]) => [I(id), ...z]), x: Object.keys(plan.flip).map(f => { const j = f.lastIndexOf('|'); return [keys.indexOf(f.slice(0, j)), +f.slice(j + 1)]; }).filter(f => f[0] >= 0), ...(meta.list ? { l: meta.list() } : {}) }; };
+    return { t: 'p', c, m: M, s: Object.entries(plan.size).filter(([id]) => ix.has(id)).map(([id, z]) => [I(id), ...z]), x: Object.keys(plan.flip).map(f => { const j = f.lastIndexOf('|'); return [keys.indexOf(f.slice(0, j)), +f.slice(j + 1)]; }).filter(f => f[0] >= 0), ...(Object.keys(plan.grain).some(id => ix.has(id)) ? { z: Object.entries(plan.grain).filter(([id]) => ix.has(id)).map(([id, g]) => [I(id), g === 'W' ? 2 : 1]) } : {}), ...(meta.list ? { l: meta.list() } : {}) }; };
   const links = async () => {
     if (!useQr) return;
     const els = [...wrap.querySelectorAll('.sc-qr[data-q]')].filter(e => !e.closest('.snav')), note = root.querySelector('.cut-qn');
@@ -552,9 +580,9 @@ export function renderCutting(root, model, meta = {}) {
   };
   root.querySelector('#cutCsv').onclick = () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['№', 'Название', 'Материал', 'Толщина', 'Длина', 'Ширина', 'Кол.', 'Кромка', 'Лист'].map(q).join(';')];
+    const lines = [['№', 'Название', 'Материал', 'Толщина', 'Длина', 'Ширина', 'Кол.', 'Кромка', 'Лист', 'Текстура'].map(q).join(';')];
     const where = new Map(); cards.forEach(c => c.b.used.forEach(u => where.set(u.id, `${c.i + 1}`))); res.forEach(r => { r.buf.forEach(i => where.set(i.id, 'буфер')); r.big.forEach(i => where.set(i.id, 'не помещается')); });
-    for (const { p, id } of byId.values()) lines.push([p.n, p.name || p.label || '', p.mat || '', fmtL(p.t), fmtL(p.L), fmtL(p.W), 1, [...new Set(Object.values(edgeNames(p)))].join(', '), where.get(id) || ''].map(q).join(';'));
+    for (const { p, id, g } of byId.values()) lines.push([p.n, p.name || p.label || '', p.mat || '', fmtL(p.t), fmtL(p.L), fmtL(p.W), 1, [...new Set(Object.values(edgeNames(p)))].join(', '), where.get(id) || '', g === 'L' ? 'вдоль длины' : g === 'W' ? 'вдоль ширины' : ''].map(q).join(';'));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     a.download = `${model.name || 'Раскрой'} — раскрой.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -612,19 +640,20 @@ export const listPart = p => { const S = [['l1', 'b'], ['l2', 't'], ['w1', 'l'],
 // План из ссылки: s — один лист, p — весь пакет
 export function planOf(o, model) {
   let parts = (model.own || []).filter(p => p.k === 'p' && (p._list || !isRoom(p)) && p.L > 0 && p.W > 0 && p.t > 0);
-  if (o.t === 's' && !o.l) { o.u = (o.u || []).filter(r => parts[r[0]]); parts = o.u.map(r => parts[r[0]]); o.u = o.u.map((r, i) => [i, ...r.slice(1)]); }
+  if (o.t === 's' && !o.l) { { const U = o.u || [], z = new Map(o.z || []), keep = U.map((r, i) => [r, z.get(i)]).filter(x => parts[x[0][0]]); o.u = keep.map(x => x[0]); o.z = keep.map((x, i) => [i, x[1]]).filter(x => x[1]); } parts = o.u.map(r => parts[r[0]]); o.u = o.u.map((r, i) => [i, ...r.slice(1)]); }
   const seen = new Map(), cnt = new Map();
   const id = parts.map(p => { const q = pidOf(p), c = seen.get(q) || 0; seen.set(q, c + 1); const k = `${p.mat || 'Без материала'} · ${fmtL(p.t)} мм`; cnt.set(k, (cnt.get(k) || 0) + 1); return c ? q + '#' + c : q; });
   const keys = [...cnt.keys()].sort((a, b) => cnt.get(b) - cnt.get(a)), key = p => `${p.mat || 'Без материала'} · ${fmtL(p.t)} мм`;
+  const grain = Object.fromEntries((Array.isArray(o.z) ? o.z : []).filter(z => Array.isArray(z) && id[z[0]]).map(z => [id[z[0]], z[1] === 2 ? 'W' : 'L']));
   if (o.t === 's') {
     const u = o.l ? o.l.slice(0, 600).map((r, i) => [i, ...r.slice(1)]) : o.u, k = u.length ? key(parts[u[0][0]]) : keys[0], size = {};
     if (!o.l) for (const r of u) if (r.length > 4) size[id[r[0]]] = [N(r[4], 1), N(r[5], 1)];
-    return { ts: Date.now(), m: { [k]: { b: [{ L: N(o.L, 100), W: N(o.W, 100), d: 'both', u: u.map(r => [id[r[0]], N(r[1]), N(r[2]), r[3] ? 1 : 0]) }], f: [] } }, size, flip: {}, own: parts, c: { ...coreOf(DEF), kerf: N(o.q, 0, 20), trim: N(o.f, 0, 100), off: [] } };
+    return { ts: Date.now(), m: { [k]: { b: [{ L: N(o.L, 100), W: N(o.W, 100), d: 'both', u: u.map(r => [id[r[0]], N(r[1]), N(r[2]), r[3] ? 1 : 0]) }], f: [] } }, size, flip: {}, grain, own: parts, c: { ...coreOf(DEF), kerf: N(o.q, 0, 20), trim: N(o.f, 0, 100), off: [] } };
   }
   const M = {}; for (const [g, m] of Object.entries(o.m || {})) if (keys[g]) M[keys[g]] = { b: m.b.map(b => ({ L: N(b[0], 100), W: N(b[1], 100), d: ['both', 'along', 'across'].includes(b[2]) ? b[2] : 'both', u: b[3].filter(u => id[u[0]]).map(u => [id[u[0]], N(u[1]), N(u[2]), u[3] ? 1 : 0]) })), f: m.f.filter(i => id[i]).map(i => id[i]) };
   const c = { ...coreOf(DEF) }, x = o.c || {}, obj = v => v && typeof v === 'object' && !Array.isArray(v);
   for (const k of ['L', 'W']) if (x[k]) c[k] = N(x[k], 300, 6000); if ('kerf' in x) c.kerf = N(x.kerf, 0, 20); if ('trim' in x) c.trim = N(x.trim, 0, 100); if ('rot' in x) c.rot = !!x.rot; if (['both', 'along', 'across'].includes(x.dir)) c.dir = x.dir;
   if (Array.isArray(x.off)) c.off = x.off.map(String); for (const k of ['mrot', 'prot', 'sdir']) if (obj(x[k])) c[k] = x[k];
   if (obj(x.size)) c.size = Object.fromEntries(Object.entries(x.size).map(([k, v]) => [k, { L: N(v.L, 300, 6000), W: N(v.W, 300, 6000) }]));
-  return { ts: Date.now(), m: M, size: Object.fromEntries((o.s || []).filter(r => id[r[0]]).map(r => [id[r[0]], [N(r[1], 1), N(r[2], 1)]])), flip: Object.fromEntries((o.x || []).filter(f => keys[f[0]]).map(f => [keys[f[0]] + '|' + N(f[1]), 1])), c };
+  return { ts: Date.now(), m: M, size: Object.fromEntries((o.s || []).filter(r => id[r[0]]).map(r => [id[r[0]], [N(r[1], 1), N(r[2], 1)]])), flip: Object.fromEntries((o.x || []).filter(f => keys[f[0]]).map(f => [keys[f[0]] + '|' + N(f[1]), 1])), grain, c };
 }

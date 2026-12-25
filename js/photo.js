@@ -29,7 +29,7 @@ export function lightOf(key, lp) {
 export function orbitPose(v, view, pose, ar, dYaw, dPitch, zoom, pan) {
   const cam = photoCam(v, view, ar, pose);
   const own = !(VIEWS[view] || {}).d && pose && Array.isArray(pose.t);
-  const c = own ? new THREE.Vector3().fromArray(pose.t) : v.visibleBox().getCenter(new THREE.Vector3());
+  const c = own ? new THREE.Vector3().fromArray(pose.t) : (v.items.some(it => it.cat === 'room') && v.furnitureBox() || v.visibleBox()).getCenter(new THREE.Vector3());   // вокруг изделия, а не всей комнаты
   if (pan && (pan[0] || pan[1])) {
     const e = cam.matrixWorld.elements, X = new THREE.Vector3(e[0], e[1], e[2]), Y = new THREE.Vector3(e[4], e[5], e[6]);
     const k = cam.position.distanceTo(c) * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
@@ -107,11 +107,26 @@ export function holdPeek(node, fn, pan) {
   return st;
 }
 // Быстрый набросок кадра обычной графикой — видно ракурс до начала расчёта.
-export function photoPreview(v, view, pose, w = 640) {
+// within — кадр со своими дверями и стенами (viewer.withShot)
+const asIs = f => f();
+// Стены, пол и потолок без картинки — непрозрачная светлая краска: в Базисе они обычно серые и полупрозрачные,
+// чтобы не мешать работе. Свой цвет стены остаётся; картинка и прозрачность, заданная на сайте, — тоже (тогда null).
+const PLASTER = new THREE.Color(0xe6e3dd);
+export function roomPaint(it) {
+  const s = it.mesh.material; if (it.cat !== 'room' || s.map || it.see > 0) return null;
+  const h = {}; s.color.getHSL(h, THREE.SRGBColorSpace);
+  return h.s < 0.08 && h.l < 0.75 ? PLASTER : s.color;
+}
+const painted = (v, fn) => {                               // то же в наброске — он не отличается от готового кадра
+  const was = [];
+  for (const it of v.items) { const c = it.cat === 'room' && it.obj.visible && roomPaint(it); if (!c) continue; const s = it.mesh.material; was.push([s, s.color.clone(), s.opacity, s.depthWrite]); s.color.copy(c); s.opacity = 1; s.depthWrite = true; }
+  try { return fn(); } finally { for (const [s, c, o, d] of was) { s.color.copy(c); s.opacity = o; s.depthWrite = d; } }
+};
+export function photoPreview(v, view, pose, w = 640, within = asIs) {
   const src = v.renderer.domElement, ar = src.width / src.height || 1.6;
   const c = document.createElement('canvas'); c.width = Math.round(ar >= 1 ? w : w * ar); c.height = Math.round(c.width / ar);
   const ng = v.nameGroup, nv = ng && ng.visible; if (ng) ng.visible = false;   // надписи блоков — не в кадр
-  inColor(v, () => { if (ng) ng.visible = false; v.renderer.render(v.scene, photoCam(v, view, ar, pose)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); });
+  inColor(v, () => within(() => { if (ng) ng.visible = false; const cam = photoCam(v, view, ar, pose); painted(v, () => v.renderer.render(v.scene, cam)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); }));
   if (ng) ng.visible = nv;
   v.render();
   return c;
@@ -120,7 +135,8 @@ export function photoPreview(v, view, pose, w = 640) {
 // Рендер всегда в обычных материалах, даже если на экране «Рёбра», «Каркас» и т.п.
 const inColor = (v, f) => { const m = v.colorMode; if (!v.setMode || m === 'color') return f(); v.setMode('color'); try { return f(); } finally { v.setMode(m); } };
 // Карта поверхностей того же кадра (куда смотрит каждая грань, прозрачно — фон): нужна обработке, чтобы переставлять свет.
-export function photoNormals(v, view, pose, w = 1600) {
+export const photoNormals = (v, view, pose, w = 1600, within = asIs) => { const px = within(() => normalsOf(v, view, pose, w)); v.render(); return px; };
+function normalsOf(v, view, pose, w) {
   if (v.endIntro) v.endIntro();
   const src = v.renderer.domElement, ar = (v.el.clientWidth || 1600) / (v.el.clientHeight || 1000), W = Math.round(ar >= 1 ? w : w * ar), H = Math.round(W / ar);
   const s = new THREE.Scene(), mat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
@@ -129,7 +145,7 @@ export function photoNormals(v, view, pose, w = 1600) {
   const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 }), r = v.renderer, px = new Uint8Array(W * H * 4);
   const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
   r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); r.render(s, photoCam(v, view, W / H, pose));
-  r.readRenderTargetPixels(rt, 0, 0, W, H, px); r.setRenderTarget(null); r.setClearColor(cc, ca); rt.dispose(); mat.dispose(); v.render();
+  r.readRenderTargetPixels(rt, 0, 0, W, H, px); r.setRenderTarget(null); r.setClearColor(cc, ca); rt.dispose(); mat.dispose();
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), d = x.createImageData(W, H);
   for (let y = 0; y < H; y++) d.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
   x.putImageData(d, 0, 0); return c;
@@ -226,9 +242,11 @@ export function buildScene(v, GradientEquirectTexture, cam, L, tone, spot, hd) {
     const mat = new THREE.MeshPhysicalMaterial({ color: s.color.clone(), map: s.map || null });
     const glass = s.opacity < 0.98;
     const hex = s.color.getHex();
-    if (!s.map && (hex === 0x00ff00 || (s.color.g > 0.9 && s.color.r < 0.2 && s.color.b < 0.2))) {   // «зелёная заглушка» Базиса → хром
+    const paint = roomPaint(it);
+    if (paint) { mat.color.copy(paint); mat.roughness = 0.9; }
+    else if (!s.map && (hex === 0x00ff00 || (s.color.g > 0.9 && s.color.r < 0.2 && s.color.b < 0.2))) {   // «зелёная заглушка» Базиса → хром
       mat.color.set(0xd9dde2); mat.metalness = 1; mat.roughness = 0.14;
-    } else if (it.part.buy) { mat.metalness = Math.max(s.metalness, 0.75); mat.roughness = Math.min(s.roughness, 0.3); }
+    } else if (it.part.buy && it.cat !== 'room') { mat.metalness = Math.max(s.metalness, 0.75); mat.roughness = Math.min(s.roughness, 0.3); }
     else if (s.metalness > 0.6) { mat.metalness = s.metalness; mat.roughness = Math.min(s.roughness, 0.05); }   // зеркало
     else if (glass) { mat.transmission = 1 - s.opacity * 0.5; mat.roughness = 0.03; mat.ior = 1.5; mat.thickness = 4; }
     else if (it.cat === 'mdf') { mat.roughness = 0.5; mat.clearcoat = 0.08; mat.clearcoatRoughness = 0.4; }  // крашеный МДФ
@@ -292,6 +310,22 @@ export function buildScene(v, GradientEquirectTexture, cam, L, tone, spot, hd) {
     scene.add(sl); scene.add(sl.target);
   }
   return scene;
+}
+
+// Стены в кадре не прячутся, поэтому свет надо впустить: детали помещения, которых камера всё равно не видит, убираем,
+// а лампу, оказавшуюся за стеной или потолком, переносим по тому же лучу внутрь комнаты.
+export function openRoom(scene, cam, v) {
+  const room = scene.children.filter(m => m.isMesh && m.userData.src && (m.userData.src.userData.item || {}).cat === 'room'); if (!room.length) return;
+  cam.updateMatrixWorld(true);
+  const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)), left = [];
+  for (const m of room) if (fr.intersectsBox(new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position).applyMatrix4(m.matrixWorld))) left.push(m); else scene.remove(m);
+  const key = scene.children.find(x => x.isPointLight), fb = v.furnitureBox(); if (!key || !left.length || !fb) return;
+  // луч к лампе — от верха передней стороны изделия: оттуда свет должен доставать
+  const from = fb.getCenter(new THREE.Vector3()); from.y = fb.max.y; const back = new THREE.Vector3().subVectors(cam.position, from).setY(0); if (back.length() > 1) from.addScaledVector(back.normalize(), Math.min(300, back.length() * 0.3));
+  const ray = new THREE.Raycaster(from, new THREE.Vector3().subVectors(key.position, from).normalize(), 1, key.position.distanceTo(from));
+  const sides = left.map(m => m.material.side); left.forEach(m => { m.material.side = THREE.DoubleSide; });
+  const hit = ray.intersectObjects(left, false)[0]; left.forEach((m, i) => { m.material.side = sides[i]; });
+  if (hit) { key.position.copy(from).addScaledVector(ray.ray.direction, hit.distance * 0.85); key.radius = Math.min(key.radius, hit.distance * 0.12); }
 }
 
 // Готовый кадр: изделие — как посчитано (в светлых сценах чуть ярче), пол — цвет фона с тенью от изделия.
@@ -424,11 +458,12 @@ export async function photoRender(v, opts = {}) {
   r.outputColorSpace = THREE.SRGBColorSpace;
   const hd = opts.hdri && opts.hdri.on && (opts.hdri.m !== 'file' || hdrFile) ? opts.hdri : null;
   const L = hd ? { ...LIGHTS.studio, hdri: true } : lightOf(opts.light, opts.lp), tone = kelvin(opts.kelvin);
-  const cam = photoCam(v, opts.view, W / H, opts.pose); cam.near = Math.max(cam.near, 2); cam.updateProjectionMatrix();
+  const within = opts.within || asIs;
+  const cam = within(() => photoCam(v, opts.view, W / H, opts.pose)); cam.near = Math.max(cam.near, 2); cam.updateProjectionMatrix();
   const glow = L.dark && !v.glow && v.setGlow;                // вечером светильники изделия горят всегда
   if (glow) v.setGlow(true);
   let scene;
-  try { scene = inColor(v, () => buildScene(v, GradientEquirectTexture, cam, L, tone, opts.spot, hd)); } finally { if (glow) v.setGlow(false); }
+  try { scene = inColor(v, () => within(() => buildScene(v, GradientEquirectTexture, cam, L, tone, opts.spot, hd))); openRoom(scene, cam, v); } finally { if (glow) v.setGlow(false); }
   if (opts.onCanvas) opts.onCanvas(canvas);
   const pt = new WebGLPathTracer(r);
   pt.tiles.set(...(maxW > 3000 ? [5, 5] : [3, 3]));                    // считаем по частям — страница не «замерзает»

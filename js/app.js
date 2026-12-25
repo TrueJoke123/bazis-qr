@@ -4309,6 +4309,7 @@ const PHOTO_Q = {
   uhd: { name: '4K', w: 3840, s: 200, hint: 'Ultra HD, очень долго' },
 };
 const PHOTO_SC = () => [{ view: 'cur', light: 'studio', k: 5000 }, { view: 'front', light: 'studio', k: 5000 }, { view: 'iso2', light: 'left', k: 5000 }, { view: 'iso', light: 'evening', k: 3500 }];
+const photoState = new WeakMap();   // двери и спрятанные стены каждого окна рендера: { ks: [Map], hide: [Set] }
 const photoPoses = new WeakMap();   // запомненные «виды с экрана» для четырёх сцен (пока модель открыта)
 async function openPhotoRender() {
   if (!viewer || !viewer.renderer) return;
@@ -4330,13 +4331,22 @@ async function openPhotoRender() {
   const okSp = p => { p = p && typeof p === 'object' ? p : {}; return { on: !!p.on, x: isFinite(p.x) ? Math.min(1, Math.max(0, +p.x)) : 0.5, y: isFinite(p.y) ? Math.min(1, Math.max(0, +p.y)) : 0.45,
     a: Math.min(80, Math.max(8, +p.a || 30)), k: Math.min(6500, Math.max(2700, +p.k || 3500)), i: Math.min(3, Math.max(0.2, +p.i || 1)) }; };
   const okLp = p => p && isFinite(p.x) && isFinite(p.y) ? { x: Math.min(1, Math.max(0, +p.x)), y: Math.min(1, Math.max(0, +p.y)), i: Math.min(2.5, Math.max(0.3, +p.i || 1)) } : { x: 0.3, y: 0.15, i: 1 };
-  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); s.lp = okLp(s.lp); s.sp = okSp(s.sp); s.adj = okAdj(s.adj); s.hd = okHd(s.hd); if (s.hd.m === 'file' && !PH.hdrReady()) s.hd.m = 'studio'; return s; });
+  const sc = def.map((d, i) => { const s = { ...d, ...((sv.sc || [])[i] || {}) }; if (!VIEWS[s.view]) s.view = d.view; if (!LIGHTS[s.light]) s.light = d.light; s.k = Math.min(6500, Math.max(2700, +s.k || 5000)); s.lp = okLp(s.lp); s.sp = okSp(s.sp); s.adj = okAdj(s.adj); s.hd = okHd(s.hd); s.wl = ['all', 'auto', 'none'].includes(s.wl) ? s.wl : 'all'; if (s.hd.m === 'file' && !PH.hdrReady()) s.hd.m = 'studio'; return s; });
   const keep = () => store.set('bqr-photo-sc', { four, sc });
   if (!photoPoses.has(v)) photoPoses.set(v, []);
   const poses = photoPoses.get(v);
   const now = poseOf(v);
   if (!four || !poses[0]) poses[0] = now;                     // одна сцена — всегда вид, который сейчас на экране
   const poseFor = i => poses[i] || (poses[i] = now);
+  // ---- двери, ящики и стены — свои в каждом окне; 3D-вид и соседние окна не меняются
+  if (!photoState.has(v)) photoState.set(v, { ks: [], hide: [] });
+  const own = photoState.get(v), mvs = () => [...(v.movers || []), ...(v.manual || [])];
+  const doorsNow = () => new Map(mvs().map(x => [x, v.moverOpen(x) ? 1 : 0]));   // как сейчас в 3D
+  if (!four || !own.ks[0]) own.ks[0] = doorsNow();
+  const ksOf = i => own.ks[i] || (own.ks[i] = doorsNow()), hideOf = i => own.hide[i] || (own.hide[i] = new Set());
+  const rooms = v.roomParts();
+  const hidden = i => sc[i].wl === 'none' ? new Set(rooms) : hideOf(i);
+  const inShot = i => fn => v.withShot({ ks: ksOf(i), hide: hidden(i), auto: sc[i].wl === 'auto' ? () => PH.photoCam(v, sc[i].view, ar(), poseFor(i)) : null }, fn);
   let sig = null, urls = [], got = [];
   const raw = [], nrms = [], posts = [];                       // обработка: исходный рендер, карта поверхностей, настройки
   const opt = o => Object.entries(o).map(([k, x]) => `<option value="${k}">${x.name}</option>`).join('');
@@ -4357,10 +4367,13 @@ async function openPhotoRender() {
       <label class="ph-hdo" hidden><span>Сила HDRI</span><input type="range" class="ph-hi" min="0.2" max="3" step="0.1"><b class="ph-hiv"></b></label>
       <label class="ph-hdo" hidden><span>Поворот</span><input type="range" class="ph-hr" min="-180" max="180" step="5"><b class="ph-hrv"></b></label>
       <label><span>Вид</span><select class="ph-v">${opt(VIEWS)}</select></label>
-      <button class="ph-open" title="Открыть все фасады и выдвинуть ящики. Один фасад или ящик — нажмите на него на картинке" hidden>Открыть фасады и ящики</button>
+      <label class="ph-wl" title="Стены, пол и потолок в кадре выбранной сцены" hidden><span>Стены</span><select class="ph-ws"><option value="all">Показывать</option><option value="auto">Скрывать мешающие</option><option value="none">Скрыть все</option></select></label>
+      <button class="ph-wb" type="button" title="Скрыть или показать каждую стену отдельно. Ещё проще — нажмите на стену на картинке" aria-expanded="false" hidden>Выбрать стены</button>
+      <button class="ph-open" title="Открыть все фасады и выдвинуть ящики в выбранном окне. Один фасад или ящик — нажмите на него на картинке" hidden>Открыть фасады и ящики</button>
       <button class="ph-take" title="Запомнить для выбранной сцены вид, который сейчас на экране">Взять вид с экрана</button>
       <label class="ph-dnl" title="После расчёта картинка автоматически очищается от зерна (шума)"><input type="checkbox" class="ph-dn"><span>Убирать шум</span></label>
     </div>
+    <div class="ph-set ph-walls" hidden></div>
     <div class="ph-set ph-adj" title="Меняет картинку сразу — и до рендера, и после. Считать заново не нужно">
       <label><span>Экспозиция</span><input type="range" class="ph-ae" min="-2" max="2" step="0.1"><b class="ph-aev"></b></label>
       <label><span>Контраст</span><input type="range" class="ph-ac" min="-100" max="100" step="5"><b class="ph-acv"></b></label>
@@ -4421,7 +4434,7 @@ async function openPhotoRender() {
   full(!!store.get('bqr-photo-full', false));
   el('.ph-full').onclick = () => full(!m.classList.contains('full'));
 
-  const close = () => { if (sig) sig.cancel = true; lbClose(); restore(); m.remove(); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', placeAll); };
+  const close = () => { if (sig) sig.cancel = true; settle(); lbClose(); restore(); m.remove(); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', placeAll); };
   const onKey = e => {
     if (lb) { if (e.key === 'Escape') lbClose(); else if (e.key === 'ArrowRight') lbGo(1); else if (e.key === 'ArrowLeft') lbGo(-1); return; }
     if (m.classList.contains('mini')) return;
@@ -4476,7 +4489,7 @@ async function openPhotoRender() {
   const cap = i => `${four ? `<b>${i + 1}</b> ` : ''}<span>${VIEWS[sc[i].view].name}</span> · <span>${sc[i].hd.on ? 'HDRI: ' + (sc[i].hd.m === 'file' ? 'свой файл' : HDRIS[sc[i].hd.m].name) : sc[i].light === 'custom' ? 'Свой свет' : LIGHTS[sc[i].light].name}</span> · ${sc[i].k} К`;
   const put = (i, node) => { const b = cell(i).querySelector('.ph-pic'); b.innerHTML = ''; b.appendChild(node); placeSun(i); placeSpot(i); adjShow(); };
   const preview = i => {
-    try { const c = photoPreview(v, sc[i].view, poseFor(i), four ? 640 : 1100); c.className = 'ph-img ph-pre'; put(i, c); } catch (x) { console.warn(x); }
+    try { const c = photoPreview(v, sc[i].view, poseFor(i), four ? 640 : 1100, inShot(i)); c.className = 'ph-img ph-pre'; put(i, c); } catch (x) { console.warn(x); }
     cell(i).querySelector('.ph-cap').innerHTML = cap(i);
   };
   // ---- «солнце» своего света (п.31): точка на кадре — откуда светит; тянется мышкой/пальцем
@@ -4519,22 +4532,49 @@ async function openPhotoRender() {
     el('.ph-awv').textContent = s.adj.w ? (s.adj.w > 0 ? 'теплее ' : 'холоднее ') + Math.abs(s.adj.w) : '0';
     m.querySelectorAll('.ph-n button').forEach(b => b.classList.toggle('on', (b.dataset.n === '4') === four));
     view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('on', four && +c.dataset.i === cur));
-    r0sync(); openSync();
+    r0sync(); openSync(); wallSync();
   };
   // ---- фасады и ящики прямо в окне рендера: общая кнопка и нажатие на картинку
-  const mvs = () => [...(v.movers || []), ...(v.manual || [])];
-  const openSync = () => { const b = el('.ph-open'); b.hidden = !mvs().length; b.textContent = v.opened ? 'Закрыть фасады и ящики' : 'Открыть фасады и ящики'; b.classList.toggle('on', !!v.opened); };
+  const run = [];                                          // идущие открывания окна: Map(движение → { a, b, t0, dur })
+  const goal = (i, x) => { const t = run[i] && run[i].get(x); return t ? t.b : ksOf(i).get(x) || 0; };
+  const anyOpen = i => { const l = mvs(); return l.filter(x => goal(i, x) > 0.5).length * 2 >= l.length; };   // открыта половина и больше — кнопка закрывает
+  const openSync = () => { const b = el('.ph-open'), l = mvs(), on = l.length > 0 && anyOpen(cur); b.hidden = !l.length; b.textContent = on ? 'Закрыть фасады и ящики' : 'Открыть фасады и ящики'; b.classList.toggle('on', on); };
   let mvT = 0;
-  const follow = () => {                                   // пока двери едут — картинка обновляется, в конце ещё раз начисто
-    clearTimeout(mvT); const busy = () => (v.tweens || []).some(t => t.mover);
-    const tick = () => { if (!m.isConnected || sig) return; const on = busy(); list().forEach(preview); if (on) mvT = setTimeout(tick, four ? 160 : 60); else openBtn(); };
-    mvT = setTimeout(tick, 30);
+  const move = (i, x, to, delay = 0) => { const a = ksOf(i).get(x) || 0; if (Math.abs(a - to) < 1e-3 && !(run[i] && run[i].has(x))) return; (run[i] = run[i] || new Map()).set(x, { a, b: to, t0: performance.now() + delay, dur: v.moverDur(x) * Math.min(1, Math.max(0.35, Math.abs(to - a))) }); };
+  const step = i => { const t = performance.now(), R = run[i]; for (const [x, q] of R) { const k = Math.min(1, Math.max(0, (t - q.t0) / q.dur)); ksOf(i).set(x, q.a + (q.b - q.a) * (0.5 - 0.5 * Math.cos(Math.PI * k))); if (k >= 1) R.delete(x); } };
+  const settle = () => { clearTimeout(mvT); run.forEach((R, i) => { if (R) for (const [x, q] of R) ksOf(i).set(x, q.b); }); run.length = 0; };   // сразу довести до конца
+  const follow = () => {                                   // пока двери едут — обновляется картинка только своего окна
+    clearTimeout(mvT);
+    const tick = () => { if (!m.isConnected || sig) return; const l = list().filter(i => run[i] && run[i].size); if (!l.length) return; l.forEach(i => { step(i); preview(i); }); mvT = setTimeout(tick, l.length > 1 ? 80 : 40); };
+    mvT = setTimeout(tick, 16);
   };
-  el('.ph-open').onclick = () => { if (sig) return; back(); v.setOpen(!v.opened); openSync(); follow(); };
+  el('.ph-open').onclick = () => { if (sig) return; back(); for (const [x, to, delay] of v.openPlan(!anyOpen(cur))) move(cur, x, to, delay); openSync(); follow(); };
   const openAt = (i, e) => {
-    const img = cell(i).querySelector('.ph-pic .ph-img'); if (!img || !v.moverAt) return;
+    const c = cell(i), img = c.querySelector('.ph-pic .ph-img'); if (!img) return;
     const r = img.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; if (x < 0 || x > 1 || y < 0 || y > 1) return;
-    if (v.moverAt(x, y, PH.photoCam(v, sc[i].view, ar(), poseFor(i)))) follow();
+    const h = inShot(i)(() => v.shotHit(x, y, PH.photoCam(v, sc[i].view, ar(), poseFor(i)))); if (!h) return;
+    if (h.mover) { move(i, h.mover, goal(i, h.mover) > 0.5 ? 0 : 1); openSync(); follow(); return; }
+    const b = document.createElement('button'), cr = c.getBoundingClientRect(); b.type = 'button'; b.className = 'ph-wq'; b.textContent = `Скрыть: ${wallName(h.room)}`;   // нажали на стену
+    b.onclick = ev => { ev.stopPropagation(); b.remove(); if (sig) return; hideOf(i).add(h.room); wallsDone(i); };
+    c.appendChild(b); b.style.left = Math.max(4, Math.min(cr.width - b.offsetWidth - 4, e.clientX - cr.left - b.offsetWidth / 2)) + 'px'; b.style.top = Math.max(4, Math.min(cr.height - b.offsetHeight - 4, e.clientY - cr.top - b.offsetHeight - 8)) + 'px';
+  };
+  // ---- стены: по умолчанию видны все, прячет только пользователь
+  const wallNames = new Map(), nCnt = new Map(), nSeen = new Map(), nameOf = p => String(p.name || p.label || p.mat || 'Стена').split(/\r?\n/)[0].trim().slice(0, 40) || 'Стена';
+  for (const p of rooms) nCnt.set(nameOf(p), (nCnt.get(nameOf(p)) || 0) + 1);
+  for (const p of rooms) { const n = nameOf(p), k = (nSeen.get(n) || 0) + 1; nSeen.set(n, k); wallNames.set(p, nCnt.get(n) > 1 ? `${n} (${k})` : n); }
+  const wallName = p => wallNames.get(p) || nameOf(p);
+  const wallsDone = i => { wallSync(); if (got.length || urls.length) { list().forEach(preview); reset(); } else preview(i); };
+  const wallSync = () => {
+    const W = el('.ph-walls'), b = el('.ph-wb'), H = hidden(cur); el('.ph-wl').hidden = b.hidden = !rooms.length; el('.ph-ws').value = sc[cur].wl; if (!rooms.length) return;
+    const n = sc[cur].wl === 'none' ? 0 : H.size; b.textContent = n ? `Выбрать стены · скрыто ${n}` : 'Выбрать стены'; b.setAttribute('aria-expanded', String(!W.hidden)); b.classList.toggle('on', !W.hidden);
+    if (!W.hidden) W.innerHTML = `<span class="muted">${four ? `Сцена ${cur + 1}. ` : ''}Нажмите, чтобы скрыть или показать:</span>` + rooms.map((p, k) => `<button type="button" data-w="${k}" aria-pressed="${!H.has(p)}" class="ph-wi${H.has(p) ? ' off' : ''}">${esc(wallName(p))}</button>`).join('');
+  };
+  el('.ph-ws').onchange = e => { if (sig) return; sc[cur].wl = e.target.value; if (e.target.value === 'all') hideOf(cur).clear(); keep(); wallsDone(cur); };
+  el('.ph-wb').onclick = () => { const W = el('.ph-walls'); W.hidden = !W.hidden; wallSync(); requestAnimationFrame(placeAll); };
+  el('.ph-walls').onclick = e => {
+    const b = e.target.closest('[data-w]'); if (!b || sig) return; const p = rooms[+b.dataset.w], H = hideOf(cur);
+    if (sc[cur].wl === 'none') { H.clear(); for (const x of rooms) H.add(x); sc[cur].wl = 'all'; keep(); }   // из «Скрыть все» — вернуть по одной
+    if (H.has(p)) H.delete(p); else H.add(p); wallsDone(cur);
   };
   // ---- «исходник»: пока держат палец или правую кнопку — картинка без обработки и коррекции
   const rawShow = (i, on) => {
@@ -4542,7 +4582,7 @@ async function openPhotoRender() {
     if (on) { im.style.filter = ''; if (raw[i] && got[i] && im.tagName === 'IMG') im.src = raw[i]; if (!c.querySelector('.ph-raw')) c.insertAdjacentHTML('beforeend', '<span class="ph-raw">Исходник</span>'); }
     else { if (got[i] && im.tagName === 'IMG' && im.src !== got[i]) im.src = got[i]; c.querySelectorAll('.ph-raw').forEach(x => x.remove()); adjShow(); }
   };
-  const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + (matchMedia('(pointer: coarse)').matches ? 'Один палец — вращение, два — масштаб, поворот и сдвиг · нажмите на фасад или ящик — откроется' : 'Вид крутите мышкой или пальцем, колёсико или ± — приближение, правая кнопка мыши, Shift или стрелки — сдвиг · нажмите на фасад или ящик — откроется')
+  const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + (matchMedia('(pointer: coarse)').matches ? 'Один палец — вращение, два — масштаб, поворот и сдвиг · нажмите на фасад или ящик — откроется' + (rooms.length ? ', на стену — можно скрыть' : '') : 'Вид крутите мышкой или пальцем, колёсико или ± — приближение, правая кнопка мыши, Shift или стрелки — сдвиг · нажмите на фасад или ящик — откроется' + (rooms.length ? ', на стену — можно скрыть' : ''))
     + (list().some(i => sc[i].light === 'custom' && !sc[i].hd.on) ? ', «солнце» — откуда свет' : '');
   const reset = () => { urls = []; got = []; raw.length = nrms.length = posts.length = 0; view.classList.remove('res'); st.textContent = hint(); bar.style.width = '0%'; show('.ph-go'); placeAll(); };
   const build = () => {
@@ -4559,7 +4599,7 @@ async function openPhotoRender() {
   const ar = () => { const s = v.renderer.domElement; return s.width / s.height || 1.6; };
   let raf = 0, pend = null;
   const orbit = (i, dYaw, dPitch, zoom, pan) => {
-    poses[i] = orbitPose(v, sc[i].view, poseFor(i), ar(), dYaw, dPitch, zoom, pan);
+    poses[i] = inShot(i)(() => orbitPose(v, sc[i].view, poseFor(i), ar(), dYaw, dPitch, zoom, pan));
     if (sc[i].view !== 'cur') { sc[i].view = 'cur'; keep(); if (i === cur) sync(); }
     pend = i;
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pend != null) preview(pend); pend = null; });
@@ -4573,6 +4613,7 @@ async function openPhotoRender() {
     const peek = PH.holdPeek(pic, on => { if (on) { if (sig) return false; was = true; if (!peek.mouse) { drag = null; two = null; } } rawShow(i, on); }, () => !got[i]);
     const fing = new Map();                                  // пальцы на экране: один — вращение, два — масштаб, поворот и сдвиг · нажмите на фасад или ящик — откроется
     const pair = () => { const [a, b] = [...fing.values()]; return { d: Math.hypot(b.x - a.x, b.y - a.y) || 1, a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+    c.addEventListener('pointerdown', e => { if (!e.target.closest('.ph-wq')) view.querySelectorAll('.ph-wq').forEach(x => x.remove()); }, true);
     pic.addEventListener('pointerdown', e => {
       if (sig) return;
       if (four && cur !== i) { cur = i; sync(); }
@@ -4652,7 +4693,7 @@ async function openPhotoRender() {
   for (const [c, k] of [['.ph-ae', 'ev'], ['.ph-ac', 'c'], ['.ph-aw', 'w']]) el(c).oninput = e => { sc[cur].adj[k] = +e.target.value; keep(); sync(); adjShow(); };
   el('.ph-a0').onclick = () => { sc[cur].adj = okAdj(); keep(); sync(); adjShow(); };
   el('.ph-v').onchange = e => { sc[cur].view = e.target.value; changed(true); };
-  el('.ph-take').onclick = () => { poses[cur] = poseOf(v); sc[cur].view = 'cur'; changed(true); };
+  el('.ph-take').onclick = () => { poses[cur] = poseOf(v); if (run[cur]) run[cur].clear(); own.ks[cur] = doorsNow(); sc[cur].view = 'cur'; changed(true); };
 
   const base = ((model && model.name) || 'model').replace(/[^\wа-яёА-ЯЁ .-]+/gi, '_') + ' — рендер';
   const down = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
@@ -4675,6 +4716,7 @@ async function openPhotoRender() {
   el('.ph-one').onclick = async () => { const U = await finals(); for (let i = 0; i < U.length; i++) { down(U[i], `${base} ${i + 1}.png`); await new Promise(r => setTimeout(r, 350)); } toast('✓ Рендер сохранён', 2400); };
   el('.ph-stop').onclick = () => { if (sig && sig.one) { sig.one.stop = sig.stop = true; st.textContent = 'Заканчиваю…'; } };
   const start = async () => {
+    settle(); view.querySelectorAll('.ph-wq').forEach(x => x.remove());
     const o = PHOTO_Q[q], ids = list(), all = sig = { }; urls = []; got = [];
     Object.defineProperty(all, 'cancel', { get: () => all._c, set: x => { all._c = x; if (all.one) all.one.cancel = x; } });
     m.classList.add('busy'); show('.ph-stop'); bar.style.width = '0%'; placeAll();
@@ -4688,8 +4730,8 @@ async function openPhotoRender() {
         const tP = performance.now(), wT = setInterval(() => { const w = Math.round((performance.now() - tP) / 1000); if (tS || !sig || all.cancel) return clearInterval(wT); if (w > 5) st.textContent = `${pre}Подготовка: ${w} с. Первый рендер видеокарта готовит до 3 минут, дальше быстрее`; }, 1000);
         if (four) view.querySelectorAll('.ph-cell').forEach(c => c.classList.toggle('now', +c.dataset.i === i));
         const s = sc[i];
-        try { nrms[i] = photoNormals(v, s.view, poseFor(i)); } catch (x) { console.warn('normals', x); }
-        let res; try { res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, hdri: s.hd, kelvin: s.k, view: s.view, pose: poseFor(i), denoise: dn,
+        try { nrms[i] = photoNormals(v, s.view, poseFor(i), 1600, inShot(i)); } catch (x) { console.warn('normals', x); }
+        let res; try { res = await photoRender(v, { maxW: o.w, samples: o.s, signal: one, bg: LS.get('bqr-bg3d') || '#ffffff', light: s.light, lp: s.lp, spot: s.sp, hdri: s.hd, kelvin: s.k, view: s.view, pose: poseFor(i), within: inShot(i), denoise: dn,
           onCanvas: cv => { cv.className = 'ph-img'; put(i, cv); },
           onProgress: (k, n, _pt, phase) => {
             bar.style.width = ((j + k) / ids.length * 100).toFixed(1) + '%';
@@ -4721,8 +4763,8 @@ async function openPhotoRender() {
   el('.ph-clip').onclick = async e => {                     // «3D клип»: видео с тем же светом и ракурсом
     if (sig) return; const b = e.currentTarget; b.disabled = true; back();
     try {
-      const s = sc[cur], A = await import('./clip.js');
-      await A.openClip(v, { view: s.view, pose: poseFor(cur), light: s.light, lp: s.lp, kelvin: s.k, hdri: s.hd, adj: s.adj }, { toast, esc, name: (model && model.name) || 'KONTUR' });
+      settle(); const s = sc[cur], A = await import('./clip.js');
+      await A.openClip(v, { view: s.view, pose: poseFor(cur), light: s.light, lp: s.lp, kelvin: s.k, hdri: s.hd, adj: s.adj, ks: ksOf(cur), hide: hidden(cur) }, { toast, esc, name: (model && model.name) || 'KONTUR' });
     } catch (x) { console.warn('clip', x); toast('3D клип не открылся: ' + (x.message || x), 5000); } finally { b.disabled = false; }
   };
   el('.ph-asm').onclick = async () => {
