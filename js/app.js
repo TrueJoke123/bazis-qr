@@ -4584,7 +4584,7 @@ async function openPhotoRender() {
   };
   const hint = () => (four ? 'Нажмите на сцену, чтобы настроить её. ' : '') + (matchMedia('(pointer: coarse)').matches ? 'Один палец — вращение, два — масштаб, поворот и сдвиг · нажмите на фасад или ящик — откроется' + (rooms.length ? ', на стену — можно скрыть' : '') : 'Вид крутите мышкой или пальцем, колёсико или ± — приближение, правая кнопка мыши, Shift или стрелки — сдвиг · нажмите на фасад или ящик — откроется' + (rooms.length ? ', на стену — можно скрыть' : ''))
     + (list().some(i => sc[i].light === 'custom' && !sc[i].hd.on) ? ', «солнце» — откуда свет' : '');
-  const reset = () => { urls = []; got = []; raw.length = nrms.length = posts.length = 0; view.classList.remove('res'); st.textContent = hint(); bar.style.width = '0%'; show('.ph-go'); placeAll(); };
+  const reset = () => { urls = []; got = []; raw.length = nrms.length = posts.length = 0; view.classList.remove('res'); st.textContent = hint(); bar.style.width = '0%'; show('.ph-go', '.ph-clip'); placeAll(); };
   const build = () => {
     if (!four) cur = 0;
     view.classList.toggle('four', four);
@@ -4751,7 +4751,7 @@ async function openPhotoRender() {
       view.classList.add('res');
       bar.style.width = '100%';
       st.textContent = `Готово за ${Math.round((performance.now() - t0) / 1000)} с · нажмите на картинку — во весь экран, держите палец или правую кнопку мыши — исходник`;
-      show('.ph-post', '.ph-png', '.ph-jpg', '.ph-again', '.ph-asm', ...(four ? ['.ph-one'] : []));
+      show('.ph-post', '.ph-png', '.ph-jpg', '.ph-again', '.ph-asm', '.ph-clip', ...(four ? ['.ph-one'] : []));
       if (m.classList.contains('mini')) toast('✓ Рендер готов — нажмите «Рендер» внизу экрана', 4000);
     } catch (x) {
       if (all.cancel) return;
@@ -4761,7 +4761,7 @@ async function openPhotoRender() {
   };
   el('.ph-go').onclick = start;
   el('.ph-clip').onclick = async e => {                     // «3D клип»: видео с тем же светом и ракурсом
-    if (sig) return; const b = e.currentTarget; b.disabled = true; back();
+    if (sig) return; const b = e.currentTarget; b.disabled = true;
     try {
       settle(); const s = sc[cur], A = await import('./clip.js');
       await A.openClip(v, { view: s.view, pose: poseFor(cur), light: s.light, lp: s.lp, kelvin: s.k, hdri: s.hd, adj: s.adj, ks: ksOf(cur), hide: hidden(cur) }, { toast, esc, name: (model && model.name) || 'KONTUR' });
