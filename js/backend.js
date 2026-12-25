@@ -208,7 +208,15 @@ export async function getModel(id) {
 }
 
 // Модель по коду ссылки (для клиента/цеха, без входа).
-export async function modelByShare(code) {
+// ver — версия из кеша браузера (sharecache.js): если модель не менялась, data не приходит, а приходит same: true.
+let hasShareVer = true;   // model_by_share_v — backend/schema21.sql
+export async function modelByShare(code, ver = null) {
+  if (hasShareVer) {
+    const { data, error } = await sb.rpc('model_by_share_v', { p_code: code, p_ver: ver });
+    if (!error) return data; // { name, ord, data | same, ver } или null
+    if (!/model_by_share_v|function|schema cache/i.test(error.message)) throw new Error(error.message);
+    hasShareVer = false;
+  }
   const { data, error } = await sb.rpc('model_by_share', { p_code: code });
   if (error) throw new Error(error.message);
   return data; // { name, ord, data } или null

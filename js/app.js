@@ -9,6 +9,7 @@ import { renderDetail, renderBlank } from './sheets.js';
 import { renderSmeta } from './smeta.js';
 import * as api from './backend.js';
 import { thumbAttr, scanThumbs, dropThumb, clearThumbs } from './thumbs.js';
+import { getShared, putShared, touchShared } from './sharecache.js';
 import { initI18n } from './i18n.js';
 import { applyLayout, startLayoutEdit } from './layout.js';
 import { makeOrb, mountOrbs } from './orb.js';
@@ -3803,7 +3804,11 @@ async function openShared(code, full) {
   let sh = null;
   earlyBrand(); showLoading();
   api.brandByShare(code).then(b => { if (b && !sh) rememberBrand(b); }).catch(() => {});
-  try { sh = await api.modelByShare(code); } catch { /* нет */ }
+  const cached = await getShared(code);
+  try { sh = await api.modelByShare(code, cached && cached.ver); } catch { /* нет */ }
+  if (sh && sh.same && cached) { sh.data = cached.data; touchShared(cached); }
+  else if (sh && sh.same) { try { sh = await api.modelByShare(code); } catch { sh = null; } }
+  else if (sh && sh.data && sh.ver) putShared(code, sh.ver, sh.data);
   if (!sh) {
     hideLoading(); document.body.classList.add('has-model'); $('#tab-3d').hidden = true; $('#home').hidden = false;
     $('#home').innerHTML = `<div class="doc empty"><h1>Ссылка недействительна</h1><p><a href="./">← На главную</a></p></div>`;
