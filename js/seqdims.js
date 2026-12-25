@@ -50,7 +50,7 @@ function collect(v, blocks, facades) {
     const sub = new Map(), core = new THREE.Box3(); let n = 0;
     for (const it of r.items) {
       const p = it.part, nm = p.name || '';
-      if (facades.has(p)) { if (!v.hideFacades) add(it.box.clone(), 'fac'); continue; }
+      if (facades.has(p)) { if (!(v.hideFacades && v.hidFac().has(p))) add(it.box.clone(), 'fac'); continue; }
       if (drawer.has(it)) continue;
       if (NAMED.test(nm) && !SMALL.test(nm)) { add(it.box.clone(), 'named', 1.2); continue; }
       if (/планк/i.test(nm)) continue;

@@ -11,6 +11,8 @@ import { bindDimDrag, clearGroup, dimKey } from './dimdrag.js';
 import { Loupe } from './loupe.js';
 import { drawSeq } from './seqdims.js';
 import { drawFacadeDims, followFacades } from './facadedims.js';
+import { dimStyle, endMark, ribbon, plate } from './dimstyle.js';
+import { PosCalls } from './poscalls.js';
 
 // Раскраска по материалам (режим «Рентген»).
 const LEG_RE = /нож(к|ек)|опор|подпят|колес|колёс/i, TIP_RE = /tip-?\s?on|толкател|push|от нажатия/i;
@@ -51,7 +53,7 @@ export class Viewer {
     this.hideFacades = false; this.innerGroup = null; this._facades = null;
     this.fit2 = false; this.fitGroup = null;
     // Настройки размеров (панель «Размеры»): общие / по шкафам, масштаб цифр, свой цвет.
-    this.dimOpts = { overall: true, blocks: true, seq: false, facades: false, facColor: null, seqAxis: { h: true, w: true, d: true }, scale: 1, color: null, innerColor: null, fitColor: null, rulerColor: null };
+    this.dimOpts = { overall: true, blocks: true, seq: false, facades: false, facColor: null, seqAxis: { h: true, w: true, d: true }, scale: 1, color: null, innerColor: null, fitColor: null, rulerColor: null, ends: 'tick', line: 'dash', lbl: 'edge', pos: 'over' };
     this.measuring = false; this.measureGroup = null; this._mA = null;
     this.autoRoom = true; this._occluded = new Set(); this._furnBox = null;
     this.updateTheme();
@@ -85,7 +87,7 @@ export class Viewer {
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.items = [];
     this.selected = null; this.ghost = false; this.explode = 0; this.block = ''; this.showFurn = true;
-    this.hidden = new Set(); this.movers = []; this.manual = []; this.opened = false;
+    this.hidden = new Set(); this.movers = []; this.manual = []; this.opened = false; this.openKind = '';
     this.tweens = [];
     this.build();
     this.resize();
@@ -845,13 +847,39 @@ export class Viewer {
   // Двери открываются почти вместе; ящики одной колонны — по очереди: при открытии снизу вверх,
   // при закрытии сверху вниз. Колонны идут одновременно.
   moverDur(m) { return (m.type === 'door' ? 1500 : 1150) / (this.openSpeed || 1) / (m.spd || 1); }
-  setOpen(on) {
-    this.opened = on;
-    for (const [m, to, delay] of this.openPlan(on)) if (on || !m.manual || m.k > 0 || this.moverOpen(m)) this.animMover(m, to, delay);
+  // kind: 'all' — всё, 'door' — дверцы (и купе), 'drawer' — ящики и дверцы, которые стоят у них на пути
+  setOpen(on, kind = 'all') {
+    this.opened = on; this.openKind = on ? kind : '';
+    for (const [m, to, delay] of this.openPlan(on, kind)) if (to || !m.manual || m.k > 0 || this.moverOpen(m)) this.animMover(m, to, delay);
+  }
+  // Ящик или дверца — по самому движению (тип из Базиса или заданный вручную), а не по имени
+  isBox(m) {
+    if (m.type !== 'slide' || m.bazis !== 22 || !m.dir) return m.type === 'drawer';
+    // сдвиг без типа элемента: объёмный короб или панель, едущая от лица, — ящик; плоская, едущая вбок, — купе
+    if (m._bx == null) {
+      const b = new THREE.Box3(); for (const it of m.items) if (it.box && !it.box.isEmpty()) b.union(it.box);
+      const z = b.isEmpty() ? [0, 0, 0] : b.getSize(new THREE.Vector3()).toArray(), i = z.indexOf(Math.min(...z)); m._bx = z[i] > 60 || Math.abs(m.dir.toArray()[i]) > 0.7;
+    }
+    return m._bx;
+  }
+  // Есть ли что открывать: { door, drawer } — сколько движений
+  openCount() { const c = { door: 0, drawer: 0 }; for (const m of [...this.movers, ...this.manual]) c[this.isBox(m) ? 'drawer' : 'door']++; return c; }
+  // Дверцы, через которые ящики прошли бы насквозь: путь ящика пересекает закрытую дверцу
+  _doorsAhead() {
+    const all = [...this.movers, ...this.manual], out = new Set(), box = m => { const b = new THREE.Box3(); for (const it of m.items) if (it.box && !it.box.isEmpty()) b.union(it.box); return b; };
+    const doors = all.filter(m => !this.isBox(m)).map(m => [m, box(m)]).filter(x => !x[1].isEmpty());
+    for (const m of all) if (this.isBox(m) && m.dir) {
+      const b = box(m); if (b.isEmpty()) continue;
+      const way = b.clone().union(b.clone().translate(m.dir.clone().multiplyScalar(m.dist || 0))).expandByScalar(-4);
+      for (const [d, db] of doors) if (!d.items.some(it => m.items.includes(it)) && way.intersectsBox(db)) out.add(d);
+    }
+    return out;
   }
   // Порядок открывания всего: [движение, куда, задержка мс]
-  openPlan(on) {
-    const plan = this.manual.map(m => [m, on ? 1 : 0, 0]);   // и заданные вручную
+  openPlan(on, kind = 'all') {
+    const ahead = on && kind === 'drawer' ? this._doorsAhead() : null;
+    const want = m => on && (kind === 'all' || (kind === 'drawer' ? this.isBox(m) || ahead.has(m) : !this.isBox(m))) ? 1 : 0;
+    const plan = this.manual.map(m => [m, want(m), 0]);   // и заданные вручную
     const doors = this.movers.filter(m => m.type === 'door'), boxes = this.movers.filter(m => m.type !== 'door');
     const cen = m => { if (!m._c) { const b = new THREE.Box3(); for (const it of m.items) b.union(it.box); m._c = b.getCenter(new THREE.Vector3()); } return m._c; };
     const cols = new Map();
@@ -861,11 +889,11 @@ export class Viewer {
     }
     const sp = this.openSpeed || 1;
     // при открытии: сначала двери, потом ящики; при закрытии — наоборот
-    const dStart = on ? 0 : 0, bStart = on && doors.length ? 500 / sp : 0;
-    doors.forEach((m, i) => plan.push([m, on ? 1 : 0, (on ? dStart : (boxes.length ? 700 / sp : 0)) + Math.min(i * 90, 900) / sp]));
+    const dStart = on ? 0 : 0, bStart = on && doors.some(want) ? 500 / sp : 0;
+    doors.forEach((m, i) => plan.push([m, want(m), (on ? dStart : (boxes.length ? 700 / sp : 0)) + Math.min(i * 90, 900) / sp]));
     for (const col of cols.values()) {
       col.sort((a, b) => on ? cen(a).y - cen(b).y : cen(b).y - cen(a).y);
-      col.forEach((m, i) => plan.push([m, on ? 1 : 0, (on ? bStart : 0) + i * this.moverDur(m) * 0.55]));
+      col.forEach((m, i) => plan.push([m, want(m), (on ? bStart : 0) + i * this.moverDur(m) * 0.55]));
     }
     return plan;
   }
@@ -1429,6 +1457,21 @@ export class Viewer {
     }
     this._facades = set; return set;
   }
+  // Что сейчас прячет «Скрыть фасады»: hideFacades — true (все), 'door' (фасады дверей) или 'drawer' (фасады ящиков).
+  // Ящик узнаём по движению (из Базиса или заданному вручную); у фасада без движения — по имени.
+  hidFac() {
+    const all = this.facadeSet(), k = this.hideFacades; if (!k || k === true) return all;
+    if (this._hidF && this._hidF.k === k && this._hidF.all === all) return this._hidF.set;
+    const box = this._boxParts(), set = new Set();
+    for (const p of all) if (box.has(p) === (k === 'drawer')) set.add(p);
+    this._hidF = { k, all, set }; return set;
+  }
+  _boxParts() {
+    const mv = new Map(); for (const m of [...(this.movers || []), ...(this.manual || [])]) for (const it of m.items) if (it.part && !mv.get(it.part)) mv.set(it.part, this.isBox(m));
+    const set = new Set(); for (const p of this.facadeSet()) if (mv.has(p) ? mv.get(p) : /ящ/i.test((p.name || '') + ' ' + (p.des || ''))) set.add(p);
+    return set;
+  }
+  facadeCount() { const all = this.facadeSet().size, drawer = this._boxParts().size; return { all, drawer, door: all - drawer }; }
 
   // Съёмные полки: горизонтальная панель БЕЗ крепления (нет присадки в теле),
   // находящаяся внутри блока (боковины слева и справа). Исключаем ящики, фасады,
@@ -1612,7 +1655,7 @@ export class Viewer {
   }
 
   setHideFacades(on) {
-    this.hideFacades = on;
+    this.hideFacades = on; this._hidF = null;
     if (this.innerGroup) { this.scene.remove(this.innerGroup); disposeTree(this.innerGroup); this.innerGroup = null; }
     this.applyVisibility();
     if (on) this.buildInnerDims();
@@ -1907,7 +1950,7 @@ export class Viewer {
           const [a, b] = D.line;
           if (s.lengthSq() > 1) for (const [p, q] of [[p1, a], [p2, b]]) this._dash([p, q], u);
           this._dash(this._reach(a, b, along, T), u);
-          this._slash(a, along, perp, u); this._slash(b, along, perp, u);
+          this._slash(a, along, perp, u); this._slash(b, along, perp, u, -1);
           this._label(text, a.clone().add(b).multiplyScalar(0.5).addScaledVector(perp, u * 0.22).addScaledVector(along, T), this.dimLabelH);
         });
         count++;
@@ -1936,7 +1979,7 @@ export class Viewer {
       const r = blocks.get(b); r.box.union(it.box); r.items.push(it);
       // Контур шкафа — без планок, цоколей и фальш-панелей: они бывают во всю высоту стены и «раздувают» шкаф.
       if (!/планк|цокол|карниз|уплотн|фальш/i.test((it.part.group || '') + ' ' + (it.part.name || ''))
-        && !(this.hideFacades && fac.has(it.part))) { r.core.union(it.box); (r.coreItems = r.coreItems || []).push(it); }
+        && !(this.hideFacades && this.hidFac().has(it.part))) { r.core.union(it.box); (r.coreItems = r.coreItems || []).push(it); }
     }
     this._dimSeen = [];
     // Шкаф: есть фасады, «бок/стенка/стойка» в названии или хотя бы две вертикальные панели почти во всю высоту
@@ -1969,7 +2012,7 @@ export class Viewer {
     for (const it of this.items) {
       if (!it.box || it.box.isEmpty() || it.cat === 'room' || (it.part.buy && !/цокол|плинтус/i.test(it.part.name || ''))) continue;
       if (this.block && (it.part.buy || (it.part.block || '—') !== this.block)) continue;
-      if (!(this.hideFacades && fac.has(it.part))) B.union(it.box);
+      if (!(this.hideFacades && this.hidFac().has(it.part))) B.union(it.box);
     }
     if (B.isEmpty()) return;
     B.min.y = this._legFloor(B, this.block || undefined);                 // и с ножками, опорами, подпятниками: от пола
@@ -2112,11 +2155,11 @@ export class Viewer {
   }
   // Фасады блока спереди: контуры и знаки открывания. null — фасадов нет.
   facadeSvg(block, only, o = {}) {
-    const all = this.items.filter(it => !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && (only ? only.has(it.part) : (it.part.block || '—') === block));
+    const all = this.items.filter(it => !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && !(this.docSkip && this.docSkip.has(it.part)) && (only ? only.has(it.part) : (it.part.block || '—') === block));
     if (!all.length) return null;
     const B = new THREE.Box3(); all.forEach(it => B.union(it.box));
     const fr = this._blockFront(all, this.facadeSet(), B), n = fr.axis === 'z' ? new THREE.Vector3(0, 0, fr.sign) : new THREE.Vector3(fr.sign, 0, 0);
-    const own = new Set(all), in3 = new THREE.Box3().copy(B).expandByScalar(60), ms = this.facadeMarks().filter(m => (own.has(m.it) || (m.it.part.buy && in3.containsPoint(m.it.box.getCenter(new THREE.Vector3())) && (m.it.part.block || block) === block)) && m.f.n.dot(n) > 0.7);
+    const own = new Set(all), in3 = new THREE.Box3().copy(B).expandByScalar(60), ms = this.facadeMarks().filter(m => !(this.docSkip && this.docSkip.has(m.it.part)) && (own.has(m.it) || (m.it.part.buy && in3.containsPoint(m.it.box.getCenter(new THREE.Vector3())) && (m.it.part.block || block) === block)) && m.f.n.dot(n) > 0.7);
     if (!ms.length || !ms.some(m => (o.open && m.type) || (o.tip && m.tip))) return null;
     B.min.y = this._legFloor(B, block);
     const U = new THREE.Vector3(0, 1, 0).cross(n), us = [B.min, B.max].map(p => p.dot(U)), U0 = Math.min(...us), U1 = Math.max(...us), Y1 = B.max.y, W = U1 - U0, H = B.max.y - B.min.y;
@@ -2156,7 +2199,7 @@ export class Viewer {
   // и цепочки просветов между полками в каждом отсеке. SVG в миллиметрах; null — у блока нет полок.
   frontSvg(block, only) {   // only — Set деталей, если лист не всего блока
     const V = (x, y, z) => new THREE.Vector3(x, y, z), Y = V(0, 1, 0);
-    const its = (this.items || []).filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && (only ? only.has(it.part) : (it.part.block || '—') === block));
+    const its = (this.items || []).filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && !(this.docSkip && this.docSkip.has(it.part)) && (only ? only.has(it.part) : (it.part.block || '—') === block));
     if (!its.length) return null;
     const fac = this.facadeSet(), drw = new Set();
     for (const mv of this.movers || []) if (mv.type === 'drawer') for (const it of mv.items) if (it.part) drw.add(it.part);
@@ -2355,20 +2398,36 @@ export class Viewer {
         const d = q.clone().sub(p), L = d.length(); if (L < h0 * 0.3) continue; d.divideScalar(L);
         line([p.clone().addScaledVector(d, Math.min(from ? h0 * 0.2 : 0, L * 0.3)), q.clone().addScaledVector(d, h0 * 0.4)], 0.8);
       }
-      line(this._reach(a, b, along, T), 0.95, true);                // размерная линия — пунктиром, засечки — сплошные
-      const t = along.clone().add(side.clone().multiplyScalar(-1)).normalize().multiplyScalar(h * 0.32);
-      for (const p of [a, b]) line([p.clone().sub(t), p.clone().add(t)], 1);
+      const st = dimStyle(this.dimOpts), len = a.distanceTo(b), lh = lab ? lab.h : Math.min(h0, len * 0.45), cross = side.clone().normalize();
+      const lw = st.pos === 'mid' ? lh * (this.dimOpts.scale || 1) * this._labelAspect(text) : 0;
+      const inLine = st.pos === 'mid' && !(lab && lab.out) && (st.lbl === 'edge' || st.lbl === 'plain' ? lw * 1.25 : lw) < len * 0.8;   // цифра в линии — если помещается
+      const seg = (p, q) => { if (st.line === 'bold') this._g.add(ribbon(p, q, cross, h * 0.055, col, { opacity: 0.95 })); else line([p, q], 0.95, st.line === 'dash'); };
+      const [r0, r1] = this._reach(a, b, along, T), cut = inLine ? [len / 2 + T - lw / 2 - h * 0.08, len / 2 + T + lw / 2 + h * 0.08] : null, on = x => a.clone().addScaledVector(along, x);
+      if (!cut) seg(r0, r1);                                        // размерная линия; засечки — сплошные
+      else { const s0 = -r0.distanceTo(a), s1 = len + r1.distanceTo(b); if (cut[0] > s0) seg(r0, on(Math.min(cut[0], s1))); if (cut[1] < s1) seg(on(Math.max(cut[1], s0)), r1); }
+      if (st.ends === 'tick') {
+        const t = along.clone().add(side.clone().multiplyScalar(-1)).normalize().multiplyScalar(h * 0.32);
+        for (const p of [a, b]) line([p.clone().sub(t), p.clone().add(t)], 1);
+      } else {
+        const s = h * 0.62, out = st.ends === 'arrow' && len < s * 2.6;   // узко — стрелки снаружи
+        [[a, 1], [b, -1]].forEach(([p, d]) => { const m = endMark(st.ends, p, along.clone().multiplyScalar(out ? -d : d), cross, s, col); if (m) this._g.add(m); if (out) line([p, p.clone().addScaledVector(along, -d * s * 1.5)], 0.95); });
+      }
       // Цифра: ось текста — вдоль линии, «вверх» текста — n × along; разворачиваем, чтобы не читалась вверх ногами.
       let tx = along.clone(), ty = n.clone().cross(tx);
       if (ty.y < -0.5 || (Math.abs(ty.y) < 0.5 && tx.y < -0.5)) { tx.negate(); ty.negate(); }
-      const len = a.distanceTo(b);
       const mid = a.clone().add(b).multiplyScalar(0.5).addScaledVector(along, T);
       // Сторона цифры — та, куда «вверх» текста смотрит в сторону side, иначе с другой стороны линии.
       const off = ty.dot(side) >= 0 ? 1 : -1;
-      mid.add(ty.clone().multiplyScalar(off * h * 0.62)).add(n.clone().multiplyScalar(0.5));
+      if (!inLine) mid.add(ty.clone().multiplyScalar(off * h * (st.lbl === 'edge' || st.lbl === 'plain' ? 0.62 : 0.7)));
+      mid.add(n.clone().multiplyScalar(0.5));
       if (lab && lab.out) mid.addScaledVector(side, lab.out);
-      this._flatLabel(text, mid, tx, ty, n, lab ? lab.h : Math.min(h0, len * 0.45));
+      this._flatLabel(text, mid, tx, ty, n, lh);
     });
+  }
+  // Ширина надписи к её высоте (как на холсте _flatLabel)
+  _labelAspect(text) {
+    const c = this._lctx || (this._lctx = document.createElement('canvas').getContext('2d')); c.font = "700 64px 'GOST A','Arial Narrow',Manrope,Arial,sans-serif";
+    return (Math.ceil(c.measureText(text).width) + 20) / 91;
   }
 
   _flatLabel(text, pos, tx, ty, n, h) {
@@ -2381,9 +2440,10 @@ export class Viewer {
     ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const c = '#' + this.dimColor.toString(16).padStart(6, '0');
     // Светлая обводка — цифра читается и на тёмном фасаде, и на светлом.
+    const lbl = dimStyle(this.dimOpts).lbl, tc = plate(ctx, cv.width, cv.height, lbl, c, this.dark && !this._labelLight);
     ctx.lineJoin = 'round'; ctx.lineWidth = 12; ctx.strokeStyle = this.dark && !this._labelLight ? 'rgba(20,22,28,.9)' : 'rgba(255,255,255,.92)';
-    ctx.strokeText(text, cv.width / 2, cv.height / 2 + 2);
-    ctx.fillStyle = c; ctx.fillText(text, cv.width / 2, cv.height / 2 + 2);
+    if (lbl === 'edge') ctx.strokeText(text, cv.width / 2, cv.height / 2 + 2);
+    ctx.fillStyle = tc || c; ctx.fillText(text, cv.width / 2, cv.height / 2 + 2);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const w = h * cv.width / cv.height;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
@@ -2403,19 +2463,22 @@ export class Viewer {
     this._dash([p2.clone().sub(back), b.clone().add(over)], u);
     this._dash([a, b], u);
     const along = b.clone().sub(a).normalize();
-    this._slash(a, along, dir, u); this._slash(b, along, dir, u);
+    this._slash(a, along, dir, u); this._slash(b, along, dir, u, -1);
     const mid = a.clone().add(b).multiplyScalar(0.5).add(dir.clone().multiplyScalar(u * 0.26));
     this._label(text, mid, this.dimLabelH);
   }
 
   _dash(pts, u) {
     const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    if (dimStyle(this.dimOpts).line !== 'dash') { const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: this.dimColor, transparent: true, depthTest: false })); l.renderOrder = 998; this._g.add(l); return; }
     const mat = new THREE.LineDashedMaterial({ color: this.dimColor, dashSize: u * 0.16, gapSize: u * 0.1, transparent: true, depthTest: false });
     const l = new THREE.Line(geo, mat); l.computeLineDistances(); l.renderOrder = 998;
     this._g.add(l);
   }
   // Короткая «засечка» 45° на конце размерной линии (сплошная, для читаемости).
-  _slash(at, along, out, u) {
+  _slash(at, along, out, u, inw = 1) {
+    const k = dimStyle(this.dimOpts).ends;
+    if (k !== 'tick') { const m = endMark(k, at, along.clone().multiplyScalar(inw).normalize(), out.clone().normalize(), u * 0.24, this.dimColor, { depthTest: false }); if (m) this._g.add(m); return; }
     const d = along.clone().normalize().add(out.clone().normalize()).normalize().multiplyScalar(u * 0.1);
     const geo = new THREE.BufferGeometry().setFromPoints([at.clone().sub(d), at.clone().add(d)]);
     const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: this.dimColor, transparent: true, depthTest: false }));
@@ -2432,8 +2495,9 @@ export class Viewer {
     cv.width = tw + padX * 2; cv.height = Math.ceil(lh * lines.length) + padY * 2;
     ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     rrect(ctx, 1, 1, cv.width - 2, cv.height - 2, 18);
-    ctx.fillStyle = '#' + this.dimColor.toString(16).padStart(6, '0'); ctx.fill();
-    ctx.fillStyle = '#ffffff';
+    const lbl = dimStyle(this.dimOpts).lbl, cs = '#' + this.dimColor.toString(16).padStart(6, '0');
+    if (lbl === 'edge' || lbl === 'fill') { ctx.fillStyle = cs; ctx.fill(); ctx.fillStyle = '#ffffff'; }     // обычный вид — цветная плашка
+    else { ctx.clearRect(0, 0, cv.width, cv.height); ctx.fillStyle = plate(ctx, cv.width, cv.height, lbl, cs, this.dark) || cs; }
     lines.forEach((s, i) => ctx.fillText(s, cv.width / 2, padY + lh * (i + 0.5)));
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
@@ -2457,6 +2521,14 @@ export class Viewer {
       if (F && !F.check("700 120px 'GOST A'")) F.load("700 120px 'GOST A'").then(() => { if (this.blockNames) { this._dropNames(); this.buildBlockNames(); this.render(); } }).catch(() => {});
     }
     this.render();
+  }
+  // Выноски с номерами позиций (js/poscalls.js)
+  setPosCalls(on, opt) {
+    if (on && !this.posCalls) this.posCalls = new PosCalls(this);
+    if (!this.posCalls) return 0;
+    if (opt) this.posCalls.opt = { ...this.posCalls.opt, ...opt };
+    if (!on) { this.posCalls.drop(); this.posCalls = null; return 0; }
+    return this.posCalls.reset();
   }
   _dropNames() { if (this.nameGroup) { this.scene.remove(this.nameGroup); disposeTree(this.nameGroup); this.nameGroup = null; } this.nameCalls = null; if (this._ncEl) this._ncEl.innerHTML = ''; }
   // п.1 выноски с именами блоков: точка на лице блока, линия, рамка с именем (HTML поверх 3D).
@@ -2509,7 +2581,7 @@ export class Viewer {
       if (b === '—') continue;
       if (!blocks.has(b)) blocks.set(b, { box: new THREE.Box3(), core: new THREE.Box3(), items: [] });
       const r = blocks.get(b); r.box.union(it.box); r.items.push(it);
-      if (!/планк|цокол|карниз|уплотн|фальш/i.test((p.group || '') + ' ' + (p.name || '')) && !(this.hideFacades && fac.has(p))) r.core.union(it.box);
+      if (!/планк|цокол|карниз|уплотн|фальш/i.test((p.group || '') + ' ' + (p.name || '')) && !(this.hideFacades && this.hidFac().has(p))) r.core.union(it.box);
     }
     const g = this.nameGroup = new THREE.Group(); g.name = 'blockNames'; this.scene.add(g);
     const col = this.blockNameColor || '#ffffff';
@@ -2682,7 +2754,8 @@ export class Viewer {
   // (ящик отдельно, шкаф без ящиков). Ключ передаётся в blocks вместо имени блока.
   shotIso(blocks, size = 1400, ratio = 0.95, opts = {}) {
     const cam = this.camera.position.clone().sub(this.controls.target).normalize().toArray();
-    const units = hwList(this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
+    const skip = this.docSkip || new Set();                  // детали, которых по свойствам Базиса нет в документации
+    const units = hwList(this.docModel || this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
     const fmk = opts.open || opts.tip ? this.facadeMarks() : [];
     const legOwner = new Map(units.filter(u => u.kind === 'furn').map(u => [u.fi, u.block]));
     const ownBlocks = new Set((this.model.own || []).map(p => p.block));
@@ -2690,7 +2763,7 @@ export class Viewer {
     const fm = this.fast;
     const glow = this.glow, pod = this.podium && this.podium.g, podV = pod && pod.visible, gr = this.grid && this.grid.visible;
     const one = b => {
-      const room = new Set(this.items.filter(it => it.cat === 'room').map(it => it.part));
+      const room = new Set(this.items.filter(it => it.cat === 'room' || skip.has(it.part)).map(it => it.part));
       const grp = opts.groups && opts.groups.get(b);
       const mine = grp ? grp.units : units.filter(u => !b || u.block === b);
       const furnIds = new Set(mine.filter(u => u.kind === 'furn').map(u => u.fi)), fastIds = new Set(mine.filter(u => u.kind === 'fast').map(u => u.fi).concat(mine.filter(u => u.fsi != null).map(u => u.fsi)));
@@ -2712,7 +2785,7 @@ export class Viewer {
       const legRe = /нож|опор|подпят|колес|колёс/i, hot = bw ? 0x8a8f96 : 0xe8731a;
       for (const it of this.items) {
         if (!it.part.buy || !it.box || it.box.isEmpty()) continue;
-        if (it.cat === 'room') { it.obj.visible = false; continue; }   // стены, пол, потолок — на чертеже не нужны
+        if (it.cat === 'room' || skip.has(it.part)) { it.obj.visible = false; continue; }   // стены, пол, потолок — на чертеже не нужны
         const id = it.part.fi ?? it.part, mineIt = hw && furnIds.has(id);
         const c = it.box.getCenter(new THREE.Vector3());
         // Опора — только своего блока (по выгрузке Базиса). Если блок опоры не определён —
@@ -3045,6 +3118,7 @@ export class Viewer {
     if (this.realistic && this._rx) this._rx.comp.render();
     else this.renderer.render(this.scene, this.camera);
     if (this.nameCalls) this._drawCallouts();
+    if (this.posCalls) this.posCalls.tick();
   }
 
   // ---------------------------------------------------------------- «Рендер» (для админов): как живая мебель
@@ -3315,7 +3389,7 @@ export class Viewer {
       const p = it.part;
       const bs = this.buildState ? (this.buildState.get(p) || 'off') : null;   // 3D-сборка: ghost / done / cur / off
       it.obj.visible = bs ? bs !== 'off' : !this.hidden.has(p) && (p.buy ? (this.showFurn && !this.block) : (!this.block || p.block === this.block))
-        && !(this.hideFacades && this.facadeSet().has(p))
+        && !(this.hideFacades && this.hidFac().has(p))
         && !(this.autoRoom && it.cat === 'room' && this._occluded.has(p));
       if (it._legs) hideLegs(it, this.autoRoom && this._legHide && this._legHide.get(it) || 0);
       const sel = this.selected && this.selected.part === p;
@@ -3534,7 +3608,10 @@ export class Viewer {
       ln.renderOrder = 1001; g.add(ln);
     }
     const r = h * 0.09;
-    for (const p of a.distanceTo(b) > 0.5 ? [a, b] : [a]) {
+    const ends = dimStyle(this.dimOpts).ends, eye = this.camera.position.clone().sub(a).normalize(), perp = eye.cross(along);
+    const mark = !temp && a.distanceTo(b) > h && (ends === 'arrow' || ends === 'none') ? ends : '';      // у линейки точки — обычный вид
+    if (mark === 'arrow' && perp.lengthSq() > 1e-4) [[la, 1], [lb, -1]].forEach(([p, d]) => { const m = endMark('arrow', p, along.clone().multiplyScalar(d), perp.normalize(), h * 0.5, col, { depthTest: false }); m.renderOrder = 1001; g.add(m); });
+    if (!mark) for (const p of a.distanceTo(b) > 0.5 ? [a, b] : [a]) {
       const dot = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true }));
       dot.position.copy(p); dot.renderOrder = 1001; g.add(dot);
     }

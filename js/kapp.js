@@ -39,6 +39,7 @@ const I = {
   qr: SVG('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M8 8h3v3H8zM13 13h3v3h-3zM14 8h2v2M8 14h2v2"/>'),
   sun: SVG('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'),
   fac: SVG('<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18" stroke-dasharray="2.5 2"/><path d="m3 21 18-18"/>'),
+  pos: SVG('<circle cx="17" cy="7" r="5"/><path d="M13.4 10.6 5 19M17 9.3V4.8l-1.3 1"/><circle cx="4.5" cy="19.5" r="1.4"/>'),
   names: SVG('<path d="M4 4h9l7 7-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.3"/>'),
   call: SVG('<path d="M4 20 12 11"/><circle cx="4.5" cy="19.5" r="1.4"/><rect x="11" y="4" width="10" height="7" rx="1.5"/>'),
   asm: SVG('<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M12 2v7M9 6.5l3 3 3-3"/>'),
@@ -79,8 +80,9 @@ export function start(hooks) {
 const SIDE = [
   ['open', '#bOpen', I.door, 'Открыть', 'Открыть двери и ящики'],
   ['ruler', '#bRuler', I.ruler, 'Линейка', 'Линейка'],
-  ['fac', '#bFacade', I.fac, 'Фасады', 'Скрыть фасады'],
+  ['fac', '#bFacadeTop', I.fac, 'Фасады', 'Скрыть фасады'],
   ['names', '#bNames', I.names, 'Блоки', 'Наименование блоков'],
+  ['pos', '#bPos', I.pos, 'Позиции', 'Номера позиций деталей'],
   ['call', '#bCallout', I.call, 'Выноска', 'Выноска'],
   ['asm', '#bBuild', I.asm, 'Сборка', '3D-сборка'],
   ['cross', '#bNav', I.cross, 'Виды', 'Крестик видов'],
@@ -131,7 +133,7 @@ function build() {
   tabs.onclick = e => { const b = e.target.closest('[data-t]'); if (b) H.showTab(b.dataset.t); };
 
   const side = document.createElement('div'); side.id = 'kSide'; side.className = 'kside';
-  side.innerHTML = SIDE.map(([k, , ic, n, full]) => `<button data-k="${k}" aria-label="${full}">${ic}<i>${n}</i></button>`).join('');
+  side.innerHTML = SIDE.map(([k, sel, ic, n, full]) => `<button data-k="${k}" data-for="${sel.slice(1)}" aria-label="${full}">${ic}<i>${n}</i></button>`).join('');
   document.body.appendChild(side);
   side.onclick = e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
@@ -316,7 +318,6 @@ function syncBar() {
   for (const [k, sel] of SIDE) {               // кнопка сайта скрыта (например, у клиента) — нет её и здесь
     const b = document.querySelector(`#kSide [data-k="${k}"]`), t = $(sel); if (!b) continue;
     b.hidden = !t || t.hidden;
-    if (k === 'open') { const n = b.querySelector('i'), v = H.viewer && H.viewer.opened ? 'Закрыть' : 'Открыть'; if (b.dataset.v !== v) { b.dataset.v = v; n.textContent = v; } }
     b.classList.toggle('on', k === 'ruler' ? !!(H.viewer && H.viewer.measuring) : !!t && t.classList.contains('on'));
   }
 }

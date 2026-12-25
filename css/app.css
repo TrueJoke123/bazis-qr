@@ -1655,8 +1655,8 @@ svg.cutsec .dt.l { text-anchor: start; }
 .photo-dlg .ph-set label[hidden] { display: none; }
 
 /* ---------- Наименование блоков (п.34) */
-#bNames .ncol { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink) 45%, transparent); flex: none; cursor: pointer; box-shadow: 0 0 0 1px rgba(255,255,255,.25) inset; }
-#bNames .ncol:hover { transform: scale(1.2); }
+.dock .ncol { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink) 45%, transparent); flex: none; cursor: pointer; box-shadow: 0 0 0 1px rgba(255,255,255,.25) inset; }
+.dock .ncol:hover { transform: scale(1.2); }
 .bnpop { position: fixed; z-index: 40; width: 240px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
 .bnpop b { font-size: 15px; }
 .bnpop label { display: flex; align-items: center; gap: 10px; }
@@ -2346,3 +2346,36 @@ html.kapp .cbuf-wrap, html.kapp .cbuf-wrap.shut { display: block; } html.kapp .c
 .photo-dlg .ph-set.ph-walls { gap: 6px 8px; max-height: 118px; overflow-y: auto; } .photo-dlg .ph-set.ph-walls[hidden] { display: none; }
 .photo-dlg .ph-wi { border-radius: 99px; } .photo-dlg .ph-wi.off { opacity: .55; text-decoration: line-through; }
 .photo-dlg .ph-wq { position: absolute; z-index: 6; padding: 8px 13px; font: inherit; font-size: 13px; font-weight: 600; border-radius: 99px; border: 0; background: #a855f7; color: #fff; box-shadow: 0 4px 16px #0006; cursor: pointer; }
+/* Меню «Открыть» и «Скрыть фасады» */
+.bnpop[hidden] { display: none; }
+.pmenu { width: max-content; min-width: 210px; max-width: calc(100vw - 16px); gap: 6px; }
+.pmenu button { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 40px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pmenu button:hover:not(:disabled), .pmenu button:focus-visible { border-color: var(--accent); }
+.pmenu button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel)); font-weight: 700; }
+.pmenu button.back { background: transparent; color: var(--muted); }
+.pmenu button:disabled { opacity: .4; cursor: default; }
+.pmenu button i { font-style: normal; }
+/* Номера позиций поверх 3D */
+.poscall { z-index: 3; }
+.poscall svg path { stroke: var(--pc); stroke-width: 1.3; fill: none; }
+.poscall svg circle { fill: var(--pc); stroke: rgba(0,0,0,.5); stroke-width: .7; }
+.poscall .psc { position: absolute; left: 0; top: 0; padding: 1px 4px; border: 1.5px solid var(--pc); border-radius: 6px; background: rgba(10,10,14,.86); color: #fff; font-family: var(--gost, 'Arial Narrow', Arial); font-weight: 700; line-height: 1.15; white-space: nowrap; }
+.bnpop[data-for="bPos"] label span { width: auto; flex: 0 1 auto; }
+.bnpop[data-for="bPos"] input[type=checkbox] { margin-left: auto; width: 20px; height: 20px; }
+/* Вид размеров */
+.dstl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dstl button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 5px 3px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 600 11px/1.1 inherit; font-family: inherit; cursor: pointer; }
+.dstl button:hover { border-color: var(--accent); }
+.dstl button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.dstl svg { width: 100%; max-width: 76px; height: 30px; }
+.dstl svg .inv { fill: var(--panel); }
+.dstl span { font-size: 11px; }
+.dstm { margin-top: 6px; width: 100%; }
+.dsto { display: grid; gap: 6px; margin-top: 6px; }
+.dsto label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.dsto select { width: 122px; height: 32px; }
+/* Что не учтено по свойствам Базиса */
+.usenote { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 16px; font-size: 13.5px; color: var(--ink); background: color-mix(in srgb, #f59f00 16%, var(--bg)); border-bottom: 1px solid color-mix(in srgb, #f59f00 45%, var(--line)); }
+main:has(> #useNote) { display: flex; flex-direction: column; }
+main:has(> #useNote) > .page { flex: 1; min-height: 0; height: auto; }
+@media print { .usenote { display: none !important; } }

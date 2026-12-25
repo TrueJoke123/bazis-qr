@@ -593,7 +593,7 @@ export function renderCutting(root, model, meta = {}) {
   let cncOn = false;
   function cnc() {
     if (cncOn) return; cncOn = true; const el = root.querySelector('.cncbox');
-    import('./cnc.js').then(m => m.cncPanel(el, { model, res, cfg, sides: edgeSides, partUrl: meta.partUrl, setKerf: v => { cfg.kerf = v; again(); } })).catch(e => { console.warn('cnc', e); el.innerHTML = '<p class="muted">Не загрузилось — обновите страницу.</p>'; });
+    import('./cnc.js').then(m => m.cncPanel(el, { model, res, cfg, no: meta.noCnc || 0, sides: edgeSides, partUrl: meta.partUrl, setKerf: v => { cfg.kerf = v; again(); } })).catch(e => { console.warn('cnc', e); el.innerHTML = '<p class="muted">Не загрузилось — обновите страницу.</p>'; });
   }
   root.querySelectorAll('details[data-o]').forEach(d => { d.ontoggle = () => { if (d.open) opened.add(d.dataset.o); else opened.delete(d.dataset.o); if (d.open && d.dataset.o === 'cnc') cnc(); }; if (opened.has(d.dataset.o)) d.open = true; });
   const vb = root.querySelector('.cutvis');

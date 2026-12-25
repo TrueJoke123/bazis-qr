@@ -1,5 +1,5 @@
 import * as cloudSet from './cloudset.js';
-import { prepare, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl, kitText, kitOpen } from './model.js';
+import { prepare, hierPos, edgesOf, fmt, fmtL, uSfx, getUnit, setUnit, esc, safeUrl, kitText, kitOpen } from './model.js';
 import { applyTree, treeRoot } from './tree.js';
 import { DR_NAME } from './names.js';
 import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
@@ -7,6 +7,8 @@ import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
 import { renderDetail, renderBlank } from './sheets.js';
 import { renderSmeta } from './smeta.js';
+import { USE, useModel, useNote, useAll, setUseAll, offText, offList } from './useflags.js';
+import { dimStyle, dimStyleUi } from './dimstyle.js';
 import * as api from './backend.js';
 import { thumbAttr, scanThumbs, dropThumb, clearThumbs } from './thumbs.js';
 import { getShared, putShared, touchShared } from './sharecache.js';
@@ -1939,6 +1941,16 @@ function tabMenu(on) {
   m.style.left = Math.max(8, Math.min(r.left, innerWidth - w - side)) + 'px';
   m.style.top = (r.bottom + 8 + h > innerHeight && r.top > h + 16 ? r.top - h - 8 : r.bottom + 8) + 'px';
 }
+// Учёт в документах, раскрое, ЧПУ и смете — по галочкам в свойствах объектов Базиса (js/useflags.js)
+const docM = () => useModel(model, USE.doc);
+const USE_TAB = { parts: 1, spec: 1, assembly: 1, check: 1, labels: 1, detail: 1, glass: 1, mirror: 1, cut: 2, smeta: 8 };
+function syncUse(t) {
+  if (viewer) { const m = docM(); viewer.docModel = m === model ? null : m; viewer.docSkip = m === model ? null : new Set((model.parts || []).filter(p => p.no & USE.doc)); }
+  let el = $('#useNote'); if (el) el.remove();
+  const h = USE_TAB[t] ? useNote(model, USE_TAB[t], esc) : ''; if (!h) return;
+  el = document.createElement('div'); el.id = 'useNote'; el.className = 'usenote noprint'; el.innerHTML = h; $('#tab-' + t).before(el);
+  el.onclick = e => { const b = e.target.closest('[data-useall]'); if (b) { setUseAll(model, b.dataset.useall === '1'); showTab(current); } };
+}
 function showTab(t) {
   if (CLIENT) t = '3d';
   if (t === 'smeta' && !isAdmin()) t = '3d';
@@ -1953,19 +1965,20 @@ function showTab(t) {
     if (!s.hidden && changed) { s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter'); }
   });
   if (t === '3d' && viewer) viewer.resize();
+  syncUse(t);
   if (t === 'parts') renderParts();
   if (t === 'spec') renderSpec();
-  if (t === 'smeta') renderSmeta($('#tab-smeta'), model, { toast });
-  if (t === 'assembly') renderAssembly($('#tab-assembly'), model, viewer, { author: (me && me.login) || model.ownerName || 'KONTUR',
+  if (t === 'smeta') renderSmeta($('#tab-smeta'), useModel(model, USE.est), { toast });
+  if (t === 'assembly') renderAssembly($('#tab-assembly'), docM(), viewer, { author: (me && me.login) || model.ownerName || 'KONTUR',
     logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), block: b => modelUrl(false) + '&block=' + encodeURIComponent(b), tab: x => showTab(x),
     render: getRender, renderUrl: modelUrl(false) + '&render=1', photo: () => openPhotoRender() });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
-  if (t === 'detail') renderDetail($('#tab-detail'), model, { logo: drawLogo(), partUrl, detUrl: CLIENT ? '' : modelUrl(false) + '&tab=detail', check: {
+  if (t === 'detail') renderDetail($('#tab-detail'), docM(), { logo: drawLogo(), partUrl, detUrl: CLIENT ? '' : modelUrl(false) + '&tab=detail', check: {
     get: () => store.get(ckKey(), {}),
     toggle: (ns, on) => { const c = store.get(ckKey(), {}); for (const n of ns) { if (on) c[n] = Date.now(); else delete c[n]; } store.set(ckKey(), c); if (current === 'check') refreshCheck(); },
   } });
-  if (t === 'glass' || t === 'mirror') renderBlank($('#tab-' + t), model, t, blankCtx());
+  if (t === 'glass' || t === 'mirror') renderBlank($('#tab-' + t), docM(), t, blankCtx());
   if (t === 'cut') renderCut();
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
@@ -2003,7 +2016,7 @@ function partCard(p) {
       <div class="cd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
       <div><span class="chip">${sw(p.mat)}${esc(p.mat)}</span></div>${viewer.matName(p) ? `<div class="cm">На 3D: ${esc(viewer.matName(p))}</div>` : ''}
       <div class="cm">Кромка: ${esc(emat || 'нет')}</div>
-      <div class="cm">Блок: ${esc(p.block)}${p.group && p.group !== p.block ? ' / ' + esc(p.group) : ''} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>
+      <div class="cm">Блок: ${esc(p.block)}${p.group && p.group !== p.block ? ' / ' + esc(p.group) : ''} · отверстий: ${p.holes.length}${p.cuts ? ' · пазов: ' + p.cuts.length : ''}</div>${p.no ? `<div class="cm">⚙ ${esc(offText(p))}</div>` : ''}
       <div class="cb">${hasDrill(p) ? '<button data-act="drill" class="drillbtn">Показать присадку</button>' : ''}<button data-act="draw">Чертёж</button><button data-act="tex">Материал</button><button data-act="ghost">${viewer.ghost ? 'Показать все' : 'Только она'}</button>${moverBtn(p)}<button data-act="hide">Скрыть</button>${!chk[p.n] ? '<button data-act="mark">Отметить ✓</button>' : ''}${noteSrc() ? '<button data-act="note">Заметка</button>' : ''}</div>${manualBox(p)}${opBox(p)}`;
   }
   if (card.hidden) { card.hidden = false; } else card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' });
@@ -2274,6 +2287,7 @@ $('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').hidden = t
 const pEdge = p => { const es = edgesOf(p); if (!es.length) return ''; const m = [...new Set(es.map(e => e.mat + (e.t ? ' ' + fmt(e.t) + ' мм' : '')))];
   return `<small class="pedge">${/^кромк/i.test(m[0]) ? '' : 'Кромка: '}${esc(m.join(', '))} · ${es.length === 4 ? 'по контуру' : es.length + ' стор.'}</small>`; };
 function renderParts() {
+  const model = docM();
   const q = ($('#pSearch').value || '').toLowerCase(), b = $('#pBlock').value;
   const chk = store.get('bqr-check-' + wq + model.id, {});
   const rows = model.own.filter(p => (!b || p.block === b || (b === '\u0001curved' && isCurved(p))) &&
@@ -2297,6 +2311,7 @@ $('#pList').onclick = e => {
 
 // ------------------------------------------------------------ спецификация
 function renderSpec() {
+  const model = docM();
   const groups = new Map();
   for (const p of model.own) {
     const g = groups.get(p.mat) || { mat: p.mat, rows: new Map(), area: 0, n: 0 };
@@ -2381,9 +2396,10 @@ const modeKey = () => 'bqr-checkmode-' + wq + model.id;
 function markScanned(n) {
   const p = model.byN.get(n);
   if (!p) { toast(`Детали №${esc(n)} нет в этой модели`); return false; }
+  const total = docM().own.length;
   const c = store.get(ckKey(), {}); const was = c[n]; c[n] = Date.now(); store.set(ckKey(), c);
   const done = Object.keys(c).length;
-  toast(`${was ? 'Уже отмечена' : '✓ Отмечена'}: №${n} ${esc(p.label)} <b>${done}/${model.own.length}</b>`);
+  toast(`${was ? 'Уже отмечена' : '✓ Отмечена'}: №${n} ${esc(p.label)} <b>${done}/${total}</b>`);
   if (navigator.vibrate) navigator.vibrate(was ? [40, 60, 40] : 60);
   if (current === 'check') refreshCheck();
   return true;
@@ -2403,6 +2419,7 @@ function handleScan(text) {
 
 // Обновляет только прогресс и список — камера и поле ввода не пересоздаются.
 function refreshCheck() {
+  const model = docM();
   if (!$('#ckList')) return renderCheck();
   const c = store.get(ckKey(), {}), onlyMissing = store.get('bqr-onlymiss', false);
   const b = $('#ckBlock').value;
@@ -2414,6 +2431,7 @@ function refreshCheck() {
 }
 
 function renderCheck() {
+  const model = docM();
   const mode = store.get(modeKey(), false), onlyMissing = store.get('bqr-onlymiss', false);
   $('#tab-check').innerHTML = `<div class="dochead"><h1>Чек-лист</h1></div>
     <div class="progress" id="ckProg"></div>
@@ -2476,6 +2494,7 @@ function stopScan() {
 
 // ------------------------------------------------------------ бирки
 function renderLabels() {
+  const model = docM();
   const size = store.get('bqr-lsize', '58x40'), b = $('#lBlock') ? $('#lBlock').value : '';
   const drw = size === 'draw', S = drw ? SIZES.a4 : (SIZES[size] || SIZES['58x40']);
   const list = model.own.filter(p => (!b || p.block === b) && (!drw || isCurved(p)));
@@ -2587,12 +2606,30 @@ function showLoading() {
 // До ответа сервера берём логотип из прошлого открытия этой же ссылки.
 function earlyBrand() { const c = store.get(brandKey, null); if (c && LOGO_RE.test(c.logo || '')) Object.assign(BRAND, c); }
 
+// Окошко с пунктами над кнопкой нижней панели: items() → [[ключ, надпись, включён, сколько]…], act(ключ).
+function popMenu(btn, title, items, act) {
+  if (!btn) return;
+  let pop = document.querySelector(`.bnpop[data-for="${btn.id}"]`); if (pop) pop.remove();
+  pop = document.createElement('div'); pop.className = 'bnpop pmenu glass'; pop.dataset.for = btn.id; pop.hidden = true; pop.setAttribute('role', 'menu'); document.body.appendChild(pop);
+  const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', key, true); };
+  const out = e => { if (!pop.contains(e.target) && !btn.contains(e.target) && !e.target.closest(`#kSide [data-for="${btn.id}"]`)) close(); };
+  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); btn.focus(); } };
+  const draw = () => { pop.innerHTML = `<b>${title}</b>` + items().filter(Boolean).map(([k, t, on, n]) => `<button type="button" role="menuitemcheckbox" aria-checked="${!!on}" data-k="${k}" class="${on ? 'on' : ''}${k ? '' : ' back'}"${n ? '' : ' disabled title="В этой модели таких нет"'}><span>${t}</span>${on ? '<i>✓</i>' : ''}</button>`).join(''); };
+  btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-expanded', 'false');
+  btn.onclick = () => {
+    if (!pop.hidden) return close();
+    draw(); pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    const r = btn.getBoundingClientRect(), w = pop.offsetWidth; pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; pop.style.bottom = (innerHeight - r.top + 10) + 'px';
+    document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', key, true);
+  };
+  pop.onclick = e => { const b = e.target.closest('button[data-k]'); if (!b || b.disabled) return; act(b.dataset.k); draw(); setTimeout(close, 160); };
+}
 // Кнопка «Открыть»: анимация из Базиса и заданная вручную на сайте.
 function openBtn() {
   const b = $('#bOpen'), n = v => (v && v.length) || 0;
   b.hidden = !(viewer && n(viewer.movers) + n(viewer.manual));
   const on = !!(viewer && viewer.opened);
-  b.classList.toggle('on', on); (b.querySelector('.tx') || b).textContent = on ? 'Закрыть' : 'Открыть';
+  b.classList.toggle('on', on);
 }
 // 3D-модуль и шрифт ГОСТ грузим сразу, параллельно с файлом модели (раньше — только после него).
 let viewerMod = null;
@@ -2661,7 +2698,7 @@ async function openModel(id, opts = {}) {
   } catch (e) {
     hideLoading();
     $('#canvas').innerHTML = `<div class="loading">3D не загрузилось (нет интернета?). Детали, чертежи и бирки работают.<br><small>${esc(e.message)}</small></div>`;
-    viewer = { select() {}, spin() {}, setSee() {}, seeOf() { return 0; }, applySee() {}, applyAnim() {}, setManual() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, manualInfo() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
+    viewer = { select() {}, spin() {}, setSee() {}, seeOf() { return 0; }, applySee() {}, applyAnim() {}, setManual() {}, resize() {}, setBlock() {}, setExplode() {}, toggleHoles() {}, toggleFurn() {}, fit() {}, setMode() {}, setShadows() {}, setGrid() {}, setGlow() {}, setDims() {}, setHideFacades() {}, setFit2() { return 0; }, setPosCalls() { return 0; }, setAutoRoom() {}, shot4K() { return null; }, showAll() {}, setHidden() {}, moverOf() { return null; }, manualInfo() { return null; }, updateTheme() {}, presentMats() { return new Set(); }, setDimOpts() {}, setMeasure() {}, clearMeasures() {}, cancelMeasure() {}, measureCount() { return 0; }, dimOpts: {}, ghost: false };
   }
   // Верхняя панель 3D «Блоки» свёрнута в иконку (виды — на крестике видов).
   const tlToggle = (box, on) => { const x = box.querySelector('.tlx'); x.hidden = on === undefined ? !x.hidden : !on; box.classList.toggle('open', !x.hidden); };
@@ -2697,7 +2734,11 @@ async function openModel(id, opts = {}) {
   $('#bFurn').onclick = e => { e.target.classList.toggle('on'); viewer.toggleFurn(e.target.classList.contains('on')); };
   $('#explode').oninput = e => viewer.setExplode(e.target.value / 100 * 0.8);
   openBtn();
-  $('#bOpen').onclick = () => { viewer.setOpen(!viewer.opened); openBtn(); };
+  // «Открыть»: всё, дверцы, ящики. Тот же пункт ещё раз — закрыть.
+  popMenu($('#bOpen'), 'Открыть', () => {
+    const c = viewer.openCount ? viewer.openCount() : { door: 0, drawer: 0 }, k = viewer.openKind, any = viewer.opened || [...viewer.movers || [], ...viewer.manual || []].some(m => viewer.moverOpen(m));
+    return [['all', 'Открыть всё', k === 'all', c.door + c.drawer], ['door', 'Открыть дверцы', k === 'door', c.door], ['drawer', 'Открыть ящики', k === 'drawer', c.drawer], any && ['', 'Закрыть всё', false, 1]];
+  }, k => { const on = !!k && viewer.openKind !== k; viewer.setOpen(on, k || 'all'); openBtn(); });
   { const bn = $('#bNotes'); if (bn) { bn.hidden = !noteSrc(); bn.onclick = () => notesDialog(); } }
   // «Выноска»: подписи с линией к детали, сохраняются в модели (callouts.js, schema-callouts.sql).
   { const bc = $('#bCallout');
@@ -2842,13 +2883,39 @@ async function openModel(id, opts = {}) {
   };
   $('#bDims').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setDims(e.currentTarget.classList.contains('on')); };
   const bFacade = $('#bFacade');
-  if (bFacade) bFacade.onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setHideFacades(e.currentTarget.classList.contains('on')); };
-  const bFacadeTop = $('#bFacadeTop');
-  if (bFacadeTop && bFacade) {
-    const syncFacTop = () => bFacadeTop.classList.toggle('on', bFacade.classList.contains('on'));
-    bFacadeTop.onclick = () => { bFacade.click(); syncFacTop(); };
-    bFacade.addEventListener('click', () => setTimeout(syncFacTop, 0));
-    syncFacTop();
+  // «Скрыть фасады»: все, только дверей, только ящиков. Тот же пункт ещё раз — вернуть. Галочка в «Размерах» — все сразу.
+  const setFac = k => { viewer.setHideFacades(k); for (const b of [bFacade, $('#bFacadeTop')]) if (b) b.classList.toggle('on', !!k); };
+  if (bFacade) bFacade.onclick = () => setFac(!viewer.hideFacades);
+  popMenu($('#bFacadeTop'), 'Скрыть фасады', () => {
+    const c = viewer.facadeCount ? viewer.facadeCount() : { all: 0, door: 0, drawer: 0 }, h = viewer.hideFacades;
+    return [['all', 'Скрыть все фасады', h === true, c.all], ['door', 'Скрыть фасады дверей', h === 'door', c.door], ['drawer', 'Скрыть фасады ящиков', h === 'drawer', c.drawer], h && ['', 'Показать фасады', false, 1]];
+  }, k => { const v = k === 'all' ? true : k || false; setFac(viewer.hideFacades === v ? false : v); if (bFacade) bFacade.dispatchEvent(new Event('facsync')); });
+  // Выноски с номерами позиций: кружок на кнопке — размер, цвет, «одинаковые — один раз»
+  const bPos = $('#bPos');
+  if (bPos) {
+    const o = { size: 1, color: '#22c55e', once: false, ...store.get('bqr-poscall', {}) }, dot = bPos.querySelector('.ncol');
+    let pop = document.querySelector('.bnpop[data-for="bPos"]'); if (pop) pop.remove();
+    pop = document.createElement('div'); pop.className = 'bnpop glass'; pop.dataset.for = 'bPos'; pop.hidden = true;
+    pop.innerHTML = `<b>Номера позиций</b><label class="ps-on"><span>Показывать</span><input type="checkbox" class="ps-sw"></label><label><span>Цвет</span><input type="color" class="ps-c"></label>
+      <label><span>Размер</span><input type="range" class="ps-s" min="0.7" max="2.2" step="0.1"><i class="bn-sv"></i></label><label title="В одном блоке одинаковый номер подписывается один раз"><span>Одинаковые — один раз</span><input type="checkbox" class="ps-o"></label>`;
+    document.body.appendChild(pop);
+    const c = pop.querySelector('.ps-c'), z = pop.querySelector('.ps-s'), q = pop.querySelector('.ps-o'), sw = pop.querySelector('.ps-sw'), on = () => bPos.classList.contains('on');
+    const paint = () => { c.value = o.color; z.value = o.size; q.checked = !!o.once; sw.checked = on(); pop.querySelector('.bn-sv').textContent = Math.round(o.size * 100) + '%'; dot.style.background = o.color; };
+    const set = v => {
+      bPos.classList.toggle('on', v); viewer.setPosCalls(v, o); paint();
+      const np = v ? model.own.filter(p => hierPos(p)).length : 0;
+      if (v && !np) toast('В этой модели нет позиций из Базиса — показаны номера по порядку, как в «Деталировке».', 4200);
+      else if (v && np < model.own.length) toast(`Позиции в Базисе проставлены у ${np} деталей из ${model.own.length} — подписаны только они.`, 4200);
+    };
+    const save = () => { store.set('bqr-poscall', o); paint(); if (on()) viewer.setPosCalls(true, o); };
+    const close = e => { if (!pop.contains(e.target) && e.target !== dot) { pop.hidden = true; document.removeEventListener('pointerdown', close, true); } };
+    bPos.onclick = e => {
+      if (e.target !== dot) return set(!on());
+      e.stopPropagation(); pop.hidden = !pop.hidden; if (pop.hidden) return; paint();
+      const r = bPos.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 248, r.right - 240)) + 'px'; pop.style.bottom = (innerHeight - r.top + 10) + 'px'; document.addEventListener('pointerdown', close, true);
+    };
+    sw.onchange = () => set(sw.checked); c.oninput = () => { o.color = c.value; save(); }; z.oninput = () => { o.size = +z.value; save(); }; q.onchange = () => { o.once = q.checked; save(); };
+    paint();
   }
   // Наименование блоков (п.34, 38): подписи блоков шрифтом ГОСТ А на лицевых панелях; кружок на кнопке —
   // настройки: цвет и размер надписей (запоминаются).
@@ -2910,7 +2977,7 @@ async function openModel(id, opts = {}) {
     const panel = $('#dimPanel'), bPanel = $('#bDimPanel');
     const PAL = [null, 0xd81e2c, 0x1e5fd6, 0x1f9d55, 0xe8590c, 0x8b5cf6, 0xdb2777, 0x0891b2, 0x111827];
     const saved = store.get('bqr-dimopts', {});
-    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, seq: !!saved.seq, facades: !!saved.facades, facColor: saved.facColor ?? null, seqAxis: { h: true, w: true, d: true, ...(saved.seqAxis || {}) }, scale: +saved.scale || 1, color: saved.color ?? null, innerColor: saved.innerColor ?? null, fitColor: saved.fitColor ?? null, rulerColor: saved.rulerColor ?? null };
+    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, seq: !!saved.seq, facades: !!saved.facades, facColor: saved.facColor ?? null, seqAxis: { h: true, w: true, d: true, ...(saved.seqAxis || {}) }, scale: +saved.scale || 1, color: saved.color ?? null, innerColor: saved.innerColor ?? null, fitColor: saved.fitColor ?? null, rulerColor: saved.rulerColor ?? null, ...dimStyle(saved) };
     if (viewer.setDimOpts) viewer.setDimOpts(opts);
     const save = () => store.set('bqr-dimopts', viewer.dimOpts || opts);
     const sync = () => {
@@ -2945,6 +3012,8 @@ async function openModel(id, opts = {}) {
     $('#dFac').onclick = () => { opts.facades = !opts.facades; if (opts.facades && viewer.hideFacades) $('#bFacade').click(); viewer.setDimOpts({ facades: opts.facades }); save(); sync(); };
     $('#dSeqAx').onclick = e => { const b = e.target.closest('button[data-ax]'); if (!b) return; const k = b.dataset.ax; opts.seqAxis = { ...opts.seqAxis, [k]: opts.seqAxis[k] === false }; viewer.setDimOpts({ seqAxis: opts.seqAxis }); turnDimsOn(); save(); sync(); };
     for (const id of ['#bDims', '#bFacade', '#bFit']) $(id).addEventListener('click', () => setTimeout(sync, 0));
+    $('#bFacade').addEventListener('facsync', sync);
+    dimStyleUi($('#dStyle'), () => opts, x => { Object.assign(opts, x); viewer.setDimOpts(x); save(); });
     // мм ↔ дюймы (1/16): размеры в 3D, карточка, списки, бирки, чертежи
     const drawUnit = () => $('#dUnit').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.u === getUnit()));
     drawUnit();
@@ -3648,16 +3717,17 @@ function saveRev(patch, R0 = REV) {
 // Вкладка «Раскрой»: раскладка руками у владельца и админа хранится в модели (review.cut) — её и открывает QR-код с листа
 let cutLink;                                             // раскладка из самой ссылки (#k=…) — один раз
 async function renderCut() {
+  const cutM = useModel(model, USE.cut), base = modelUrl(false) + (useAll(model) && (offList(model, USE.cut).parts.length || offList(model, USE.cnc).parts.length) ? '&uall=1' : '');
   const box = $('#tab-cut'), R0 = REV, own = !!(me && model.ownerId && me.id === model.ownerId);
-  const meta = { logo: drawLogo(), partUrl, toast, url: modelUrl(false), model3d: modelUrl(false), sheet: +params.get('sheet') || 0, state: R0.data && R0.data.cut, server: R0.data && R0.data.cut };
+  const meta = { logo: drawLogo(), partUrl, toast, noCnc: useAll(model) ? 0 : USE.cnc, url: base, model3d: modelUrl(false), sheet: +params.get('sheet') || 0, state: R0.data && R0.data.cut, server: R0.data && R0.data.cut };
   if (R0.edit && R0.id) { meta.owner = own; meta.save = st => { meta.server = st; clearTimeout(R0.t.cut); R0.t.cut = setTimeout(() => { if (R0 === REV) saveRev({ cut: st }, R0).catch(e => toast('Раскладка не сохранилась в модели: ' + e.message)); }, 1200); }; }
   if (cutLink === undefined) { cutLink = null; if (/[#&]k=/.test(location.hash)) try { cutLink = await openPacked(location.hash); } catch (e) { console.warn('ссылка раскроя', e); toast('Ссылка на карты кроя повреждена'); } }
   if (cutLink) {
-    const p = planOf(cutLink, model), o = cutLink; meta.state = p; delete meta.save;
-    if (o.t === 's') { meta.only = { n: +o.n || 1, N: +o.N || 1, i: +o.i || 0, B: +o.B || 1 }; meta.all = modelUrl(false) + '&tab=cut'; return renderCutting(box, { ...model, supaId: null, supaShare: null, id: 'link', own: p.own }, meta); }
+    const p = planOf(cutLink, cutM), o = cutLink; meta.state = p; delete meta.save;
+    if (o.t === 's') { meta.only = { n: +o.n || 1, N: +o.N || 1, i: +o.i || 0, B: +o.B || 1 }; meta.all = base + '&tab=cut'; return renderCutting(box, { ...model, supaId: null, supaShare: null, id: 'link', own: p.own }, meta); }
   }
   if (meta.sheet) params.delete('sheet');
-  renderCutting(box, model, meta);
+  renderCutting(box, cutM, meta);
 }
 // Отложенное сохранение одного раздела: key — раздел, get — что записать, ok — что сказать.
 function saveLater(key, get, ok) {

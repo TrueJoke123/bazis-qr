@@ -218,12 +218,15 @@ export function zip(files) {
 const down = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); };
 
 // ------------------------------------------------------------ панель
-export function cncPanel(box0, { model, res, cfg, sides, partUrl, setKerf }) {
+export function cncPanel(box0, { model, res, cfg, sides, partUrl, setKerf, no = 0 }) {
   let c = load(), cur = 0, C = null, jobs = [], tab = 'path';
   const sheets = res.flatMap(r => r.bins.map((b, i) => ({ r, b, i }))).filter(s => s.b.used.length), date = new Date().toLocaleDateString('ru-RU');
   const base = latin(model.order || model.name || 'raskroy');
   const info = k => { const s = sheets[k]; return { file: `${base}_${String(k + 1).padStart(2, '0')}_${latin(s.r.k).slice(0, 18)}_${s.i + 1}`, latin: `${base} ${latin(s.r.k)} ${s.i + 1}`.toUpperCase(), num: k + 1, date, sheet: `Лист ${k + 1}`, order: model.order || '', name: model.name || '', url: partUrl, sides }; };
-  const job = k => jobs[k] || (jobs[k] = sheetJob(sheets[k].b, sheets[k].b.L, sheets[k].b.W, cfg, c, C));
+  // «Учитывать в БАЗИС-ЧПУ» снято в Базисе: деталь на карте раскроя есть, а в программе станка её нет. Номера листов — как на картах.
+  const offs = sheets.map(s => s.b.used.filter(u => u.p.no & no)), binOf = k => offs[k].length ? { ...sheets[k].b, used: sheets[k].b.used.filter(u => !(u.p.no & no)) } : sheets[k].b;
+  const offMsg = k => offs[k].length ? `По свойствам Базиса не входят в ЧПУ (на листе останутся невырезанными): ${offs[k].map(u => '№' + (u.p.n ?? '')).join(', ')}` : '';
+  const job = k => jobs[k] || (jobs[k] = sheetJob(binOf(k), sheets[k].b.L, sheets[k].b.W, cfg, c, C));
   const n = (k, t, u = '', st = 'any') => `<label>${t} <input type="number" step="${st}" data-c="${k}" value="${c[k]}">${u ? ' ' + u : ''}</label>`, ck = (k, t) => `<label class="chk"><input type="checkbox" data-c="${k}"${c[k] ? ' checked' : ''}> ${t}</label>`;
   const sl = (k, a) => `<select data-c="${k}">${a.map(([v, t]) => `<option value="${v}"${String(c[k]) === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`, ta = (k, t, r) => `<label class="cta">${t}<textarea data-c="${k}" rows="${r}" spellcheck="false">${esc(c[k])}</textarea></label>`;
   function draw() {
@@ -248,7 +251,7 @@ export function cncPanel(box0, { model, res, cfg, sides, partUrl, setKerf }) {
   function show() {
     const el = box0.querySelector('.cprev'); if (!el) return; if (!sheets.length) { el.innerHTML = '<p class="muted">Нет листов.</p>'; return; }
     cur = Math.min(cur, sheets.length - 1); let J; try { J = job(cur); } catch (e) { el.innerHTML = `<p class="warn">${esc(e.message || e)}</p>`; return; }
-    const s = sheets[cur], sp = labelSpots(J, c), [lw, lh] = LABS[c.lab] || LABS['58x40'], lost = sp.filter(x => !x.ok).length, warn = [...J.warn]; if (J.edge) warn.push(`Отверстия в торцах (${J.edge} шт.) — на присадочном станке`); if (lost) warn.push(`Этикетка больше детали: ${lost} шт.`);
+    const s = sheets[cur], sp = labelSpots(J, c), [lw, lh] = LABS[c.lab] || LABS['58x40'], lost = sp.filter(x => !x.ok).length, warn = [...(offMsg(cur) ? [offMsg(cur)] : []), ...J.warn], none = !J.parts.length; if (J.edge) warn.push(`Отверстия в торцах (${J.edge} шт.) — на присадочном станке`); if (lost) warn.push(`Этикетка больше детали: ${lost} шт.`);
     const COL = ['#2563eb', '#16a34a', '#9333ea', '#0891b2', '#ca8a04', '#db2777'];
     const pic = () => `<svg viewBox="-20 -20 ${J.SL + 40} ${J.SW + 40}" class="cnsv"><g transform="matrix(1 0 0 -1 0 ${J.SW})"><rect width="${J.SL}" height="${J.SW}" class="cs"/>${J.parts.map(p => `<path class="cp" d="M${p.outer.map(q => q.map(v => v.toFixed(1)).join(' ')).join('L')}Z"/>`).join('')}
       ${J.tools.map((t, i) => t.moves.map(m => m.kind === 'drill' ? `<circle cx="${m.pts[0][0].toFixed(1)}" cy="${m.pts[0][1].toFixed(1)}" r="${Math.max(5, m.r)}" fill="${COL[i % 6]}"/>` : `<path fill="none" stroke="${m.cut ? '#ea580c' : '#dc2626'}" stroke-width="${t.d}" stroke-opacity=".55" d="M${m.pts.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L')}"/>`).join('')).join('')}
@@ -257,11 +260,11 @@ export function cncPanel(box0, { model, res, cfg, sides, partUrl, setKerf }) {
     el.innerHTML = `<div class="row"><label>Лист <select data-x="sheet">${sheets.map((x, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${i + 1}. ${esc(x.r.k)} — ${x.i + 1}</option>`).join('')}</select></label>
       <span class="cseg"><button data-t="path"${tab === 'path' ? ' class="on"' : ''}>Путь фрезы</button><button data-t="sim"${tab === 'sim' ? ' class="on"' : ''}>▶ Симуляция</button><button data-t="code"${tab === 'code' ? ' class="on"' : ''}>G-код</button><button data-t="lab"${tab === 'lab' ? ' class="on"' : ''}>Программа этикеток</button></span>
       <span class="muted">${J.tools.length} инстр. · путь ${fmtL(Math.round(J.len / 100) / 10)} м · примерно ${Math.max(1, Math.round(J.min))} мин</span></div>
-      ${tab === 'sim' ? '<div class="simbox"></div>' : tab === 'path' ? pic() + `<p class="muted">Оранжевое — контуры, красное — пазы, точки — отверстия, рамки — этикетки. ⟲ — деталь лежит обратной стороной вверх: её обработка с той стороны. У материала с одним лицом проверьте такие детали.</p>`
+      ${none ? '<p class="warn">На этом листе нет деталей для ЧПУ — программы не будет.</p>' : tab === 'sim' ? '<div class="simbox"></div>' : tab === 'path' ? pic() + `<p class="muted">Оранжевое — контуры, красное — пазы, точки — отверстия, рамки — этикетки. ⟲ — деталь лежит обратной стороной вверх: её обработка с той стороны. У материала с одним лицом проверьте такие детали.</p>`
         : `<textarea class="ccode" readonly rows="16" spellcheck="false">${esc(tab === 'code' ? gcode(J, c, info(cur)).map(f => (c.split ? `; ===== ${f.name}\r\n` : '') + f.text).join('\r\n') : labProg(cur))}</textarea>`}
       ${warn.length ? `<div class="cwarn"><b>Обратите внимание</b><ul>${warn.slice(0, 30).map(w => `<li>${esc(w)}</li>`).join('')}${warn.length > 30 ? `<li>и ещё ${warn.length - 30}</li>` : ''}</ul>${cfg.kerf < c.cD ? `<button data-x="kerf">Поставить пропил ${fmtL(c.cD)} мм</button>` : ''}</div>` : ''}
       <p class="muted">Перед первым запуском проверьте программу в симуляторе станка и «по воздуху».</p>`;
-    if (tab === 'sim') cncSim(el.querySelector('.simbox'), { files: gcode(J, c, info(cur)), J, c });
+    if (tab === 'sim' && !none) cncSim(el.querySelector('.simbox'), { files: gcode(J, c, info(cur)), J, c });
   }
   const lfile = (k, i) => `L${String(k + 1).padStart(2, '0')}_${String(i).padStart(3, '0')}.png`, f2 = v => (Math.round(v * 100) / 100).toFixed(2);
   function labProg(k) { const J = job(k), I = info(k), v = { name: I.latin, num: k + 1 }; return [...fill(c.lHead, v), ...labelSpots(J, c).filter(x => x.ok).flatMap(l => fill(c.lOne, { ...v, i: l.i, x: f2(l.mx), y: f2(l.my), a: l.a, n: latin(l.p.p.n ?? ''), file: lfile(k, l.i) })), ...fill(c.lFoot, v)].join('\r\n') + '\r\n'; }
@@ -269,7 +272,8 @@ export function cncPanel(box0, { model, res, cfg, sides, partUrl, setKerf }) {
     const files = [], q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, csv = [['Лист', 'Материал', 'Этикетка', 'X', 'Y', 'Угол', '№ детали', 'Название', 'Длина', 'Ширина', 'Толщина', 'Файл', 'Помещается'].map(q).join(';')], rep = [`${model.name || ''} ${model.order || ''}`.trim(), date, `Постпроцессор: ${c.post === 'own' ? 'свой' : POSTS[c.post].name}`, ''];
     for (let k = 0; k < sheets.length; k++) {
       btn.textContent = `Готовлю ${k + 1} из ${sheets.length}…`; await new Promise(r => setTimeout(r));
-      const J = job(k), I = info(k); for (const f of gcode(J, c, I)) files.push({ name: 'Программы/' + f.name, text: f.text }); files.push({ name: `Этикетки/${I.file}_labels.${c.ext}`, text: labProg(k) });
+      const J = job(k), I = info(k); if (offMsg(k)) rep.push(`Лист ${k + 1}: ${offMsg(k)}`); if (!J.parts.length) { rep.push(`Лист ${k + 1}: программы нет`, ''); continue; }
+      for (const f of gcode(J, c, I)) files.push({ name: 'Программы/' + f.name, text: f.text }); files.push({ name: `Этикетки/${I.file}_labels.${c.ext}`, text: labProg(k) });
       rep.push(`Лист ${k + 1}: ${sheets[k].r.k}, ${J.SL}×${J.SW}×${J.T}, деталей ${J.parts.length}`, ...J.tools.map(t => `  T${t.t} — ${t.title}, проходов ${t.moves.length}`), ...J.warn.map(w => '  ! ' + w), J.edge ? `  ! Отверстия в торцах: ${J.edge} шт. — на присадочном станке` : '', '');
       for (const l of labelSpots(J, c)) { const P = l.p.p; csv.push([k + 1, sheets[k].r.k, l.i, f2(l.mx).replace('.', ','), f2(l.my).replace('.', ','), l.a, P.n, String(P.name || P.label || '').split(/\r?\n/)[0], fmtL(P.L), fmtL(P.W), fmtL(P.t), lfile(k, l.i), l.ok ? 'да' : 'нет'].map(q).join(';'));
         files.push({ name: 'Этикетки/' + lfile(k, l.i), data: Uint8Array.from(atob(labelCanvas(l.p, c, I, l.i).toDataURL('image/png').split(',')[1]), x => x.charCodeAt(0)) }); }
@@ -297,6 +301,7 @@ export function cncPanel(box0, { model, res, cfg, sides, partUrl, setKerf }) {
     if (x === 'kerf') return setKerf(c.cD);
     if (x === 'reset') { c = { ...DEF }; save(c); jobs = []; return draw(); }
     if ((x === 'one' || x === 'all') && cfg.kerf < c.cD && !confirm(`Пропил ${fmtL(cfg.kerf)} мм меньше фрезы ${fmtL(c.cD)} мм: фреза срежет края соседних деталей. Всё равно скачать?`)) return;
+    if (x === 'one' && !job(cur).parts.length) return;
     if (x === 'one') { const F = gcode(job(cur), c, info(cur)); return F.length === 1 ? down(new Blob([F[0].text], { type: 'text/plain' }), F[0].name) : down(zip(F), info(cur).file + '.zip'); }
     if (x === 'all' || x === 'labs') { const t0 = b.textContent; b.disabled = true; try { await (x === 'all' ? all(b) : labs()); } catch (er) { console.warn('cnc', er); box0.querySelector('.cprev').insertAdjacentHTML('afterbegin', `<p class="warn">Не получилось: ${esc(er.message || er)}</p>`); } b.disabled = false; b.textContent = t0; }
   };
