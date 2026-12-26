@@ -4,6 +4,7 @@
 // Координаты — в процентах листа (.sc-sheet), чтобы совпадать на экране и в печати (PDF).
 
 import { initSheetDims } from './sheetdims.js';
+import { startMeasure } from './annmeas.js';
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -79,12 +80,12 @@ export function initAnnotations(root, store) {
       <button type="button" data-a="text">＋ Текст</button>
       <button type="button" data-a="img">＋ Картинка</button>
       <button type="button" data-a="lead">＋ Выноска</button>
-      <button type="button" data-a="dim" title="Размерная линия: тяните концы к нужным точкам, двойной щелчок по числу — ввести размер">＋ Размер</button>
+      <button type="button" data-a="dim" class="annruler" title="Как линейка в 3D: нажмите две точки и отведите линию — число поставится само">＋ Размер</button>
       <div class="annpal">${PALETTE.map(c => `<button type="button" class="annc" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>
       <label class="annsz">Размер<input type="range" data-a="size" min="9" max="54" value="${size}"></label>
       <button type="button" data-a="del" class="anndel" disabled>🗑 Удалить</button>
       <button type="button" data-a="undo" title="Вернуть исходные надписи и положение выносок на листе, который сейчас на экране">↺ Исходный текст листа</button>
-      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой. У размера тяните концы (с Shift — ровно), число — двойной щелчок. Номера выносок и их точки на деталях можно перетаскивать мышкой. Двойной клик по любой надписи листа — заголовку, ячейке таблицы, номеру выноски или размеру на картинке — правка; пустой номер выноски убирает её.</p>
+      <p class="annhint">Выбрав цвет, кликните номер, линию или текст чертежа — перекрасит. Текст/выноску тащите мышкой. «Размер» — как линейка в 3D: две точки, затем место линии; число ставится само, двойной щелчок по нему — исправить. Номера выносок и их точки на деталях можно перетаскивать мышкой. Двойной клик по любой надписи листа — заголовку, ячейке таблицы, номеру выноски или размеру на картинке — правка; пустой номер выноски убирает её.</p>
     </div>
     <input type="file" accept="image/*" class="annfile" hidden>`;
   root.prepend(bar);
@@ -93,7 +94,17 @@ export function initAnnotations(root, store) {
   const paintPalette = () => bar.querySelectorAll('.annc').forEach(b => b.classList.toggle('on', b.dataset.c === color));
   paintPalette();
 
-  const setEditing = on => {
+  // панель сужает листы, и страница «уезжает»: держим на месте тот лист, на который смотрят
+  const hold = f => {
+    const s = firstSheet(), r = s.getBoundingClientRect(), k = (Math.max(r.top, 90) - r.top) / r.height, y = Math.max(r.top, 90); f();
+    if (r.bottom < 90 || r.top > innerHeight) return;
+    let n = 0, live = true; const off = () => { live = false; }; for (const ev of ['wheel', 'touchmove', 'pointerdown', 'keydown']) addEventListener(ev, off, { once: true, passive: true, capture: true });
+    const go = () => { if (!live || !s.isConnected) return; const q = s.getBoundingClientRect(), d = q.top + k * q.height - y; if (Math.abs(d) > 1) { let e = s.parentElement; while (e && !(e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; (e || window).scrollBy({ top: d, behavior: 'instant' }); } if (++n < 10) setTimeout(go, 50); }; go(); requestAnimationFrame(go);
+  };
+  let ruler = null;
+  const setEditing = on => { if (on !== editing) hold(() => setEdit(on)); };
+  const setEdit = on => {
+    if (!on && ruler) ruler.stop();
     editing = on;
     tools.hidden = !on;
     editBtn.classList.toggle('on', on);
@@ -117,7 +128,7 @@ export function initAnnotations(root, store) {
     if (a === 'dim') return addDim();
     if (a === 'img') return file.click();
     if (a === 'del') return sel && removeSel();
-    if (a === 'undo') { const sh = firstSheet(); if (sh && confirm('Вернуть исходные надписи на этом листе? Ваши пометки останутся.')) { resetTexts(sh, keyOf(sh, sheets.indexOf(sh))); location.reload(); } return; }
+    if (a === 'undo') { const sh = firstSheet(); if (sh && confirm('Вернуть исходные надписи на этом листе? Ваши пометки останутся.')) { resetTexts(sh, keyOf(sh, sheets.indexOf(sh))); if (store.redraw) store.redraw(); else location.reload(); } return; }
   });
   bar.addEventListener('input', e => {
     if (e.target.dataset.a === 'size') { size = +e.target.value; if (sel && sel.a.t !== 'img') setProp(sel, 'fs', size); }
@@ -151,11 +162,17 @@ export function initAnnotations(root, store) {
 
   function addDim() {
     if (!editing) setEditing(true);
-    const sheet = firstSheet(), key = keyOf(sheet, sheets.indexOf(sheet)), p = addAt(sheet);
-    const a = { id: uid(), t: 'dim', x: p.x, y: p.y, x2: clamp(p.x + 20, 0, 100), y2: p.y, s: '000', c: color, fs: size };
-    rec(key).a.push(a); save(); renderSheet(sheet, key);
-    const o = sheet.querySelector(`[data-id="${a.id}"]`); if (o) { select({ a, el: o, key, sheet }); editText(o.querySelector('.annlab')); }
+    if (ruler) { ruler.stop(); return; }
+    const btn = bar.querySelector('.annruler'); btn.classList.add('on'); select(null);
+    ruler = startMeasure({ root, sheets, vec: store.vec, end: () => { ruler = null; btn.classList.remove('on'); }, add: (sheet, d) => {
+      const key = keyOf(sheet, sheets.indexOf(sheet)), r = v => +v.toFixed(3);
+      const a = { id: uid(), t: 'dim', x: r(d.x), y: r(d.y), x2: r(d.x2), y2: r(d.y2), p: d.p.map(r), s: d.s == null ? '000' : d.s, c: color, fs: size };
+      rec(key).a.push(a); save(); renderSheet(sheet, key);
+      const o = sheet.querySelector(`[data-id="${a.id}"]`); if (o) { select({ a, el: o, key, sheet }); if (d.s == null) editText(o.querySelector('.annlab')); }
+    } });
   }
+  // выносные линии от точек изделия до размерной
+  const extOf = (sheet, a) => { const W = sheet.clientWidth || 1000, H = sheet.clientHeight || 700; return [[a.p[0], a.p[1], a.x, a.y], [a.p[2], a.p[3], a.x2, a.y2]].map(q => { const L = Math.hypot((q[2] - q[0]) * W, (q[3] - q[1]) * H), k = L ? 1 + 6 / L : 1; return [q[0], q[1], q[0] + (q[2] - q[0]) * k, q[1] + (q[3] - q[1]) * k]; }); };
   // Размерная линия: линия, засечки 45° на концах, число посередине вдоль линии
   function dimGeo(sheet, a) {
     const W = sheet.clientWidth || 1000, H = sheet.clientHeight || 700;
@@ -170,13 +187,14 @@ export function initAnnotations(root, store) {
   function dimSvg(sheet, a) {
     const g = dimGeo(sheet, a), c = esc(a.c), sw = 'stroke-width="1.3" vector-effect="non-scaling-stroke"';
     const L = (q, k) => `<line data-${k}="${a.id}" x1="${q[0]}" y1="${q[1]}" x2="${q[2]}" y2="${q[3]}" stroke="${c}" ${sw}/>`;
-    return `<line data-dl="${a.id}" x1="${a.x}" y1="${a.y}" x2="${a.x2}" y2="${a.y2}" stroke="${c}" ${sw}/>` + L(g.t1, 'dt1') + L(g.t2, 'dt2');
+    return `<line data-dl="${a.id}" x1="${a.x}" y1="${a.y}" x2="${a.x2}" y2="${a.y2}" stroke="${c}" ${sw}/>` + L(g.t1, 'dt1') + L(g.t2, 'dt2') + (a.p ? extOf(sheet, a).map((q, i) => L(q, 'de' + (i + 1)).replace('stroke-width="1.3"', 'stroke-width="0.7"')).join('') : '');
   }
   function dimUpdate(sheet, a, objEl) {
     const layer = sheet.querySelector('.annl'); if (!layer) return;
     const g = dimGeo(sheet, a), set = (el, q) => { if (el) { el.setAttribute('x1', q[0]); el.setAttribute('y1', q[1]); el.setAttribute('x2', q[2]); el.setAttribute('y2', q[3]); } };
     set(layer.querySelector(`[data-dl="${a.id}"]`), [a.x, a.y, a.x2, a.y2]);
     set(layer.querySelector(`[data-dt1="${a.id}"]`), g.t1); set(layer.querySelector(`[data-dt2="${a.id}"]`), g.t2);
+    if (a.p) extOf(sheet, a).forEach((q, i) => set(layer.querySelector(`[data-de${i + 1}="${a.id}"]`), q));
     if (objEl) {
       const lab = objEl.querySelector('.annlab'); if (lab) { lab.style.left = g.lx + '%'; lab.style.top = g.ly + '%'; lab.style.transform = `translate(-50%, -50%) rotate(${g.ang}deg)`; }
       const [e1, e2] = objEl.querySelectorAll('.anntip');
@@ -203,8 +221,8 @@ export function initAnnotations(root, store) {
         const g = dimGeo(sheet, a);
         html += `<div class="annobj annlead-o anndim" data-id="${a.id}">` +
           `<div class="annlab" style="left:${g.lx}%;top:${g.ly}%;transform:translate(-50%, -50%) rotate(${g.ang}deg);color:${esc(a.c)};font-size:${a.fs}px">${esc(a.s)}</div>` +
-          `<span class="anntip" data-tip="1" style="left:${a.x}%;top:${a.y}%;border-color:${esc(a.c)}"></span>` +
-          `<span class="anntip" data-tip="2" style="left:${a.x2}%;top:${a.y2}%;border-color:${esc(a.c)}"></span></div>`;
+          (a.p ? '' : `<span class="anntip" data-tip="1" style="left:${a.x}%;top:${a.y}%;border-color:${esc(a.c)}"></span>` +
+          `<span class="anntip" data-tip="2" style="left:${a.x2}%;top:${a.y2}%;border-color:${esc(a.c)}"></span>`) + '</div>';
       } else if (a.t === 'lead') {
         html += `<div class="annobj annlead-o" data-id="${a.id}">` +
           `<div class="annlab" style="left:${a.lx}%;top:${a.ly}%;color:${esc(a.c)};font-size:${a.fs}px">${esc(a.s)}</div>` +
@@ -456,8 +474,11 @@ export function initAnnotations(root, store) {
       if (Math.abs(dx) + Math.abs(dy) > 0.3) moved = true;
       if (a.t === 'dim') {
         // концы тянутся по одному; за число — вся линия. Shift — строго по горизонтали/вертикали
-        if (mode === 'tip' || mode === 'move') { a.x = clamp(o.x + dx, 0, 100); a.y = clamp(o.y + dy, 0, 100); }
-        if (mode === 'tip2' || mode === 'move') { a.x2 = clamp(o.x2 + dx, 0, 100); a.y2 = clamp(o.y2 + dy, 0, 100); }
+        if (a.p) {                                           // размер по точкам: линия ходит только поперёк себя, выносные тянутся за ней
+          const W = sheet.clientWidth, H = sheet.clientHeight, ux = (o.x2 - o.x) * W, uy = (o.y2 - o.y) * H, L = Math.hypot(ux, uy) || 1, s = (-dx * W * uy + dy * H * ux) / L, mx = -uy / L * s / W, my = ux / L * s / H;
+          a.x = o.x + mx; a.y = o.y + my; a.x2 = o.x2 + mx; a.y2 = o.y2 + my;
+        } else if (mode === 'tip' || mode === 'move') { a.x = clamp(o.x + dx, 0, 100); a.y = clamp(o.y + dy, 0, 100); }
+        if (!a.p && (mode === 'tip2' || mode === 'move')) { a.x2 = clamp(o.x2 + dx, 0, 100); a.y2 = clamp(o.y2 + dy, 0, 100); }
         if (ev.shiftKey && mode !== 'move') {
           const W = sheet.clientWidth, H = sheet.clientHeight;
           if (Math.abs(a.x2 - a.x) * W >= Math.abs(a.y2 - a.y) * H) { if (mode === 'tip') a.y = a.y2; else a.y2 = a.y; }
@@ -514,5 +535,6 @@ export function initAnnotations(root, store) {
   });
 
   renderAll();
+  if (store.editing) setEdit(true);
   return { editing: () => editing };
 }

@@ -179,7 +179,7 @@ export function runnersPage(root) {
   const bars = () => { const L = []; for (const s of SERIES) for (const w of s.w) L.push([`${s.br} ${s.n}${s.w.length > 1 ? `, боковина ${w.t[1]}` : ''}`, w.d]); return L.sort((a, b) => a[1] - b[1]).map(([n, d]) => `<div class="rbr"><span>${n}</span><i style="width:${(d - 30) / 20 * 100}%"></i><b>${d}</b></div>`).join(''); };
   const draw = () => {
     const s = cur();
-    root.innerHTML = `<div class="doc util run"><div class="homehead"><div><small>Полезное</small><h1>Скрытые направляющие</h1></div><span class="sp"></span><button class="btn ghost noprint" data-a="print">🖨 Печать</button></div>
+    root.innerHTML = `<div class="doc wide util run"><div class="homehead"><div><small>Полезное</small><h1>Скрытые направляющие</h1></div><span class="sp"></span><button class="btn ghost noprint" data-a="print">🖨 Печать</button></div>
       <p class="muted">Размеры ящика, отверстия и крепёж для ${SERIES.length} серий. Выберите свою — чертежи и расчёт изменятся.</p>
       <div class="rbar noprint"><label>Серия <select data-k="id">${brands.map(b => `<optgroup label="${b}">${SERIES.filter(x => x.br === b).map(x => `<option value="${x.id}"${x.id === f.id ? ' selected' : ''}>${b} ${x.n}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
       <section class="hcard r1"><h2>${s.br} ${s.n} ${badge(s)}</h2><p class="muted">Что сверено: ${s.ck}</p>${s.note ? `<p>${s.note}</p>` : ''}

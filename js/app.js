@@ -6,6 +6,8 @@ import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cut
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
 import { renderDetail, renderBlank } from './sheets.js';
+import { renderGlass } from './glassblank.js';
+import { readBrand, modelBrandDialog } from './modelbrand.js';
 import { renderSmeta } from './smeta.js';
 import { hwTotals, hwBar, hwBind, HW_TITLES } from './hwset.js';
 import { USE, useModel, useNote, useAll, setUseAll, offText, offList } from './useflags.js';
@@ -2006,7 +2008,8 @@ function showTab(t) {
     get: () => store.get(ckKey(), {}),
     toggle: (ns, on) => { const c = store.get(ckKey(), {}); for (const n of ns) { if (on) c[n] = Date.now(); else delete c[n]; } store.set(ckKey(), c); if (current === 'check') refreshCheck(); },
   } });
-  if (t === 'glass' || t === 'mirror') renderBlank($('#tab-' + t), docM(), t, blankCtx());
+  if (t === 'glass') renderGlass($('#tab-glass'), docM(), blankCtx());
+  if (t === 'mirror') renderBlank($('#tab-mirror'), docM(), t, blankCtx());
   if (t === 'cut') renderCut();
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
@@ -2280,7 +2283,7 @@ function openDrill(p) {
       <div class="dhn">№${p.n} · ${esc(p.label)} · присадка</div>
       <div class="dhd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
       <div>${esc(p.mat)}</div>
-      <div class="muted">${esc(model.name || '')}${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''} · отверстий: ${p.holes.length}</div></div>${drawLogo() ? `<img class="dhlogo" src="${esc(drawLogo())}" alt="">` : ''}</div>${drillSheet(p)}`;
+      <div class="muted">${esc(model.name || '')}${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''} · отверстий: ${p.holes.length}</div></div>${dhLogo()}</div>${drillSheet(p)}`;
   $('#modal').hidden = false;
   $('#mBody').scrollTop = 0;
   const ZS = [1, 1.5, 2, 3, 4], dws = [...document.querySelectorAll('#mBody .drv')];
@@ -2299,7 +2302,7 @@ function partSheet(p, mirror = false) {
       <div class="dhd">${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)}${uSfx()}</div>
       <div>${esc(p.mat)}</div>
       <div class="muted">${esc(model.name || '')}${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''}</div>
-      <div class="muted small">QR открывает эту деталь в 3D-модели</div></div>${drawLogo() ? `<img class="dhlogo" src="${esc(drawLogo())}" alt="">` : ''}</div>
+      <div class="muted small">QR открывает эту деталь в 3D-модели</div></div>${dhLogo()}</div>
     <div class="dwrap">${drawingSVG(p, { mirror })}</div>
     <div class="dinfo">${edgeTable(p)}
     ${p.cuts ? `<p>Пазы: ${p.cuts.map(esc).join(', ')}</p>` : ''}
@@ -2354,7 +2357,9 @@ function renderSpec() {
     const k = e.mat + (e.t ? ' ' + fmt(e.t) + ' мм' : '');
     edgeSum.set(k, (edgeSum.get(k) || 0) + e.len / 1000);
   }
-  const hw = ['b', 'f'].map(k => [HW_TITLES[k], hwTotals(model, k)]).filter(x => x[1].length);   // покупные изделия и фурнитура — подсчёт общий со сборкой (js/hwset.js)
+  const hw2 = ['b', 'f'].map(k => [HW_TITLES[k], hwTotals(model, k)]).filter(x => x[1].length), one = LS.get('bqr-hwone') === '1';
+  const joined = () => { const m = new Map(); for (const o of hw2.flatMap(x => x[1])) { const r = m.get(o.name); if (r) { r.q += o.q; r.note = [...new Set([...r.note, ...o.note])]; } else m.set(o.name, { ...o }); } return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru')); };
+  const hw = one && hw2.length ? [['Покупные изделия и фурнитура', joined()]] : hw2;   // покупные изделия и фурнитура — подсчёт общий со сборкой (js/hwset.js)
   const pcs = l => l.reduce((a, o) => a + o.q, 0);
 
   // данные для выгрузки в Excel
@@ -2374,7 +2379,7 @@ function renderSpec() {
     ],
   };
   let h = `<div class="dochead"><h1>Спецификация</h1><button id="specXls" title="Скачать спецификацию в Excel (.xlsx)">⬇ Excel</button><button onclick="print()">Печать</button></div>
-    <p class="muted">${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · ${model.own.length} деталей</p>${hw.length ? hwBar(model) : ''}`;
+    <p class="muted">${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''} · ${model.own.length} деталей</p>${hw.length ? `<div class="hwrow noprint">${hwBar(model)}<button type="button" id="hwOne" class="btn${one ? ' on' : ''}" aria-pressed="${one}" title="Покупные изделия и фурнитура — одним списком по алфавиту">${one ? '✓ Список объединён' : 'Объединить список'}</button></div>` : ''}`;
   for (const g of [...groups.values()].sort((a, b) => b.area - a.area)) {
     h += `<h2>${esc(g.mat)} <small>${g.n} шт · ${fmt(g.area)} м²</small></h2><table class="tbl"><thead><tr><th>№№</th><th>Обозначение</th><th>Наименование</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Кол.</th><th>Кромка</th></tr></thead><tbody>`;
     for (const r of g.rows.values()) {
@@ -2385,9 +2390,10 @@ function renderSpec() {
     h += '</tbody></table>';
   }
   if (edgeSum.size) h += `<h2>Кромка</h2><table class="tbl"><thead><tr><th>Материал</th><th>Длина, м</th></tr></thead><tbody>${[...edgeSum].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${fmt(v)}</td></tr>`).join('')}</tbody></table>`;
-  for (const [t, l] of hw) h += `<h2>${t} <small>${pcs(l)} шт</small></h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${l.map(o => `<tr><td>${esc(o.name)}${o.note.slice(0, 8).map(x => `<div class="cm">${esc(x)}</div>`).join('')}</td><td>${o.q}</td></tr>`).join('')}</tbody></table>`;
+  for (const [t, l] of hw) h += `<h2${l === hw[0][1] ? ' id="hwList"' : ''}>${t} <small>${pcs(l)} шт</small></h2><table class="tbl"><thead><tr><th>Наименование</th><th>Кол.</th></tr></thead><tbody>${l.map(o => `<tr><td>${esc(o.name)}${o.note.slice(0, 8).map(x => `<div class="cm">${esc(x)}</div>`).join('')}</td><td>${o.q}</td></tr>`).join('')}</tbody></table>`;
   $('#tab-spec').innerHTML = h; hwBind($('#tab-spec'), renderSpec);
   $('#specXls').onclick = exportSpecXlsx;
+  if ($('#hwOne')) $('#hwOne').onclick = () => { LS.set('bqr-hwone', one ? '' : '1'); renderSpec(); if (!one) $('#hwList').scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 }
 let specXlsx = null;
 async function exportSpecXlsx() {
@@ -2562,8 +2568,11 @@ const BRAND = { logo: '', name: '', load: true, draw: true };
 const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const brandKey = 'bqr-brand-' + (params.get('s') || params.get('id') || '');
 const brandOpts = o => ({ load: !o || o.load !== false, draw: !o || o.draw !== false });
+let ACC = null, MB = null;                                 // бренд из профиля владельца и свой у этой модели (js/modelbrand.js)
 function rememberBrand(b) {
   if (!b) return;
+  ACC = b;
+  if (MB) { Object.assign(BRAND, { logo: MB.logo, name: MB.name, load: true, draw: true }); if (params.get('s') || params.get('id')) store.set(brandKey, { ...BRAND }); paintLoading(); return; }
   // Пока на сервере нет brand_opts, владелец видит выбор, сохранённый на своём устройстве.
   const mine = me && b.logo && b.logo === me.brand_logo;
   const opts = brandOpts(b.opts || (mine ? (me.brand_opts || store.get('bqr-brand-opts', null)) : null));
@@ -2571,7 +2580,8 @@ function rememberBrand(b) {
   if (params.get('s') || params.get('id')) store.set(brandKey, BRAND.logo ? BRAND : null);
   paintLoading();
 }
-const drawLogo = () => (BRAND.draw ? BRAND.logo : '');
+const drawLogo = () => MB ? MB.doc : (BRAND.draw ? BRAND.logo : '');
+const dhLogo = () => { const l = MB ? MB.logo : drawLogo(), n = MB && MB.text ? MB.name : ''; return l || n ? `<span class="dhbr">${l ? `<img class="dhlogo" src="${esc(l)}" alt="">` : ''}${n ? `<b>${esc(n)}</b>` : ''}</span>` : ''; };
 // Логотип дорисовывается в уже открытый экран загрузки, как только становится известен.
 // Экран загрузки модели: шар (или логотип владельца), полоса и этапы с процентами.
 // Внутри этапа процент плавно подползает к его концу, переход — когда этап правда закончен.
@@ -3353,7 +3363,7 @@ async function adminPage(view) {
   };
 
   $('#home').innerHTML = `<div class="doc admdoc">
-    <div class="homehead"><div><small>Администратор</small><h1>Управление</h1></div><span class="sp"></span><button class="btn" id="admReload" type="button" title="Загрузить списки заново">↻ <span>Обновить</span></button><a class="btn" href="./?my=1" style="text-decoration:none">${ICON.list}<span>Мои работы</span></a></div>
+    <div class="homehead"><div><small>Администратор</small><h1>Управление</h1></div><span class="sp"></span><span class="upbox"><button class="btn sm" id="admReload" type="button" title="Загрузить списки заново"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg><span>Обновить</span></button></span><a class="btn" href="./?my=1" style="text-decoration:none">${ICON.list}<span>Мои работы</span></a></div>
     <div class="statrow">
       <div class="stat"><b>${totalVisits}</b><span>всего заходов</span></div>
       <div class="stat"><b>${todayRow ? num(todayRow.total) : 0}</b><span>сегодня</span></div>
@@ -3716,11 +3726,12 @@ async function openSupaModel(uuid) {
     $('#home').innerHTML = `<div class="doc empty"><h1>Модель не найдена</h1><p class="muted">Возможно, нужно войти.</p><p><a href="./?my=1">← Мои работы</a></p></div>`;
     return;
   }
+  MB = await readBrand(m.review); if (MB) rememberBrand(ACC || {});
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
   model.ownerId = m.owner;
   setupReview(m.review, !!(me && (m.owner === me.id || me.role === 'admin')), uuid);
-  brand.then(applyBrand);
-  if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); setupCover(m); agentButton(m); }
+  brand.then(b => applyBrand(b || {}));
+  if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); setupCover(m); setupModelBrand(); agentButton(m); }
   if (params.get('notes')) notesDialog();
 }
 
@@ -3739,7 +3750,8 @@ function saveRev(patch, R0 = REV) {
     if (!d.dims || !Object.keys(d.dims).length) delete d.dims;
     if (!d.mat) delete d.mat;
     if (!d.cut) delete d.cut;
-    const val = d.steps.length || d.mat || d.cut || d.anim || d.see || d.blank || d.render || d.dims || (d.build && Object.keys(d.build).length) ? d : null;
+    if (!d.brand) delete d.brand;
+    const val = d.steps.length || d.mat || d.cut || d.brand || d.anim || d.see || d.blank || d.render || d.dims || (d.build && Object.keys(d.build).length) ? d : null;
     await api.setReview(R0.id, val);
     R0.data = val;
   };
@@ -3816,7 +3828,7 @@ function blankCtx() {
   const own = REV.edit && REV.id, R0 = REV, key = 'bqr-blank:' + (model.id || model.name || '');
   if (own && !R0.blank) R0.blank = (R0.data && R0.data.blank) || {};
   return { logo: drawLogo(), partUrl, markUrl: k => modelUrl(false) + '&mark=' + k,
-    brand: () => me ? brandDialog() : toast('Свой логотип — после входа в аккаунт'),
+    brand: () => own ? modelBrand() : me ? brandDialog() : toast('Свой логотип — после входа в аккаунт'),
     editNote: own ? 'Правки сохраняются в модели.' : 'Правки сохраняются только в этом браузере.',
     get: () => own ? R0.blank : store.get(key, null) || (R0.data && R0.data.blank) || {},
     save: v => { if (own) { R0.blank = v; saveLater('blank', () => R0.blank, '✓ Бланк сохранён в модели'); } else store.set(key, v); } };
@@ -3932,7 +3944,7 @@ async function openShared(code, full) {
     $('#home').innerHTML = `<div class="doc empty"><h1>Срок ссылки закончился</h1><p>Модель была открыта до ${fmtWhen(sh.until)}. Попросите новую ссылку у того, кто её прислал.</p><p><a href="./">← На главную</a></p></div>`;
     return;
   }
-  rememberBrand(sh);
+  MB = await readBrand(sh.review); rememberBrand(sh);
   await openModel(code, { data: sh.data, share: code });
   setupReview(sh.review, false, null);
   applyBrand(sh);
@@ -4206,7 +4218,10 @@ function heroLogo() {
   return l && LOGO_RE.test(l) ? `<img class="herologo" src="${esc(l)}" alt="">` : '<div class="heroorb" data-orb="130"></div>';
 }
 function applyBrand(b) {
-  const el = document.querySelector('.brand'); if (!el || !b || (!b.brand && !b.logo)) return;
+  if (MB) b = { brand: MB.name, logo: MB.logo };
+  const el = document.querySelector('.brand'); if (!el || !b) return;
+  if (!applyBrand.base) applyBrand.base = el.innerHTML;
+  if (!b.brand && !b.logo) { if (el.classList.contains('custom')) { el.innerHTML = applyBrand.base; el.classList.remove('custom'); el.title = 'KONTUR'; mountOrbs(el); } return; }
   const name = b.brand || '';
   const logo = b.logo ? `<img class="logo" src="${esc(b.logo)}" alt="">` : '<span class="logo" data-orb="28" data-small="1"></span>';
   el.innerHTML = logo + (name ? `<span class="bname">${esc(name)}</span>` : '<span class="bt kt" data-type>KONTUR</span>');
@@ -4215,6 +4230,18 @@ function applyBrand(b) {
   el.classList.add('custom');
   if (model && model.name) document.title = model.name + (name ? ' — ' + name : '');
 }
+// Свой логотип и название у открытой модели: кнопка «Логотип модели» у владельца и админа.
+function modelBrand() {
+  const R0 = REV, a = ACC || {};
+  modelBrandDialog({ cur: MB, base: { logo: LOGO_RE.test(a.logo || '') ? a.logo : '', name: a.brand || '' }, dialog, closeDialog, shrink: shrinkLogo, esc, profile: () => brandDialog(),
+    save: async v => {
+      await saveRev({ brand: v }, R0); if (R0 !== REV) return;
+      MB = await readBrand({ brand: v }); rememberBrand(ACC || {}); applyBrand(ACC || {});
+      if (current !== '3d') showTab(current);
+      toast(v ? '✓ Логотип и название сохранены для этой модели' : '✓ Снова логотип и название из профиля');
+    } });
+}
+function setupModelBrand() { const b = $('#bMBrand'); if (!b) return; b.hidden = false; b.onclick = () => { b.closest('.grp')?.classList.remove('open'); modelBrand(); }; }
 // Уменьшить картинку до 320 px по большей стороне и отдать PNG data-URL (хранится в профиле).
 function shrinkLogo(file) {
   return new Promise((res, rej) => {

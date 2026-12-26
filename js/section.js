@@ -185,5 +185,5 @@ export function flatSvg(fl, w, h, crop) {
   s += `<path class="cd" d="M${X(x0)} ${n(Y(y1) + 0.6)}V${n(bx + 0.8)}M${X(x1)} ${n(Y(y1) + 0.6)}V${n(bx + 0.8)}M${X(x0)} ${n(bx)}H${X(x1)}M${n(X(x1) + 0.6)} ${Y(y0)}H${n(rx + 0.8)}M${n(X(x1) + 0.6)} ${Y(y1)}H${n(rx + 0.8)}M${n(rx)} ${Y(y0)}V${Y(y1)}"/>`
     + ar(X(x0), bx, 0) + ar(X(x1), bx, 180) + ar(rx, Y(y0), 90) + ar(rx, Y(y1), -90)
     + `<text x="${n((X(x0) + X(x1)) / 2)}" y="${n(bx - 0.6)}">${mm(W)}</text><text transform="translate(${n(rx - 0.6)} ${n((Y(y0) + Y(y1)) / 2)}) rotate(-90)">${mm(H)}</text>`;
-  return `<svg class="secflat" viewBox="0 0 ${n(w)} ${n(h)}" style="aspect-ratio:${n(w)}/${n(h)}">${s}</svg>`;
+  return `<svg class="secflat" data-mm="${(1 / k).toFixed(5)}" viewBox="0 0 ${n(w)} ${n(h)}" style="aspect-ratio:${n(w)}/${n(h)}">${s}</svg>`;
 }

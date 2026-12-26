@@ -40,20 +40,23 @@ function rows(host, { get, size, set, draw }) {
 
 // ---------------------------------------------------------------- лист
 export const secName = s => AXES.filter(a => s[a].on).map(a => a.toUpperCase()).join(', ');
-const LINE = s => ['line', 'xline'].includes(s);
-export function secShot(viewer, key, s, { ratio = 0.95, z = 1, px = 1400, opts = {}, vec = false, still = false } = {}) {
-  const S = cleanSec(s), list = viewer.shotIso([key], px, ratio, { ...opts, mode: LINE(opts.mode) ? 'line' : 'color', open: false, tip: false, dims: false, tight: [0.88 * z, 0.86 * z], fitHw: true, fitCut: !still, sec: () => S, vec });
+// Вид сечения: в цвете, полупрозрачный, прозрачный, чёрно-белый; '' — как стиль чертежей
+export const SEC_MODES = [['color', 'В цвете'], ['half', 'Полупрозрачный'], ['xray', 'Прозрачный'], ['line', 'Чёрно-белый']];
+export const secMode = (own, mode) => SEC_MODES.some(m => m[0] === own) ? own : ['line', 'xline'].includes(mode) ? 'line' : 'color';
+export function secShot(viewer, key, s, { ratio = 0.95, z = 1, px = 1400, opts = {}, vec = false, still = false, m = '' } = {}) {
+  const S = cleanSec(s), list = viewer.shotIso([key], px, ratio, { ...opts, mode: secMode(m, opts.mode), open: false, tip: false, dims: false, tight: [0.88 * z, 0.86 * z], fitHw: true, fitCut: !still, sec: () => S, vec });
   return list && list[0] && list[0].url ? list[0] : null;
 }
 const viewOf = shot => `<div class="sc-view full cut" style="aspect-ratio:${(1 / shot.ratio).toFixed(4)}"><img src="${shot.url}" alt="Сечение"></div>`;
 const capOf = f => `Разрез по ${f.a.toUpperCase()}: ${mm(f.at)} мм ${WHERE[f.a]}`;
-const boxH = n => n === 3 ? 66 : 138;                    // место 3D-вида на листе, мм
+export const boxH = n => n === 3 ? 66 : 138;                    // место 3D-вида на листе, мм
 export const secRatio = s => { const n = AXES.filter(a => s[a].on).length; return boxH(n) / 128; };
 // Тело листа: слева модель с разрезом, справа плоские разрезы с размерами
-export function secBody(shot, z = 1) {
+// fr — своя рамка вида, мм { w, h }
+export function secBody(shot, z = 1, fr = null) {
   if (!shot || !shot.cut) return '<p class="muted">Нет вида</p>';
-  const F = Object.values(shot.cut.flat).filter(Boolean), n = F.length, h = n === 1 ? 132 : n === 2 ? 62 : 60, k = Math.min(1, z);
-  return `<div class="secgrid n${n}"><figure>${viewOf(shot)}</figure>${F.map(f => `<figure>${flatSvg(f, 128 * k, h * k, F.length === 1)}<figcaption>${capOf(f)}</figcaption></figure>`).join('')}</div>`;
+  const F = Object.values(shot.cut.flat).filter(Boolean), n = F.length, h = n === 1 ? 132 : n === 2 ? 62 : 60, k = Math.min(1, z), fw = fr ? 256 - fr.w : 128;
+  return `<div class="secgrid n${n}"${fr ? ` style="grid-template-columns:${fr.w.toFixed(1)}mm ${fw.toFixed(1)}mm"` : ''}><figure>${viewOf(shot)}</figure>${F.map(f => `<figure>${flatSvg(f, fw * k, h * k, F.length === 1)}<figcaption>${capOf(f)}</figcaption></figure>`).join('')}</div>`;
 }
 // Врезка на лист с чертежом
 export function secInset(shot, id, pos) {
@@ -141,17 +144,19 @@ export function openSection({ host, viewer, model, mode, meta, toast, showAsm, o
 
 // ---------------------------------------------------------------- «Сделать сечение» на листе сборочного чертежа
 // shoot(s, px) → снимок; onSave(s, 'in' | 'new')
-export function sheetSection({ title, init, at, shoot, onSave }) {
+export function sheetSection({ title, init, at, mode, shoot, onSave }) {
   const old = document.getElementById('secDlg'); if (old) old.remove();
   const d = document.createElement('div'); d.id = 'secDlg'; d.className = 'secdlg ed'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Сделать сечение'); document.body.appendChild(d);
-  let s = init ? cleanSec(init) : freshSec(), shot = null, size = null;
+  let s = init ? cleanSec(init) : freshSec(), shot = null, size = null, md = mode || 'color';
   d.innerHTML = `<div class="secwin"><div class="oph"><b>Сечение</b><small class="muted">${esc(title)}</small><span class="sp"></span><button type="button" class="btn" data-a="x" aria-label="Закрыть">×</button></div>
     <div class="secprev" title="Проведите мышью или пальцем — разрез поедет следом"><img alt="Предпросмотр сечения" draggable="false"><span>Проведите по картинке — разрез поедет за пальцем</span></div><div class="secrows"></div>
+    <div class="secseg secmd" role="group" aria-label="Вид сечения">${SEC_MODES.map(([k, t]) => `<button type="button" data-md="${k}">${t}</button>`).join('')}</div>
     <div class="secft"><button type="button" class="btn primary" data-a="in">${at === 'in' ? '✓ ' : ''}На этот лист</button><button type="button" class="btn primary" data-a="new">${at === 'new' ? '✓ ' : ''}На отдельный лист</button></div></div>`;
   const img = d.querySelector('.secprev img'), pv = d.querySelector('.secprev');
-  let raf = 0; const go = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; if (!d.isConnected) return; const q = shoot(anyOn(s) ? s : { x: { on: true, t: 1, f: 1 } }, 760); if (!q) { pv.classList.add('no'); return; } shot = q; img.src = q.url; const f = !size; if (q.cut) size = q.cut.size; if (f) sync(); }); };
+  let raf = 0; const go = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; if (!d.isConnected) return; const q = shoot(anyOn(s) ? s : { x: { on: true, t: 1, f: 1 } }, 760, md); if (!q) { pv.classList.add('no'); return; } shot = q; img.src = q.url; const f = !size; if (q.cut) size = q.cut.size; if (f) sync(); }); };
   const set = v => { s = v; go(); };
   const sync = rows(d.querySelector('.secrows'), { get: () => s, size: () => size || { x: 1000, y: 1000, z: 1000 }, set });
+  const seg = () => { for (const b of d.querySelectorAll('[data-md]')) { b.classList.toggle('on', b.dataset.md === md); b.setAttribute('aria-pressed', b.dataset.md === md); } }; seg();
   let g = null;
   pv.onpointerdown = e => { if (!shot || !shot.cut) return; e.preventDefault(); pv.setPointerCapture(e.pointerId); g = { x: e.clientX, y: e.clientY, a: null }; pv.classList.add('go'); };
   pv.onpointermove = e => {
@@ -167,7 +172,7 @@ export function sheetSection({ title, init, at, shoot, onSave }) {
   const close = () => { cancelAnimationFrame(raf); d.remove(); document.removeEventListener('keydown', key, true); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   document.addEventListener('keydown', key, true);
-  d.onclick = e => { if (e.target === d) return close(); const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'x') return close(); if (!anyOn(s)) { b.closest('.secwin').querySelector('.secrows').classList.add('ask'); return; } close(); onSave(s, b.dataset.a); };
+  d.onclick = e => { if (e.target === d) return close(); const q = e.target.closest('[data-md]'); if (q) { md = q.dataset.md; seg(); go(); return; } const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'x') return close(); if (!anyOn(s)) { b.closest('.secwin').querySelector('.secrows').classList.add('ask'); return; } close(); onSave(s, b.dataset.a, md); };
   go();
 }
 

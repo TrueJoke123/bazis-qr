@@ -1,15 +1,17 @@
 // Покупные изделия и фурнитура: один подсчёт для спецификации, Excel, сборочного чертежа, сметы и печати.
 // Покупное изделие — сборка с признаком «покупное» в Базисе (furn), фурнитура — крепёж и фурнитура Базиса (fasteners и furn с type 'fastener').
-// Каждое можно «разбивать на составляющие» (s) или «считать как цельное» (w): две независимые настройки, общие для всех моделей.
+// Параметрическая — изделие, размер которого меняется в модели («эластичное» в Базисе, el): труба, профиль, пантограф.
+// Каждое можно «разбивать на составляющие» (s) или «считать как цельное» (w): независимые настройки, общие для всех моделей;
+// у листа сборочного чертежа могут быть свои. Параметрическая не выбрана — считается как остальные изделия её вида.
 import { hardware, roomPart, kitText } from './model.js';
 
 const KEY = 'bqr-hwset', TOL = 60;
-export const HW_NAMES = { b: 'Покупное изделие', f: 'Фурнитура' };
+export const HW_NAMES = { b: 'Покупное изделие', f: 'Фурнитура', p: 'Параметрическая фурнитура' };
 export const HW_TITLES = { b: 'Покупные изделия', f: 'Фурнитура и крепёж' };
-const MODES = { s: 'Разбивать на составляющие', w: 'Считать как цельное' };
+export const MODES = { s: 'Разбивать на составляющие', w: 'Считать как цельное' };
 export function hwSet() {
   let v = null; try { v = JSON.parse(localStorage.getItem(KEY)); } catch { /* по умолчанию */ }
-  return { b: v && v.b === 'w' ? 'w' : 's', f: v && v.f === 'w' ? 'w' : 's' };
+  return { b: v && v.b === 'w' ? 'w' : 's', f: v && v.f === 'w' ? 'w' : 's', p: v && MODES[v.p] ? v.p : '' };
 }
 const put = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* без хранилища */ } };
 
@@ -36,7 +38,7 @@ function treeOf(model) {
     u.top = u.kind === 'furn' && f.type !== 'fastener' ? 'b' : 'f';
     if (!u.kit && x && x.kit && x.kit.length) u.kit = x.kit;
     u.at = f.path || (x && x.path) || ''; u.sub = u.kind === 'furn' ? u.at + (u.at ? ' / ' : '') + (f.name || '') : '';
-    u.inn = u.kind === 'fast' ? !!f.buy : u.top === 'f' && !!(x && x.buy); u.kids = [];
+    u.par = !!(u.el || f.el || (x && x.el)); u.inn = u.kind === 'fast' ? !!f.buy : u.top === 'f' && !!(x && x.buy); u.kids = [];
   }
   // чьё вложенное: по пути в Базисе (самый глубокий), среди одинаковых — в чей габарит попадает и где по составу ещё есть место
   const hosts = units.filter(u => u.kind === 'furn'), need = new Map(hosts.map(h => [h, new Map((h.kit || []).map(([n, q]) => [title(n), Math.max(1, +q || 1)]))]));
@@ -59,11 +61,11 @@ const cache = new WeakMap();
 // → [{ name, q, block, p (null — места нет), kind, fi, fsi, top: 'b' | 'f', kit, el, hf, hs }]; hf, hs — чью форму ещё показывать вместе с записью
 export function hwUnits(model, set = hwSet()) {
   let c = cache.get(model); if (!c) cache.set(model, c = { tree: treeOf(model) });
-  const key = set.b + set.f; if (c[key]) return c[key];
+  const key = set.b + set.f + (set.p || ''); if (c[key]) return c[key];
   const ids = (u, o = { hf: [], hs: [] }) => { if (u.kind === 'furn') o.hf.push(u.fi); else o.hs.push(u.fi); if (u.fsi != null) o.hs.push(u.fsi); for (const k of u.kids) ids(k, o); return o; };
   const rec = (u, x) => ({ i: u.i, name: u.name, path: u.path, block: u.block, p: u.p, g: u.g, kind: u.kind, fi: u.fi, fsi: u.fsi, part: u.part, el: u.el, q: 1, ...x });
   const open = (u, top) => {
-    if (set[u.top] === 'w') return [rec(u, { top, kit: u.kit, ...ids(u) })];
+    if (((u.par && set.p) || set[u.top]) === 'w') return [rec(u, { top, kit: u.kit, ...ids(u) })];
     const kit = (u.kit || []).filter(([n]) => !NOT_HW.test(n || ''));
     if (!kit.length) return [rec(u, { top }), ...u.kids.flatMap(k => open(k, top))];
     const rest = [...u.kids], out = [];
@@ -79,7 +81,7 @@ export function hwUnits(model, set = hwSet()) {
   return (c[key] = c.tree.filter(u => !u.host && !(u.inn && set.b === 'w')).flatMap(u => open(u, u.inn ? 'b' : u.top)).sort((x, y) => x.i - y.i));   // порядок прежний: к нему привязаны ручные правки выносок
 }
 // Для чертежа — только то, у чего есть место в модели
-export const hwPlaced = model => hwUnits(model).filter(u => u.p);
+export const hwPlaced = (model, set) => hwUnits(model, set).filter(u => u.p);
 // Сводный список: [{ name, q, note: [состав и размер] }] для покупных (b) или фурнитуры (f), по алфавиту
 export function hwTotals(model, top) {
   const m = new Map();
@@ -87,13 +89,13 @@ export function hwTotals(model, top) {
   return [...m.values()].map(o => ({ ...o, note: [...o.note] })).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 }
 // Есть ли в модели что разбивать
-export const hwCan = (model, top) => { hwUnits(model); return cache.get(model).tree.some(u => u.top === top && ((u.kit && u.kit.length) || u.kids.length)); };
+export const hwCan = (model, top) => { hwUnits(model); return cache.get(model).tree.some(u => (top === 'p' ? u.par : u.top === top) && ((u.kit && u.kit.length) || u.kids.length)); };
 
-// Две кнопки с выбором. bar — разметка, bind — нажатия; onChange вызывается после смены выбора.
+// Кнопки с выбором. bar — разметка, bind — нажатия; onChange вызывается после смены выбора.
 export function hwBar(model) {
-  const s = hwSet();
-  return `<div class="hwbar noprint" role="group" aria-label="Состав изделий">${['b', 'f'].map(k => `<span class="hwb"><button type="button" data-hw="${k}" aria-haspopup="menu" aria-expanded="false"><b>${HW_NAMES[k]}</b><small>${MODES[s[k]]}</small><i aria-hidden="true">▾</i></button>
-    <span class="hwm" role="menu" hidden>${Object.entries(MODES).map(([v, t]) => `<button type="button" role="menuitemradio" aria-checked="${s[k] === v}" class="${s[k] === v ? 'on' : ''}" data-hwv="${k}${v}">${t}</button>`).join('')}${hwCan(model, k) ? '' : '<em>В этой модели состав не записан, поэтому список не изменится.</em>'}</span></span>`).join('')}</div>`;
+  const s = hwSet(); if (!s.p) s.p = s.b;
+  return `<div class="hwbar noprint" role="group" aria-label="Состав изделий">${['b', 'f', 'p'].map(k => `<span class="hwb"><button type="button" data-hw="${k}" aria-haspopup="menu" aria-expanded="false"><b>${HW_NAMES[k]}</b><small>${MODES[s[k]]}</small><i aria-hidden="true">▾</i></button>
+    <span class="hwm" role="menu" hidden>${Object.entries(MODES).map(([v, t]) => `<button type="button" role="menuitemradio" aria-checked="${s[k] === v}" class="${s[k] === v ? 'on' : ''}" data-hwv="${k}${v}">${t}</button>`).join('')}${hwCan(model, k) ? '' : `<em>${k === 'p' ? 'В этой модели нет параметрической фурнитуры с записанным составом, поэтому список не изменится.' : 'В этой модели состав не записан, поэтому список не изменится.'}</em>`}</span></span>`).join('')}</div>`;
 }
 export function hwBind(root, onChange) {
   const bar = root.querySelector('.hwbar'); if (!bar) return;

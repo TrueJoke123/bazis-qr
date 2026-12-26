@@ -93,14 +93,14 @@ export function partSheets(p, meta) {
   const parts = meta.parts || [p], nums = parts.map(x => meta.num ? meta.num(x) : x.n).filter((n, i, a) => n != null && a.indexOf(n) === i), glue = meta.glue;
   const name = `${nums.length ? '№' : ''}${nums.length > 3 ? nums.slice(0, 3).join(', ') + '…' : nums.join(', ')} ${title1(p)}`.trim();
   const sub = `${esc(p.mat || '')} · ${fmtL(p.L)} × ${fmtL(p.W)} × ${fmtL(p.t)} · ${parts.length} шт.${p.block && p.block !== '—' ? ' · ' + esc(p.block) : ''}${p.bend ? ' · на чертеже развёртка' : ''}`;
-  const tz = meta.tz || 1, dz = meta.dz || 1, solo = dz > 1.25, dw = Math.round(155 * (dz > 1 ? dz : 1));   // масштаб таблиц и чертежа (сборочный)
-  const cols = flow(partInfo(p, parts.length, nums, glue, meta.doc === 'Сборочный чертёж'), tz === 1 && dz === 1 ? {} : { z: tz, col: solo ? 128 : 260 - dw }), Z = h => tz === 1 ? h || '' : `<div style="zoom:${tz}">${h || ''}</div>`;
+  const tz = meta.tz || 1, dz = meta.dz || 1, fr = meta.fr || null, solo = fr ? fr.w > 200 : dz > 1.25, dw = fr ? Math.round(fr.w) : Math.round(155 * (dz > 1 ? dz : 1));   // масштаб таблиц и чертежа (сборочный)
+  const cols = flow(partInfo(p, parts.length, nums, glue, meta.doc === 'Сборочный чертёж'), tz === 1 && dz === 1 && !fr ? {} : { z: tz, col: solo ? 128 : 260 - dw }), Z = h => tz === 1 ? h || '' : `<div style="zoom:${tz}">${h || ''}</div>`;
   const qr = meta.qr !== false && meta.partUrl ? meta.partUrl(p) : '';
   const sheet = (body, cls, more, st = '') => (n, total) => `<section class="sheet sc-sheet">${headHtml(n, total, name + (more ? ' (продолжение)' : ''), sub, meta, more ? '' : qr, 'Деталь в 3D')}
     <div class="sc-body ${cls}"${st}>${body}</div><div class="sc-foot">${n} / ${total}</div></section>`;
-  const draw = dz === 1 ? `<div class="pd-draw">${drawingSVG(p)}</div>` : `<div class="pd-draw dz" style="--dw:${(151 * dz).toFixed(1)}mm;--dh:${(132 * dz).toFixed(1)}mm">${drawingSVG(p)}</div>`;
+  const draw = fr ? `<div class="pd-draw dz" style="width:${fr.w.toFixed(1)}mm;height:${fr.h.toFixed(1)}mm;min-height:0;margin:0 auto;--dw:${((fr.w - 5) * dz).toFixed(1)}mm;--dh:${((fr.h - 5) * dz).toFixed(1)}mm">${drawingSVG(p)}</div>` : dz === 1 ? `<div class="pd-draw">${drawingSVG(p)}</div>` : `<div class="pd-draw dz" style="--dw:${(151 * dz).toFixed(1)}mm;--dh:${(132 * dz).toFixed(1)}mm">${drawingSVG(p)}</div>`;
   // крупный чертёж занимает место таблиц, очень крупный — весь лист, таблицы переходят на следующий
-  const out = [solo ? sheet(draw, 'part', false, ' style="grid-template-columns:1fr"') : sheet(`${draw}<div class="sc-tabs">${Z(cols[0])}</div>`, 'part', false, dz > 1 ? ` style="grid-template-columns:${dw}mm ${260 - dw}mm"` : '')];
+  const out = [solo ? sheet(draw, 'part', false, ' style="grid-template-columns:1fr"') : sheet(`${draw}<div class="sc-tabs">${Z(cols[0])}</div>`, 'part', false, fr || dz > 1 ? ` style="grid-template-columns:${dw}mm ${260 - dw}mm"` : '')];
   for (let i = solo ? 0 : 1; i < cols.length; i += 2) out.push(sheet(`<div class="sc-tabs">${Z(cols[i])}</div><div class="sc-tabs">${Z(cols[i + 1])}</div>`, 'cols2', true));
   return out;
 }

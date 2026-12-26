@@ -2171,19 +2171,24 @@ export class Viewer {
     const B = new THREE.Box3(); all.forEach(it => B.union(it.box));
     const fr = this._blockFront(all, this.facadeSet(), B), n = fr.axis === 'z' ? new THREE.Vector3(0, 0, fr.sign) : new THREE.Vector3(fr.sign, 0, 0);
     const own = new Set(all), in3 = new THREE.Box3().copy(B).expandByScalar(60), ms = this.facadeMarks().filter(m => !(this.docSkip && this.docSkip.has(m.it.part)) && (own.has(m.it) || (m.it.part.buy && in3.containsPoint(m.it.box.getCenter(new THREE.Vector3())) && (m.it.part.block || block) === block)) && m.f.n.dot(n) > 0.7);
-    if (!ms.length || !ms.some(m => (o.open && m.type) || (o.tip && m.tip))) return null;
+    if (!ms.length || !ms.some(m => o.sizes || (o.open && m.type) || (o.tip && m.tip))) return null;
     B.min.y = this._legFloor(B, block);
     const U = new THREE.Vector3(0, 1, 0).cross(n), us = [B.min, B.max].map(p => p.dot(U)), U0 = Math.min(...us), U1 = Math.max(...us), Y1 = B.max.y, W = U1 - U0, H = B.max.y - B.min.y;
     const S = Math.max(W, H), fs = Math.max(14, S * 0.024), pad = fs * 4.5, X = u => u - U0 + pad, Yp = y => Y1 - y + pad, n1 = v => v.toFixed(1);
     const line = (a, c = '') => `<line${c} x1="${n1(a[0])}" y1="${n1(a[1])}" x2="${n1(a[2])}" y2="${n1(a[3])}"/>`;
     const at = (u, v) => [u, v], P = new THREE.Vector3();
-    let g = `<rect x="${n1(X(U0))}" y="${n1(Yp(Y1))}" width="${n1(W)}" height="${n1(H)}" class="bodyr"/>`, d = '', tx = '';
+    let fd = ''; let g = `<rect x="${n1(X(U0))}" y="${n1(Yp(Y1))}" width="${n1(W)}" height="${n1(H)}" class="bodyr"/>`, d = '', tx = '';
     for (const m of ms) {
       const f = m.f, pt = (u, v) => { P.set(0, 0, 0).addScaledVector(f.u, u).addScaledVector(f.v, v).addScaledVector(f.n, f.n1); return [X(P.dot(U)), Yp(P.y)]; };
       const a = pt(f.u0, f.v1), b = pt(f.u1, f.v0);
       g += `<rect x="${n1(Math.min(a[0], b[0]))}" y="${n1(Math.min(a[1], b[1]))}" width="${n1(Math.abs(b[0] - a[0]))}" height="${n1(Math.abs(b[1] - a[1]))}"/>`;
       if (o.open && m.type) {
         const q = this.openLines(m, pt); d += `<g class="${q.dash ? 'opi' : 'opo'}" data-f="${m.key}">${q.l.map(l => line(l)).join('')}${q.ring ? `<circle cx="${n1(q.ring.c[0])}" cy="${n1(q.ring.c[1])}" r="${n1(q.ring.r)}"/><circle class="fd" cx="${n1(q.ring.c[0])}" cy="${n1(q.ring.c[1])}" r="${n1(q.ring.r * 0.2)}"/>` : ''}</g>`;
+      }
+      if (o.sizes) {                                       // размеры самого фасада: ширина — внизу, высота — слева
+        const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]), z = Math.min(fs * 0.85, (x1 - x0) * 0.22, (y1 - y0) * 0.22), k = `${n1(f.u0)}:${n1(f.v0)}`, xv = x0 + z * 1.5, yh = y1 - z * 0.7;
+        const tk = (x, y) => line([x - z * 0.3, y + z * 0.3, x + z * 0.3, y - z * 0.3]);
+        fd += `<g class="dmg" data-dk="fw:${k}">${line([x0, yh, x1, yh])}${tk(x0, yh)}${tk(x1, yh)}<text x="${n1((x0 + x1) / 2)}" y="${n1(yh - z * 0.3)}" font-size="${n1(z)}">${Math.round(x1 - x0)}</text></g><g class="dmg" data-dk="fh:${k}">${line([xv, y0, xv, y1])}${tk(xv, y0)}${tk(xv, y1)}<text x="${n1(xv - z * 0.3)}" y="${n1((y0 + y1) / 2)}" font-size="${n1(z)}" transform="rotate(-90 ${n1(xv - z * 0.3)} ${n1((y0 + y1) / 2)})">${Math.round(y1 - y0)}</text></g>`;
       }
       if (o.tip && m.tip) {
         const c = pt((f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2), w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]), up = h > w * 1.4 && w < fs * 6.5, k = Math.min(fs * 0.85, (up ? h : w) / 6.5), y = c[1] + (m.type === 'drawer' ? Math.min(h * 0.32, k * 2.4) : h * 0.22);
@@ -2193,11 +2198,11 @@ export class Viewer {
     const tick = (x, y) => line([x - fs * 0.35, y + fs * 0.35, x + fs * 0.35, y - fs * 0.35]);
     const yb = Yp(B.min.y) + fs * 2.2, xr = X(U1) + fs * 2.2, ym = Yp((B.min.y + B.max.y) / 2);
     const e = ' class="ext"';
-    const dm = '<g class="dmg" data-o="0 1">' + line([X(U0), yb, X(U1), yb]) + tick(X(U0), yb) + tick(X(U1), yb) + `<text x="${n1(X((U0 + U1) / 2))}" y="${n1(yb - fs * 0.3)}" font-size="${n1(fs)}">${Math.round(W)}</text>`
-      + line([X(U0), Yp(B.min.y), X(U0), yb + fs * 0.6], e) + line([X(U1), Yp(B.min.y), X(U1), yb + fs * 0.6], e) + '</g><g class="dmg" data-o="1 0">'
+    const dm = '<g class="dmg" data-o="0 1" data-dk="W">' + line([X(U0), yb, X(U1), yb]) + tick(X(U0), yb) + tick(X(U1), yb) + `<text x="${n1(X((U0 + U1) / 2))}" y="${n1(yb - fs * 0.3)}" font-size="${n1(fs)}">${Math.round(W)}</text>`
+      + line([X(U0), Yp(B.min.y), X(U0), yb + fs * 0.6], e) + line([X(U1), Yp(B.min.y), X(U1), yb + fs * 0.6], e) + '</g><g class="dmg" data-o="1 0" data-dk="H">'
       + line([xr, Yp(B.min.y), xr, Yp(Y1)]) + tick(xr, Yp(B.min.y)) + tick(xr, Yp(Y1)) + `<text x="${n1(xr - fs * 0.3)}" y="${n1(ym)}" font-size="${n1(fs)}" transform="rotate(-90 ${n1(xr - fs * 0.3)} ${n1(ym)})">${Math.round(H)}</text>`
       + line([X(U1), Yp(B.min.y), xr + fs * 0.6, Yp(B.min.y)], e) + line([X(U1), Yp(Y1), xr + fs * 0.6, Yp(Y1)], e) + '</g>';
-    return { svg: `<svg class="fv" viewBox="0 0 ${n1(W + 2 * pad)} ${n1(H + 2 * pad)}" preserveAspectRatio="xMidYMid meet"><g class="fvb">${g}</g><g class="fvo">${d}</g><g class="fvd">${dm}</g><g class="fvt">${tx}</g></svg>` };
+    return { svg: `<svg class="fv" viewBox="0 0 ${n1(W + 2 * pad)} ${n1(H + 2 * pad)}" preserveAspectRatio="xMidYMid meet"><g class="fvb">${g}</g><g class="fvo">${d}</g><g class="fvd">${dm}${fd}</g><g class="fvt">${tx}</g></svg>` };
   }
 
   // Размер с выносными: точки p1,p2 на изделии, линия — сдвинута на off, цифра — снаружи.
@@ -2208,7 +2213,8 @@ export class Viewer {
   // Куда смотрит шкаф: ось и знак нормали лицевой стороны (по фасадам; нет фасадов — вперёд, +Z).
   // Вид спереди блока для сборочного чертежа: контуры деталей (без фасадов) в плоскости лица шкафа
   // и цепочки просветов между полками в каждом отсеке. SVG в миллиметрах; null — у блока нет полок.
-  frontSvg(block, only) {   // only — Set деталей, если лист не всего блока
+  // o.seq — размеры последовательно от верха дна; o.cols — ширина секций между стойками.
+  frontSvg(block, only, o = {}) {   // only — Set деталей, если лист не всего блока
     const V = (x, y, z) => new THREE.Vector3(x, y, z), Y = V(0, 1, 0);
     const its = (this.items || []).filter(it => it.part && !it.part.buy && it.cat !== 'room' && it.box && !it.box.isEmpty() && !(this.docSkip && this.docSkip.has(it.part)) && (only ? only.has(it.part) : (it.part.block || '—') === block));
     if (!its.length) return null;
@@ -2255,12 +2261,22 @@ export class Viewer {
       }
       if (free.some(p => p[1] - p[0] >= 40)) pieces = free;
       let best = null; for (const p of pieces) if (!best || p[1] - p[0] > best[1] - best[0]) best = p;
-      if (best && best[1] - best[0] >= 40) dims.push({ u: (best[0] + best[1]) / 2, y0: yA, y1: yB, gap });
+      if (best && best[1] - best[0] >= 40) dims.push({ u: (best[0] + best[1]) / 2, y0: yA, y1: yB, gap, p0: best[0], p1: best[1], lo: i, hi: j });
     }
     if (!dims.length) return null;
     const U0 = Math.min(...body.map(r => r.u0)), U1 = Math.max(...body.map(r => r.u1)), Yb = Math.min(...body.map(r => r.y0)), Y0 = this._legFloor(new THREE.Box3(V(B.min.x, Yb, B.min.z), B.max.clone()), block), Y1 = Math.max(...body.map(r => r.y1));
     const W = U1 - U0, H = Y1 - Y0, S = Math.max(W, H), fs = Math.max(14, S * 0.024), m = fs * 4.5;
     const X = u => (u - U0 + m).toFixed(1), Yp = y => (Y1 - y + m).toFixed(1), r0 = v => String(Math.round(v));
+    if (o.seq) {                                           // от верха дна отсека до низа каждой полки над ним: линии рядом, короткая — первая
+      const one = new Set(); for (let i = 0; i < dims.length; i++) { const d = dims[i], k = [d.y0, d.y1, d.p0, d.p1].map(r0).join(); if (one.has(k)) dims.splice(i--, 1); else one.add(k); }
+      const by = dims.slice().sort((a, c) => a.y0 - c.y0 || a.u - c.u);
+      for (const d of by) { d.dn = by.find(e => e.hi === d.lo && Math.min(e.p1, d.p1) - Math.max(e.p0, d.p0) > 20) || null; if (d.dn) (d.dn.up = d.dn.up || []).push(d); d.base = d.dn ? d.dn.base : d.y0; }
+      for (const leaf of by.filter(d => !d.up).sort((a, c) => c.y1 - a.y1)) {
+        const ch = []; for (let d = leaf; d && !d.put; d = d.dn) { d.put = true; ch.unshift(d); }
+        const a = Math.max(...ch.map(d => d.p0)), b = Math.min(...ch.map(d => d.p1)), sp = Math.min(fs * 1.7, (b - a) / (ch.length + 1));
+        ch.forEach((d, i) => { d.u = (a + b) / 2 + (i - (ch.length - 1) / 2) * sp; d.t0 = d.y0; d.y0 = d.base; d.gap = d.y1 - d.base; });
+      }
+    }
     const tick = (x, y) => `<line x1="${(x - fs * 0.35).toFixed(1)}" y1="${(y + fs * 0.35).toFixed(1)}" x2="${(x + fs * 0.35).toFixed(1)}" y2="${(y - fs * 0.35).toFixed(1)}"/>`;
     // скрываем то, что мешает видеть полки и размеры: ящики, детали целиком перед полками
     // и всё (кроме полок), что закрывает линию размера
@@ -2277,15 +2293,27 @@ export class Viewer {
     if (Y0 < Yb - 1) g += `<path class="flr" d="M${X(U0)} ${Yp(Y0)}H${X(U1)}"/>`;   // пол под ножками
     let dm = '';
     for (const d of dims) {
-      const x = +X(d.u), ya = +Yp(d.y0), yb = +Yp(d.y1), ym = (ya + yb) / 2, tf = Math.min(fs, (ya - yb) * 0.45);
-      dm += `<g class="dmg"><line x1="${x}" y1="${ya}" x2="${x}" y2="${yb}"/>${tick(x, ya)}${tick(x, yb)}<text x="${(x - fs * 0.5).toFixed(1)}" y="${ym.toFixed(1)}" font-size="${tf.toFixed(1)}" transform="rotate(-90 ${(x - fs * 0.5).toFixed(1)} ${ym.toFixed(1)})">${r0(d.gap)}</text></g>`;
+      const x = +X(d.u), ya = +Yp(d.y0), yb = +Yp(d.y1), yt = d.t0 == null ? ya : +Yp(d.t0), ym = (yt + yb) / 2, tf = Math.min(fs, (yt - yb) * 0.45);
+      dm += `<g class="dmg" data-dk="${o.seq ? 'q' : 's'}:${r0(d.y0)}:${r0(d.y1)}:${r0(d.p0)}"><line x1="${x}" y1="${ya}" x2="${x}" y2="${yb}"/>${tick(x, ya)}${tick(x, yb)}<text x="${(x - fs * 0.5).toFixed(1)}" y="${ym.toFixed(1)}" font-size="${tf.toFixed(1)}" transform="rotate(-90 ${(x - fs * 0.5).toFixed(1)} ${ym.toFixed(1)})">${r0(d.gap)}</text></g>`;
     }
     // габариты: ширина снизу, высота справа
     const yb = +Yp(Y0) + fs * 2.2, xr = +X(U1) + fs * 2.2;
-    dm += `<g class="dmg" data-o="0 1"><line x1="${X(U0)}" y1="${yb}" x2="${X(U1)}" y2="${yb}"/>${tick(+X(U0), yb)}${tick(+X(U1), yb)}<text x="${((+X(U0) + +X(U1)) / 2).toFixed(1)}" y="${(yb - fs * 0.3).toFixed(1)}" font-size="${fs.toFixed(1)}">${r0(W)}</text>`;
+    dm += `<g class="dmg" data-o="0 1" data-dk="W"><line x1="${X(U0)}" y1="${yb}" x2="${X(U1)}" y2="${yb}"/>${tick(+X(U0), yb)}${tick(+X(U1), yb)}<text x="${((+X(U0) + +X(U1)) / 2).toFixed(1)}" y="${(yb - fs * 0.3).toFixed(1)}" font-size="${fs.toFixed(1)}">${r0(W)}</text>`;
     dm += `<line class="ext" x1="${X(U0)}" y1="${Yp(Y0)}" x2="${X(U0)}" y2="${(yb + fs * 0.6).toFixed(1)}"/><line class="ext" x1="${X(U1)}" y1="${Yp(Y0)}" x2="${X(U1)}" y2="${(yb + fs * 0.6).toFixed(1)}"/></g>`;
-    dm += `<g class="dmg" data-o="1 0"><line x1="${xr}" y1="${Yp(Y0)}" x2="${xr}" y2="${Yp(Y1)}"/>${tick(xr, +Yp(Y0))}${tick(xr, +Yp(Y1))}<text x="${(xr - fs * 0.3).toFixed(1)}" y="${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)}" font-size="${fs.toFixed(1)}" transform="rotate(-90 ${(xr - fs * 0.3).toFixed(1)} ${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)})">${r0(H)}</text>`;
+    dm += `<g class="dmg" data-o="1 0" data-dk="H"><line x1="${xr}" y1="${Yp(Y0)}" x2="${xr}" y2="${Yp(Y1)}"/>${tick(xr, +Yp(Y0))}${tick(xr, +Yp(Y1))}<text x="${(xr - fs * 0.3).toFixed(1)}" y="${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)}" font-size="${fs.toFixed(1)}" transform="rotate(-90 ${(xr - fs * 0.3).toFixed(1)} ${((+Yp(Y0) + +Yp(Y1)) / 2).toFixed(1)})">${r0(H)}</text>`;
     dm += `<line class="ext" x1="${X(U1)}" y1="${Yp(Y0)}" x2="${(xr + fs * 0.6).toFixed(1)}" y2="${Yp(Y0)}"/><line class="ext" x1="${X(U1)}" y1="${Yp(Y1)}" x2="${(xr + fs * 0.6).toFixed(1)}" y2="${Yp(Y1)}"/></g>`;
+    if (o.cols) {                                          // просветы между боковинами и стойками — вверху каждой секции
+      const vs = body.filter(r => !lvS.has(r) && !drw.has(r.it.part) && r.u1 - r.u0 < 60 && r.y1 - r.y0 > 150 && r.dn < shFront - 5 && r.d > shBack + 5), used = new Set();
+      for (const a of vs) for (const b of vs) {
+        if (b.u0 - a.u1 < 40) continue;
+        let free = [[Math.max(a.y0, b.y0), Math.min(a.y1, b.y1)]];
+        for (const c of vs) if (c !== a && c !== b && c.u0 >= a.u1 - 1 && c.u1 <= b.u0 + 1) free = free.flatMap(([p, q]) => c.y1 <= p || c.y0 >= q ? [[p, q]] : [[p, c.y0], [c.y1, q]].filter(x => x[1] - x[0] > 1));
+        const t = free.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0]; if (!t || t[1] - t[0] < 100) continue;
+        const k = `c:${r0(a.u1)}:${r0(b.u0)}:${r0(t[0])}`; if (used.has(k)) continue; used.add(k);
+        const y = +Yp(t[1]) + fs * 2.4, x0 = +X(a.u1), x1 = +X(b.u0), tf = Math.min(fs, (x1 - x0) * 0.3);
+        dm += `<g class="dmg" data-dk="${k}"><line x1="${x0}" y1="${y.toFixed(1)}" x2="${x1}" y2="${y.toFixed(1)}"/>${tick(x0, y)}${tick(x1, y)}<text x="${(x0 + (x1 - x0) * 0.24).toFixed(1)}" y="${(y - fs * 0.3).toFixed(1)}" font-size="${tf.toFixed(1)}">${r0(b.u0 - a.u1)}</text></g>`;
+      }
+    }
     const vw = W + 2 * m, vh = H + 2 * m;
     return { dims: dims.length, ratio: vh / vw, svg: `<svg class="fv" viewBox="0 0 ${vw.toFixed(1)} ${vh.toFixed(1)}" preserveAspectRatio="xMidYMid meet"><g class="fvb">${g}</g><g class="fvd">${dm}</g></svg>` };
   }
@@ -2754,7 +2782,7 @@ export class Viewer {
       f = fr.axis === 'z' ? [0, 0, fr.sign] : [fr.sign, 0, 0];
     }
     const r = [f[2], 0, -f[0]], mix = (kr, ky, kf) => [r[0] * kr + f[0] * kf, ky, r[2] * kr + f[2] * kf];
-    return ({ isoL: mix(-0.55, 0.45, 1), front: mix(0, 0, 1), back: mix(0, 0, -1), right: mix(1, 0, 0), left: mix(-1, 0, 0), top: mix(0, 1, 0.0001) })[view] || mix(0.55, 0.45, 1);
+    return ({ isoL: mix(-0.55, 0.45, 1), front: mix(0, 0, 1), back: mix(0, 0, -1), right: mix(1, 0, 0), left: mix(-1, 0, 0), top: mix(0, 1, 0.0001), topR: mix(0.6, 1.15, 0.95), topL: mix(-0.6, 1.15, 0.95) })[view] || mix(0.55, 0.45, 1);
   }
 
   // Сборочный чертёж: вид на белом (без подиума и стен). По умолчанию детали блока полупрозрачные с контурами — видно всё.
@@ -2776,14 +2804,14 @@ export class Viewer {
     const one = b => {
       const room = new Set(this.items.filter(it => it.cat === 'room' || skip.has(it.part)).map(it => it.part));
       const grp = opts.groups && opts.groups.get(b);
-      const mine = grp ? grp.units : units.filter(u => !b || u.block === b);
+      const mine = (opts.units && opts.units(b)) || (grp ? grp.units : units.filter(u => !b || u.block === b));
       const furnIds = new Set(mine.flatMap(u => [...(u.kind === 'furn' ? [u.fi] : []), ...(u.hf || [])])), fastIds = new Set(mine.flatMap(u => [...(u.kind === 'fast' ? [u.fi] : []), ...(u.fsi != null ? [u.fsi] : []), ...(u.hs || [])]));
-      const bw = mode === 'xline', m0 = b || bw ? mode : mode === 'line' ? 'line' : 'color', m = bw ? 'xray' : m0;   // xline — как «Прозрачный», но белым с чёрными линиями
+      const bw = mode === 'xline', m0 = b || bw || opts.sec ? mode : mode === 'line' ? 'line' : 'color', m = bw ? 'xray' : m0;   // xline — как «Прозрачный», но белым с чёрными линиями
       if (grp) for (const it of this.items) if (!it.part.buy && !grp.parts.has(it.part)) room.add(it.part);
       this.hidden = room; this.block = grp ? '' : b; this.dark = false; this.realistic = false; this.glow = false; this.buildState = null;
       this.hideFacades = !!opts.noFac; this.showFurn = hw;
       if (pod) pod.visible = false; if (this.grid) this.grid.visible = false;
-      this.xray = m === 'xray'; this.colorMode = m === 'xray' ? 'xray' : 'color';
+      this.xray = m === 'xray'; this.colorMode = m === 'xray' || m === 'half' ? m : 'color';
       this.applyVisibility();
       for (const it of this.items) if (it.glowBar) it.glowBar.visible = false;   // без светящихся LED-полос
       this.scene.background = new THREE.Color(0xffffff);
@@ -2836,7 +2864,7 @@ export class Viewer {
       for (const g of this.furnBoxes.children) g.visible = furnIds.has(g.userData.fi);
       if (fm) {
         this._shotFast = hw;
-        fm.shot(fastIds, m === 'color' ? null : hot);
+        fm.shot(fastIds, m === 'color' || m === 'half' ? null : hot);
       }
       if (!grp || (!grp.drawer && !grp.sub)) box.min.y = this._legFloor(box, b || undefined);   // высота — от пола, с ножками
       // Кадр — с фурнитурой листа (опоры, петли сбоку): иначе она и её выноски уходят за рамку. Очень далёкую не считаем — деталь стала бы мелкой
@@ -2855,7 +2883,7 @@ export class Viewer {
       if (fbox !== vbox) for (const a of AXES) if (cutS[a].on) { const at = cutB.min[a] + (cutB.max[a] - cutB.min[a]) * cutS[a].t; if (cutS[a].f > 0) fbox.max[a] = Math.max(fbox.min[a] + 1, at); else fbox.min[a] = Math.min(fbox.max[a] - 1, at); }
       this.fit(dir, fbox, false); if (opts.tight) this._tightFit(fbox, opts.tight); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
-      const vec = opts.vec ? this._vecEdges(m === 'xray') : null;   // линии деталей вектором — для выгрузки листа в DXF
+      const vec = opts.vec ? this._vecEdges(m === 'xray' || m === 'half', opts.vec === 3) : null;   // линии деталей вектором — для выгрузки листа в DXF
       const pr = v => { const q = v.clone().project(this.camera); return { x: (q.x + 1) / 2 * 100, y: (1 - (q.y + 1) / 2) * 100 }; };
       let cutI = null;
       if (cutB) {
@@ -2913,7 +2941,7 @@ export class Viewer {
   // Контурные линии видимых деталей текущего кадра — отрезками в долях кадра (0…100 по x и y).
   // all — все линии (как в «Прозрачном»); иначе только видимые: кадр рисуется ещё раз, каждая деталь
   // своим цветом-номером, и точка линии видна, если рядом на кадре — пиксели её же детали.
-  _vecEdges(all) {
+  _vecEdges(all, d3) {   // d3 — к отрезку на экране ещё точки ребра в модели, их глубина и концы всего ребра (для размеров на листах)
     const r = this.renderer, sz = r.getDrawingBufferSize(new THREE.Vector2()), W = sz.x, H = sz.y;
     const items = this.items.filter(it => it.obj.visible && it.mesh && it.lines);
     this.scene.updateMatrixWorld(true);
@@ -2954,17 +2982,19 @@ export class Viewer {
       for (let k = 0; k + 1 < pos.count; k += 2) {
         a.fromBufferAttribute(pos, k).applyMatrix4(mw); b.fromBufferAttribute(pos, k + 1).applyMatrix4(mw);
         if (this.section.sec) { let gone = false; for (const q of this.section.of(it)) { const da = q.plane.distanceToPoint(a), db = q.plane.distanceToPoint(b); if (da < 0 && db < 0) { gone = true; break; } if (da < 0) a.lerp(b, da / (da - db)); else if (db < 0) b.lerp(a, db / (db - da)); } if (gone) continue; }
+        const D3 = d3 ? [a, b].flatMap(v => [v.x, v.y, v.z, -v.clone().applyMatrix4(this.camera.matrixWorldInverse).z]) : null;
         a.project(this.camera); b.project(this.camera);
         if (Math.abs(a.z) > 1 || Math.abs(b.z) > 1) continue;
         const [x1, y1] = toPx(a), [x2, y2] = toPx(b);
-        if (all) { out.push([x1 / W * 100, y1 / H * 100, x2 / W * 100, y2 / H * 100]); continue; }
+        if (D3) D3.push(x1 / W * 100, y1 / H * 100, x2 / W * 100, y2 / H * 100);
+        if (all) { out.push([x1 / W * 100, y1 / H * 100, x2 / W * 100, y2 / H * 100, ...(D3 || [])]); continue; }
         const n = Math.max(2, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3));
         let run = null;
         for (let j = 0; j <= n; j++) {
           const t = j / n, px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t, v = seen(id, px, py);
           if (v && !run) run = [px, py];
           if ((!v || j === n) && run) { const ex = v ? px : x1 + (x2 - x1) * (j - 1) / n, ey = v ? py : y1 + (y2 - y1) * (j - 1) / n;
-            if (Math.hypot(ex - run[0], ey - run[1]) > 1) out.push([run[0] / W * 100, run[1] / H * 100, ex / W * 100, ey / H * 100]); run = null; }
+            if (Math.hypot(ex - run[0], ey - run[1]) > 1) out.push([run[0] / W * 100, run[1] / H * 100, ex / W * 100, ey / H * 100, ...(D3 || [])]); run = null; }
         }
       }
     });

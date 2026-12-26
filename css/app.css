@@ -2483,3 +2483,27 @@ main:has(> #useNote) > .page { flex: 1; min-height: 0; height: auto; }
 .rbr { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 4px 10px; align-items: center; font-size: 13px; padding: 2px 0; position: relative; } .rbr i { height: 14px; border-radius: 0 4px 4px 0; background: var(--accent); } .rbr b { position: absolute; right: 0; padding: 0 4px; border-radius: 4px; background: var(--panel); }
 @media (max-width: 760px) { .rtwo { grid-template-columns: minmax(0, 1fr); } .rbr { grid-template-columns: 130px minmax(0, 1fr); font-size: 12px; } .run .hcard { padding: 12px; } .rbar label { width: 100%; } .rbar select { flex: 1; } }
 @media print { .run h1 { color: #000 !important; text-shadow: none !important; animation: none !important; transition: none !important; } .run .rsk { min-width: 0; } .run .rsk text { fill: #000; } .run .rscr { overflow: visible; } .run .rall { font-size: 9px; } .run .htab td { color: #000; } .run .rtwo { grid-template-columns: 1fr 1fr; } }
+/* рамка чертежа за угол, удаление размера, свои настройки листа */
+.frh { position: absolute; right: -2px; bottom: -2px; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; z-index: 6; opacity: .75; background: linear-gradient(135deg, transparent 50%, #a855f7 50%); }
+.frh.l { right: auto; left: -2px; cursor: nesw-resize; background: linear-gradient(225deg, transparent 50%, #a855f7 50%); } .frh:hover { opacity: 1; } .snav-p .frh { display: none; }
+.frdrag { position: fixed; z-index: 400; border: 2px dashed #a855f7; background: rgba(168, 85, 247, .08); pointer-events: none; display: grid; place-items: center; color: #7c22ce; font: 700 16px/1 system-ui, sans-serif; }
+.dimdel { position: fixed; z-index: 400; } .dimdel button { min-height: 40px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 600 14px/1.2 inherit; font-family: inherit; box-shadow: var(--shadow); cursor: pointer; }
+.fhw > div label, .fvs > div label:not(.chk) { display: flex; flex-direction: column; gap: 3px; } .secmd { margin: 8px 0; } @media (max-width: 520px) { .secmd { flex-wrap: wrap; } .secmd button { flex: 1 1 45%; } }
+@media (pointer: coarse) { .frh { width: 32px; height: 32px; } }
+@media print { .frh, .frdrag, .dimdel { display: none !important; } }
+/* «＋ Размер» на листах — линейка */
+.ann-meas .sc-sheet, .ann-meas .sc-sheet * { cursor: crosshair !important; } .annruler.on { border-color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 22%, var(--panel)) !important; }
+.annmeas { position: absolute; inset: 0; z-index: 8; pointer-events: none; } .annmeas svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.annmeas line { stroke: #a855f7; stroke-width: 1.6; vector-effect: non-scaling-stroke; } .annmeas line.e { stroke-width: .8; }
+.annmeas i { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); border: 2px solid #a855f7; border-radius: 50%; opacity: .55; } .annmeas i.e { opacity: 1; background: #fff; } .annmeas i.v { opacity: 1; background: #22c55e; border-color: #15803d; border-radius: 2px; }
+.annmeas i[hidden], .annmeas b[hidden] { display: none; } .annmeas b { position: absolute; transform: translate(12px, -130%); background: #a855f7; color: #fff; font: 700 13px/1 system-ui, sans-serif; padding: 5px 8px; border-radius: 7px; white-space: nowrap; }
+.annmeas-h { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 300; display: flex; gap: 12px; align-items: center; max-width: calc(100vw - 24px); background: var(--panel); color: var(--text); border: 1px solid var(--accent); border-radius: 12px; padding: 8px 8px 8px 14px; box-shadow: var(--shadow); font-size: 14px; }
+.annmeas-h button { min-height: 36px; padding: 6px 12px; border-radius: 9px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; cursor: pointer; } @media print { .annmeas, .annmeas-h { display: none !important; } }
+@media (max-width: 900px) { .ann-meas .annbar .anntools { display: none; } }   /* панель закрывает лист: пока ставят размер, она спрятана */
+/* «Бланк стекла» по толщине, единый список фурнитуры, логотип модели */
+.gsplit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; } .gsplit .btn.on, #hwOne.on { color: var(--ink); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.gs-t { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; } .gs-t button { padding: 8px 12px; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; } .gs-t button.on { background: color-mix(in srgb, var(--accent) 32%, transparent); } .gs-t small { color: var(--muted); }
+.gs-th h1::after { content: var(--gth); }
+.hwrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .hwrow .hwbar { margin: 0; }
+.dhbr { margin-left: auto; flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; max-width: 150px; } .dhbr .dhlogo { margin: 0; } .dhbr b { font-size: 13px; text-align: center; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .gsplit { padding-left: 32px; } }
