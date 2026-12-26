@@ -103,6 +103,7 @@ export class Fast3D {
   }
   place() {
     this.dirty = false;
+    const sc = this.v.section && this.v.section.sec && this.v.section.mode === 'block' ? this.v.section : null, C = new THREE.Vector3(), cut = (own, p) => sc && own && sc.cut(p, own);   // «каждый блок»: срезанный крепёж
     const v = this.v, M = new THREE.Matrix4(), T = new THREE.Matrix4(), L = new THREE.Vector3(), free = !v.block && !v.buildState;
     const put = (im, i, own, base, shift) => {
       if (own) { const o = own.obj; T.compose(o.position, o.quaternion, ONE); M.multiplyMatrices(T, base); } else M.copy(base);
@@ -114,10 +115,10 @@ export class Fast3D {
     for (const e of this.e) {
       const st = this.build && this.build.get(e.fi);
       const on = this.only ? this.only.has(e.fi) : this.build ? !!st : here(e.own);
-      if (!on) { e.im.setMatrixAt(e.i, ZERO); continue; }
+      if (!on || cut(e.own, C.setFromMatrixPosition(e.base))) { e.im.setMatrixAt(e.i, ZERO); continue; }
       put(e.im, e.i, this.only || this.build ? null : e.own, e.base, st === 'cur' && this.lift ? L.copy(e.d).multiplyScalar(-this.lift) : null);
     }
-    this.m.forEach((o, i) => here(o.it) ? put(this.mouths, i, o.it, o.base) : this.mouths.setMatrixAt(i, ZERO));
+    this.m.forEach((o, i) => here(o.it) && !cut(o.it, o.p) ? put(this.mouths, i, o.it, o.base) : this.mouths.setMatrixAt(i, ZERO));
     if (this.red.visible) { this.r.forEach((o, i) => here(o.own) && !(this.build && this.build.has(o.fi) && this.drawn.has(o.fi)) ? put(this.red, i, o.own, o.base) : this.red.setMatrixAt(i, ZERO)); this.red.instanceMatrix.needsUpdate = true; }
     for (const im of this.bodies.children) im.instanceMatrix.needsUpdate = true;
     if (this.mouths) { this.mouths.instanceMatrix.needsUpdate = true; this.mouths.visible = !this.only; }

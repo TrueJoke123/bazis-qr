@@ -23,6 +23,7 @@ import * as NY from './newyear.js';
 import { renderCutting, openPacked, planOf } from './cutting.js';
 import { cutListPage } from './cutlist.js';
 import { hingePage } from './hinge.js';
+import { runnersPage } from './runners.js';
 import { subtractBodies } from './subtract.js';
 import { vitrinaPage } from './vitrina.js';
 import { ldspPage } from './ldsp.js';
@@ -1007,10 +1008,12 @@ async function feedInit() {
 // «Полезное»: инструменты, которым модель не нужна
 const LDSP_IC = '<svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 12h11M14 5v14M8 12v7M14 9.5h7"/></svg>';
 const VIT_IC = '<svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM12 3v18M7.5 9l2-2M14.5 9l2-2M10 13v2M14 13v2"/></svg>', HINGE_IC = '<svg viewBox="0 0 24 24"><path d="M5 3h6v18H5zM11 7h5a3 3 0 0 1 0 6h-5M8 7v.01M8 17v.01"/></svg>', PDF_IC = '<svg viewBox="0 0 24 24"><path d="M8 3h8l4 4v10H8zM16 3v4h4M4 7v14h12"/></svg>';
+const RUN_IC = '<svg viewBox="0 0 24 24"><path d="M3 4v16h18V4M6.5 6v9h11V6M6.5 12.5h11M3 17.5h6M15 17.5h6"/></svg>';
 const usefulHtml = admin => {
   const tile = (id, ic, t, s, href) => `<a class="stile" href="${href}" id="${id}">${ic}<b>${t}</b><span>${s}</span></a>`;
   return `<section class="usec"><h2>Полезное</h2><div class="stiles">
       ${tile('stHinge', HINGE_IC, 'Расчёт количества петель', 'Сколько петель нужно фасаду и где сверлить чашки', './?hinge=1')}
+      ${tile('stRunners', RUN_IC, 'Скрытые направляющие', 'Размеры ящика, отверстия и крепёж: Blum, Hettich, Grass, GTV и другие', './?runners=1')}
       ${tile('stLdsp', LDSP_IC, 'Калькулятор ЛДСП', 'Сколько листов, кромки и распила нужно, цена и вес', './?ldsp=1')}
       ${tile('stVitrina', VIT_IC, 'Калькулятор стоимости витрины', 'Профиль, стекло, навесы и наценка по вашим размерам и ценам', './?vitrina=1')}
       ${tile('stPdf', PDF_IC, 'Объединить PDF', 'Несколько PDF и картинок — в один файл', './?pdf=1')}
@@ -2854,6 +2857,10 @@ async function openModel(id, opts = {}) {
     };
     for (const s of ['#bObj', '#bDimPanel']) $(s).addEventListener('click', () => { if (chk) chk.close(); });
   }
+  // «Сечение»: меню из трёх команд, само окно — js/secui.js
+  { const b = $('#bSec'); if (SEC) { try { SEC.close(); } catch { /* ok */ } SEC = null; } b.classList.remove('on');
+    popMenu(b, 'Сечение', () => [['all', 'На всю модель', SEC && SEC.kind === 'all', 1], ['block', 'На каждый блок', SEC && SEC.kind === 'block', 1], ['set', 'Настроить по X, Y, Z', SEC && SEC.kind === 'set', 1], SEC && ['', 'Убрать сечение', false, 1]], k => openSec(k));
+    for (const s of ['#bObj', '#bDimPanel', '#bCheck', '#bTex']) $(s).addEventListener('click', () => { if (SEC) SEC.close(); }); }
   $('#bFind').onclick = () => {
     dialog(`<h3>Найти деталь</h3><p class="muted">Номер позиции детали (как на бирке), или обозначение.</p>
       <div class="frow"><input id="fdN" type="search" inputmode="numeric" placeholder="Например: 12" autocomplete="off" style="flex:1"><button class="btn grad" id="fdGo">Найти</button></div>
@@ -3847,11 +3854,23 @@ function texChanged(S, M) {
     } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }
   }, 900);
 }
+let SEC = null;
+async function openSec(kind) {
+  if (SEC) { const k = SEC.kind; SEC.close(); if (!kind || k === kind) return; } if (!kind || openSec.busy) return; openSec.busy = true;
+  try {
+    const M = await import('./secui.js'), v = viewer, name = model.name || ''; openTree(false); if ($('#dimPanel') && !$('#dimPanel').hidden) $('#dimClose').click();
+    for (const s of ['#chkPanel', '#texPanel']) { const c = $(s + ' [data-a="x"]'); if (c) c.click(); } if (v.selected) v.select(null); $('#card').hidden = true;
+    if (kind !== 'set') { let o = {}; try { o = JSON.parse(localStorage.getItem('bqr-sec:' + name)) || {}; } catch { /* ok */ } localStorage.setItem('bqr-sec:' + name, JSON.stringify({ ...o, s: { x: { on: true, t: 0.5, f: 1 } } })); }
+    SEC = M.openSection({ host: $('#tab-3d'), viewer: v, model, mode: kind === 'block' ? 'block' : 'all', toast: t => toast(t, 3500), meta: { logo: drawLogo(), url: modelUrl(false) },
+      showAsm: async id => { const A = await import('./assembly.js'); A.scrollToSheet('s:' + id); showTab('assembly'); }, onClose: () => { SEC = null; $('#bSec').classList.remove('on'); } });
+    SEC.kind = kind; $('#bSec').classList.add('on');
+  } catch (e) { toast('Сечение не открылось: ' + (e.message || e), 4000); } finally { openSec.busy = false; }
+}
 async function openTex(part) {
   if (TEX) { if (part) TEX.pick(part); else TEX.close(); return; } if (openTex.busy) return; openTex.busy = true;
   try {
     const M = await import('./textures.js'); openTree(false); if ($('#dimPanel') && !$('#dimPanel').hidden) $('#dimClose').click();
-    const c = $('#chkPanel [data-a="x"]'); if (c) c.click(); if (viewer.selected) viewer.select(null); $('#card').hidden = true;
+    const c = $('#chkPanel [data-a="x"]'); if (c) c.click(); if (SEC) SEC.close(); if (viewer.selected) viewer.select(null); $('#card').hidden = true;
     TEX = M.openTextures({ host: $('#tab-3d'), model, viewer, esc, toast: t => toast(t, 4000), state: texState(), own: !!(REV.edit && REV.id), part, onChange: S => texChanged(S, M), onClose: () => { TEX = null; $('#bTex').classList.remove('on'); viewer.select(null); } });
     $('#bTex').classList.add('on');
   } catch (e) { toast('Материалы не открылись: ' + (e.message || e), 4000); } finally { openTex.busy = false; }
@@ -4362,7 +4381,7 @@ if (KAPP) {
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы.
   { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
-    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'cut', 'room', 'pdf', 'hinge', 'vitrina', 'ldsp', 'programs'].some(k => sp.has(k));
+    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'cut', 'room', 'pdf', 'hinge', 'runners', 'vitrina', 'ldsp', 'programs'].some(k => sp.has(k));
     if (nav && !onStart) {
       nav.hidden = false;
       if (W) $('#navHome').href = './?w=' + W;
@@ -4383,11 +4402,12 @@ if (KAPP) {
   if (params.get('programs')) return programsPage();
   // посещаемость: заход не на модель (их считает openModel) — раз в 10 минут, свой компьютер не в счёт
   if (!['id', 's', 'm', 'p100', 'skp'].some(k => params.get(k)) && !/^(localhost|127\.|\[::1)/.test(location.hostname)) try { if (Date.now() - (+sessionStorage.getItem('bqr-vis') || 0) > 600000) { sessionStorage.setItem('bqr-vis', Date.now()); api.logVisit(null, false); } } catch { /* приватный режим */ }
-  for (const k of ['room', 'vitrina', 'ldsp', 'hinge', 'cut']) if (params.get(k)) { serviceUsed(k, api.rpcRaw); break; }      // отчёт «Сервисы»
+  for (const k of ['room', 'vitrina', 'ldsp', 'hinge', 'runners', 'cut']) if (params.get(k)) { serviceUsed(k, api.rpcRaw); break; }      // отчёт «Сервисы»
   if (params.get('room')) { applyStyle(); $('#home').hidden = false; roomPage($('#home'), { logo: drawLogo(), toast }); return; }
   if (params.get('ldsp')) { applyStyle(); $('#home').hidden = false; ldspPage($('#home'), { toast }); return; }
   if (params.get('vitrina')) { applyStyle(); $('#home').hidden = false; vitrinaPage($('#home')); return; }
   if (params.get('coins')) { applyStyle(); $('#home').hidden = false; coinsPage($('#home'), { me, api, toast, authForm, bindAuth, errText: dbErr }); return; }
+  if (params.get('runners')) { applyStyle(); $('#home').hidden = false; runnersPage($('#home')); return; }
   if (params.get('hinge')) { applyStyle(); $('#home').hidden = false; hingePage($('#home')); return; }
   if (params.get('pdf')) { applyStyle(); $('#home').hidden = false; pdfPage($('#home'), { toast }); return; }
   if (params.get('cut')) { applyStyle(); $('#home').hidden = false; cutListPage($('#home'), { logo: drawLogo(), toast, base: BASE }); return; }

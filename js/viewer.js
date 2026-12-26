@@ -15,6 +15,7 @@ import { drawSeq } from './seqdims.js';
 import { drawFacadeDims, followFacades } from './facadedims.js';
 import { dimStyle, endMark, ribbon, plate } from './dimstyle.js';
 import { PosCalls } from './poscalls.js';
+import { Section, AXES, cleanSec, anyOn } from './section.js';
 
 // Раскраска по материалам (режим «Рентген»).
 const LEG_RE = /нож(к|ек)|опор|подпят|колес|колёс/i, TIP_RE = /tip-?\s?on|толкател|push|от нажатия/i;
@@ -45,6 +46,13 @@ function isLed(p) {
 }
 
 const _v3a = new THREE.Vector3(), _v3b = new THREE.Vector3();
+// Выпуклая оболочка точек [x, y]
+export function convexHull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]); if (p.length < 3) return p;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = l => { const h = []; for (const q of l) { while (h.length > 1 && cr(h[h.length - 2], h[h.length - 1], q) <= 1e-9) h.pop(); h.push(q); } h.pop(); return h; };
+  return half(p).concat(half(p.reverse()));
+}
 export class Viewer {
   constructor(el, model, onPick) {
     this.el = el; this.model = model; this.onPick = onPick;
@@ -324,6 +332,7 @@ export class Viewer {
     try { this.findMovers(); } catch (e) { console.warn('movers', e); this.movers = []; }
     // Крепёж и присадка: js/fast3d.js — стоят в деталях и едут вместе с ними
     this.fast = new Fast3D(this); this.fastMesh = this.fast.group; this.holeGroup = this.fast.red;
+    this.section = new Section(this);                         // «Сечение» — js/section.js
   }
 
   // ---------------------------------------------------------------- двери и ящики
@@ -904,7 +913,7 @@ export class Viewer {
   // Сам 3D-вид не меняется: двери каждого окна живут в самом окне (withShot).
   shotHit(x, y, cam) {
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), cam);
-    const hit = ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false)[0], it = hit && hit.object.userData.item;
+    const hit = this.section.first(ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false)), it = hit && hit.object.userData.item;
     if (!it) return null;
     if (it.cat === 'room') return { room: it.part };
     if (it.mover) return { mover: it.mover };
@@ -2783,6 +2792,7 @@ export class Viewer {
       if (!own.length && this.hideFacades) { this.hideFacades = false; this.applyVisibility(); own = ownOf(); }   // блок из одних фасадов — показываем их
       const box = new THREE.Box3(); own.forEach(it => box.union(it.box));
       if (box.isEmpty()) return { block: b, empty: true };
+      const cutS = opts.sec ? cleanSec(opts.sec(b)) : null, cutB = cutS && anyOn(cutS) ? box.clone() : null;   // сечение листа
       // Ноги и опоры — на чертеже всегда: под изделием в его плане. Остальная фурнитура — если включена.
       const legRe = /нож|опор|подпят|колес|колёс/i, hot = bw ? 0x8a8f96 : 0xe8731a;
       for (const it of this.items) {
@@ -2836,10 +2846,24 @@ export class Viewer {
         for (const it of this.items) if (it.part.buy && it.obj.visible && it.box && !it.box.isEmpty() && far.containsBox(it.box)) vbox.union(it.box);
         if (hw) for (const u of mine) if (far.containsPoint(P3.set(...u.p))) vbox.expandByPoint(P3);
       }
-      this.fit(this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam), vbox, false); if (opts.tight) this._tightFit(vbox, opts.tight); this.render();
+      let dir = this.viewDir((opts.view && opts.view(b)) || 'iso', grp ? grp.block : b, cam);
+      if (cutB) {                                         // срез — лицом к зрителю
+        this.section.set(cutS, 'all', cutB, { white: m === 'line' });
+        const L = Math.hypot(...dir) || 1; dir = dir.map((x, i) => { const o = cutS[AXES[i]]; return o.on ? o.f * Math.max(Math.abs(x / L), i === 1 ? 0.4 : 0.55) : x / L; });
+      }
+      const fbox = cutB && opts.fitCut ? vbox.clone() : vbox;                                       // на листе — кадр по оставшейся части
+      if (fbox !== vbox) for (const a of AXES) if (cutS[a].on) { const at = cutB.min[a] + (cutB.max[a] - cutB.min[a]) * cutS[a].t; if (cutS[a].f > 0) fbox.max[a] = Math.max(fbox.min[a] + 1, at); else fbox.min[a] = Math.min(fbox.max[a] - 1, at); }
+      this.fit(dir, fbox, false); if (opts.tight) this._tightFit(fbox, opts.tight); this.render();
       const url = this.renderer.domElement.toDataURL('image/png');
       const vec = opts.vec ? this._vecEdges(m === 'xray') : null;   // линии деталей вектором — для выгрузки листа в DXF
       const pr = v => { const q = v.clone().project(this.camera); return { x: (q.x + 1) / 2 * 100, y: (1 - (q.y + 1) / 2) * 100 }; };
+      let cutI = null;
+      if (cutB) {
+        const c = cutB.getCenter(new THREE.Vector3()), axes = {}, size = {};
+        for (const a of AXES) { const p = c.clone(), q = c.clone(); p[a] = cutB.min[a]; q[a] = cutB.max[a]; const A = pr(p), E = pr(q); axes[a] = [E.x - A.x, (E.y - A.y) * ratio]; size[a] = cutB.max[a] - cutB.min[a]; }
+        cutI = { axes, size, flat: Object.fromEntries(AXES.filter(a => cutS[a].on).map(a => [a, this.section.flat(a)])) };
+        this.section.set(null);
+      }
       const marks = [];
       if (b) for (const it of own) marks.push({ n: it.part.n, ...pr(it.box.getCenter(new THREE.Vector3())) });
       else {
@@ -2875,7 +2899,7 @@ export class Viewer {
           dims.push({ a: best.a, b: best.b, o, t: rmm([s.x, s.y, s.z][i]) });
         });
       }
-      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec, ops, dims, ext: this._extOf(vbox) };
+      return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec, ops, dims, cut: cutI, ext: this._extOf(vbox), hull: this._hullOf(this.items.filter(it => it.obj.visible && it.box && !it.box.isEmpty()).map(it => it.box).concat(this.furnBoxes.visible ? this.furnBoxes.children.filter(g => g.visible).map(g => new THREE.Box3().setFromObject(g)) : []), ratio) };
     };
     return this._withShotCanvas(size, () => {
       try { return blocks.map(one); } finally {
@@ -2896,14 +2920,14 @@ export class Viewer {
     let ids = null;
     if (!all) {
       const rt = new THREE.WebGLRenderTarget(W, H), keep = items.map(it => [it, it.mesh.material, it.lines.visible]);
-      const vs = 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-      const fs = 'uniform vec3 c; void main() { gl_FragColor = vec4(c, 1.0); }';
-      const hide = [this.furnBoxes, this.fastMesh].filter(Boolean).map(o => [o, o.visible]);
+      const vs = '#include <clipping_planes_pars_vertex>\nvoid main() { vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;\n#include <clipping_planes_vertex>\n}';
+      const fs = 'uniform vec3 c;\n#include <clipping_planes_pars_fragment>\nvoid main() {\n#include <clipping_planes_fragment>\ngl_FragColor = vec4(c, 1.0); }';
+      const hide = [this.furnBoxes, this.fastMesh, this.section.g].filter(Boolean).map(o => [o, o.visible]);
       try {
         items.forEach((it, i) => {
           const id = i + 1;
           it.mesh.material = new THREE.ShaderMaterial({ uniforms: { c: { value: new THREE.Vector3((id & 255) / 255, ((id >> 8) & 255) / 255, ((id >> 16) & 255) / 255) } },
-            vertexShader: vs, fragmentShader: fs, side: THREE.DoubleSide });
+            vertexShader: vs, fragmentShader: fs, side: THREE.DoubleSide, ...(this.section.sec ? { clipping: true, clippingPlanes: this.section.of(it).clip } : {}) });
           it.lines.visible = false;
         });
         for (const [o] of hide) o.visible = false;
@@ -2922,12 +2946,15 @@ export class Viewer {
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (idAt(x + dx, y + dy) === id) return true; return false; };
     const out = [], a = new THREE.Vector3(), b = new THREE.Vector3();
     const toPx = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H];
+    if (this.section.sec) for (const it of items) { const c = this.section.caps.get(it); if (c && c.g.visible) for (const o of c.l) {   // контуры и штриховка среза
+      const p = o.geometry.attributes.position; for (let k = 0; k + 1 < p.count; k += 2) { a.fromBufferAttribute(p, k); b.fromBufferAttribute(p, k + 1); if (o.material.clippingPlanes.some(q => q.distanceToPoint(a) < 0 || q.distanceToPoint(b) < 0)) continue; a.project(this.camera); b.project(this.camera); const [x1, y1] = toPx(a), [x2, y2] = toPx(b); out.push([x1 / W * 100, y1 / H * 100, x2 / W * 100, y2 / H * 100]); } } }
     items.forEach((it, i) => {
       if (!it.lines.visible && !all) return;
       const pos = it.lines.geometry.attributes.position, mw = it.lines.matrixWorld, id = i + 1;
       for (let k = 0; k + 1 < pos.count; k += 2) {
-        a.fromBufferAttribute(pos, k).applyMatrix4(mw).project(this.camera);
-        b.fromBufferAttribute(pos, k + 1).applyMatrix4(mw).project(this.camera);
+        a.fromBufferAttribute(pos, k).applyMatrix4(mw); b.fromBufferAttribute(pos, k + 1).applyMatrix4(mw);
+        if (this.section.sec) { let gone = false; for (const q of this.section.of(it)) { const da = q.plane.distanceToPoint(a), db = q.plane.distanceToPoint(b); if (da < 0 && db < 0) { gone = true; break; } if (da < 0) a.lerp(b, da / (da - db)); else if (db < 0) b.lerp(a, db / (db - da)); } if (gone) continue; }
+        a.project(this.camera); b.project(this.camera);
         if (Math.abs(a.z) > 1 || Math.abs(b.z) > 1) continue;
         const [x1, y1] = toPx(a), [x2, y2] = toPx(b);
         if (all) { out.push([x1 / W * 100, y1 / H * 100, x2 / W * 100, y2 / H * 100]); continue; }
@@ -2978,6 +3005,15 @@ export class Viewer {
     }
     return e;
   }
+  // Силуэт изделия на снимке: выпуклый контур всех коробок, точки [x, y] в единицах вида (ширина 100) — вокруг него стоят выноски.
+  _hullOf(boxes, ratio) {
+    const pts = [], v = new THREE.Vector3(); this.camera.updateMatrixWorld();
+    for (const b of boxes) for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(this.camera);
+      if (Math.abs(v.z) <= 1) pts.push([Math.max(0, Math.min(100, (v.x + 1) * 50)), Math.max(0, Math.min(100, (1 - v.y) * 50)) * ratio]);   // за рамкой — по рамке
+    }
+    return convexHull(pts);
+  }
   // Камера ближе и точно по центру: коробка занимает fill[0] ширины и fill[1] высоты кадра (что наступит раньше).
   _tightFit(box, fill) {
     const cam = this.camera, tg = this.controls.target, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
@@ -2999,6 +3035,7 @@ export class Viewer {
     const save = { aspect: cam.aspect, block: this.block, hidden: new Set(this.hidden), dims: this.dims, explode: this.explode, pos: cam.position.clone(), tgt: this.controls.target.clone(), near: cam.near, far: cam.far, xray: this.xray, colorMode: this.colorMode, autoRoom: this.autoRoom };
     if (this.dims) this.setDims(false);
     const namesG = this.nameGroup; this._shooting = true; if (namesG) namesG.visible = false; if (this.facGroup) this.facGroup.visible = false;
+    const cut0 = this.section && this.section.state; if (cut0) this.section.set(null);   // разрез с экрана в снимки чертежа не попадает
     this.autoRoom = false;                                   // в снимках для PDF помещение не прячем автоматически
     this.xray = false; this.colorMode = 'color';            // снимки для PDF — всегда в обычном цвете
     if (this.explode) { this.explode = 0; for (const it of this.items) this.placeItem(it); }
@@ -3016,6 +3053,7 @@ export class Viewer {
       cam.aspect = save.aspect; cam.near = save.near; cam.far = save.far; cam.updateProjectionMatrix();
       cam.position.copy(save.pos); this.controls.target.copy(save.tgt); this.controls.update();
       if (save.dims) this.setDims(true);
+      if (cut0) this.section.put(cut0);
       this._shooting = false; if (namesG) this._namesVis();
       this.render();
     }
@@ -3112,15 +3150,17 @@ export class Viewer {
       this.fastMesh.visible = !far;
     }
     if (this.fast && this.fast.dirty) this.fast.place();
+    if (this.section) this.section.sync();
     if (this.innerGroup) for (const dg of this.innerGroup.children) {      // размеры ящиков едут вместе с ящиком
       const mv = dg.userData && dg.userData.mover; if (!mv) continue;
       dg.position.set(0, 0, 0); if (mv.k > 0 && mv.dir) dg.position.addScaledVector(mv.dir, mv.dist * mv.k);
     }
     if (this.facGroup) { this.facGroup.visible = !this._shooting && !this.buildState; followFacades(this, this.facGroup); }
-    if (this.realistic && this._rx) this._rx.comp.render();
+    if (this.realistic && this._rx && !(this.section && this.section.sec)) this._rx.comp.render();
     else this.renderer.render(this.scene, this.camera);
     if (this.nameCalls) this._drawCallouts();
     if (this.posCalls) this.posCalls.tick();
+    if (this.section && this.section.onTick && !this._shooting) this.section.onTick();
   }
 
   // ---------------------------------------------------------------- «Рендер» (для админов): как живая мебель
@@ -3481,7 +3521,7 @@ export class Viewer {
       const r = cv.getBoundingClientRect();
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v, this.camera);
-      const hit = ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false)[0];
+      const hit = this.section.first(ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false));
       if (hit && hit.object.userData.item.mover) this.toggleMover(hit.object.userData.item.mover);
     });
     cv.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
@@ -3492,7 +3532,7 @@ export class Viewer {
       const r = cv.getBoundingClientRect();
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v, this.camera);
-      const hit = ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false)[0];
+      const hit = this.section.first(ray.intersectObjects(this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh), false));
       if (!hit || !hit.object.userData.item.mover) return;
       if (fired && e.timeStamp - fired.t < 900) this.onPick(fired.prev);      // щёлкали медленно, карточка успела открыться — убираем
       fired = null;
@@ -3515,7 +3555,7 @@ export class Viewer {
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v, this.camera);
       const meshes = this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh);
-      const hit = ray.intersectObjects(meshes, false)[0];
+      const hit = this.section.first(ray.intersectObjects(meshes, false));
       return hit ? hit.object.userData.item.part : null;
     };
     this._pickAt = e => this.onPick(at(e));
@@ -3542,7 +3582,7 @@ export class Viewer {
     const v = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
     const ray = new THREE.Raycaster(), SN = 18, u = new THREE.Vector2();
     const meshes = this.items.filter(it => it.obj.visible && !it.dim).map(it => it.mesh);
-    const cast = (dx, dy) => { u.set(v.x + dx * 2 / r.width, v.y + dy * 2 / r.height); ray.setFromCamera(u, this.camera); return ray.intersectObjects(meshes, false)[0]; };
+    const cast = (dx, dy) => { u.set(v.x + dx * 2 / r.width, v.y + dy * 2 / r.height); ray.setFromCamera(u, this.camera); return this.section.first(ray.intersectObjects(meshes, false)); };
     const hit = cast(0, 0), P = new THREE.Vector3(), Q = new THREE.Vector3(), eye = this.camera.position;
     let best = null, bd = SN * SN;
     // Привязка к вершине. Из совпавших на экране (передний и задний угол плиты) — та, что ближе к зрителю.

@@ -5,13 +5,17 @@
 import { edgesOf, fmt, fmtL, rL, esc, drawerGroups, hierPos, hasHier, cmpPos, kitText } from './model.js';
 import { hwUnits, hwPlaced, hwBar, hwBind } from './hwset.js';
 import { unitGroups, mergeUnits } from './tree.js';
-import { isRoom, qrSvg, glueOf, glueText, groupSame, partSheets, logoHtml, flow } from './sheets.js';
+import { isRoom, qrSvg, glueOf, glueText, groupSame, logoHtml } from './sheets.js';
+import { partSheets, flow } from './asmsheets.js';
 import { isCurved } from './drawing.js';
 import { initAnnotations } from './annotate.js';
 import { initSheetZoom } from './sheetzoom.js';
 import { initSheetNav } from './sheetnav.js';
 import { declutterSheets } from './declutter.js';
 import { cutSections } from './sections.js';
+import { convexHull } from './viewer.js';
+import { cleanSec, anyOn } from './section.js';
+import { secShot, secBody, secInset, secRatio, secName, sheetSection, bindInsets } from './secui.js';
 
 const rmm = v => String(Math.round(v || 0));
 const f1 = v => (Math.round((v || 0) * 10) / 10).toLocaleString('ru-RU');
@@ -52,7 +56,31 @@ const frameOf = (cf, x, y, r) => { const n = v => v.toFixed(2), a = r * 0.86;
   return cf === 'q' ? `<rect x="${n(x - a)}" y="${n(y - a)}" width="${n(2 * a)}" height="${n(2 * a)}"/>` : `<circle${cf === 'n' ? ' class="nb"' : ''} cx="${n(x)}" cy="${n(y)}" r="${n(r)}"/>`; };
 const BIG = { n: 1.22 };                                // без рамки номер крупнее
 const off = o => o.m.off ? ' style="display:none"' : '';  // скрыта, но место занимает: на листе есть ручные правки выносок
-function nameCallouts(pts, H, M, cf, cs = 1) {
+// Кольцо выносок: контур изделия на виде (shot.hull), отодвинутый на gap; за рамку вида (отступы ex, ey) не выходит.
+function ringOf(shot, VW, H, gap, ex, ey) {
+  if (!shot.hull || shot.hull.length < 3) return null;
+  const c = v => Math.max(ex, Math.min(VW - ex, v)), d = v => Math.max(ey, Math.min(H - ey, v)), p = [];
+  for (const [x, y] of shot.hull) for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12; p.push([c(x + gap * Math.cos(a)), d(y + gap * Math.sin(a))]); }
+  const h = convexHull(p); if (h.length < 3) return null;
+  const xs = h.map(q => q[0]), ys = h.map(q => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  let len = 0; h.forEach((q, i) => { const n = h[(i + 1) % h.length]; len += Math.hypot(n[0] - q[0], n[1] - q[1]); });
+  const at = t => {                                      // точка кольца в направлении t от центра
+    const ux = Math.cos(t), uy = Math.sin(t); let best = 0;
+    for (let i = 0; i < h.length; i++) {
+      const a = h[i], b = h[(i + 1) % h.length], ax = a[0] - cx, ay = a[1] - cy, ex1 = b[0] - a[0], ey1 = b[1] - a[1], D = ux * ey1 - uy * ex1; if (Math.abs(D) < 1e-12) continue;
+      const r = (ax * ey1 - ay * ex1) / D, k = (ax * uy - ay * ux) / D; if (r > best && k >= -1e-6 && k <= 1 + 1e-6) best = r;
+    }
+    return [cx + ux * best, cy + uy * best];
+  };
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const side = (a, b, s) => {                            // край кольца слева (s < 0) или справа на высоте от a до b
+    const A = Math.max(y0, Math.min(y1, a)), B = Math.max(y0, Math.min(y1, b)); let m = s < 0 ? Infinity : -Infinity; const put = x => { m = s < 0 ? Math.min(m, x) : Math.max(m, x); };
+    h.forEach((q, i) => { const n = h[(i + 1) % h.length]; if (q[1] >= A && q[1] <= B) put(q[0]); for (const y of [A, B]) if ((q[1] - y) * (n[1] - y) <= 0 && Math.abs(n[1] - q[1]) > 1e-9) put(q[0] + (n[0] - q[0]) * (y - q[1]) / (n[1] - q[1])); });
+    return m;
+  };
+  return { cx, cy, len, at, side };
+}
+function nameCallouts(pts, H, M, cf, cs = 1, VW = 100, ring = null) {
   const L = [], R = []; pts.sort((a, b) => a.x - b.x).forEach((o, i) => (i < pts.length / 2 ? L : R).push(o));
   let lines = '', balls = ''; const F0 = 2.1, F = F0 * cs, RC = F * 0.85, PD = 1.1, GT = 0.6, GB = 0.5, n2 = v => v.toFixed(2);   // GT, GB — просвет от полки до надписи над ней и под ней
   for (const [col, sx] of [[L, -1], [R, 1]]) {
@@ -62,13 +90,13 @@ function nameCallouts(pts, H, M, cf, cs = 1) {
     const k = Math.min(1, (H - 2) / col.reduce((a, o) => a + up(o) + dn(o), 0)), fs = F * k, rc = RC * k, ys = col.map(o => o.y);
     for (let i = 0; i < n; i++) ys[i] = Math.max(ys[i], (i ? ys[i - 1] + dn(col[i - 1]) * k : 1) + up(col[i]) * k);
     ys[n - 1] = Math.min(ys[n - 1], H - 1 - dn(col[n - 1]) * k + 0.3); for (let i = n - 2; i >= 0; i--) ys[i] = Math.min(ys[i], ys[i + 1] - (up(col[i + 1]) + dn(col[i])) * k);
-    const x = sx < 0 ? -1.5 : 101.5, room = M - 3.1 - 2 * PD;
+    const xf = sx < 0 ? -1.5 : VW + 1.5, room0 = M - 3.1 - 2 * PD;
     // длинная надпись — мельче, но не выходит за рамку
     const tw = t => textW(t) * 1.06, fit = (t, f, w0) => { const f1 = Math.max(Math.min(f, F0 * k) * 0.7, Math.min(f, w0 / tw(t))); let q = t; if (tw(t) * f1 > w0 * 1.01) { while (q.length > 3 && tw(q + '…') * f1 > w0) q = q.slice(0, -1); q = q.trimEnd() + '…'; } return { q, f: f1, w: tw(q) * f1 }; };
     col.forEach((o, i) => {
-      const cls = o.m.f ? ' class="f"' : '', y = ys[i], cw = o.num ? 2 * rc + (o.t ? 0.5 * k : 0) : 0, a = o.t ? fit(o.t, fs, room - cw) : null, b = o.b ? fit(o.b, fs * 0.88, room) : null;
+      const cls = o.m.f ? ' class="f"' : '', y = ys[i], cw = o.num ? 2 * rc + (o.t ? 0.5 * k : 0) : 0, x = ring ? Math.min(Math.max(ring.side(y - up(o) * k, y + dn(o) * k, sx), -1.5), VW + 1.5) : xf, room = room0 + Math.abs(x - xf), a = o.t ? fit(o.t, fs, room - cw) : null, b = o.b ? fit(o.b, fs * 0.88, room) : null;
       const w = Math.max(cw + (a ? a.w : 0), b ? b.w : 0, 2) + 2 * PD * k, x0 = sx < 0 ? x - w : x, x1 = x0 + w, xt = x0 + PD * k, yc = y - rc - GT * k, st = ' style="text-anchor:start"';
-      lines += `<line${cls}${off(o)} x1="${x}" y1="${n2(y)}" x2="${n2(o.x)}" y2="${n2(o.y)}"/><circle class="${o.m.f ? 'fdot' : 'dot'}"${off(o)} cx="${n2(o.x)}" cy="${n2(o.y)}" r="0.35"/>`;
+      lines += `<line${cls}${off(o)} x1="${n2(x)}" y1="${n2(y)}" x2="${n2(o.x)}" y2="${n2(o.y)}"/><circle class="${o.m.f ? 'fdot' : 'dot'}"${off(o)} cx="${n2(o.x)}" cy="${n2(o.y)}" r="0.35"/>`;
       balls += `<g${cls}${off(o)} data-sh="${n2(x0)} ${n2(x1)} ${n2(y)}"><title>${esc([o.num, o.t, o.b].filter(Boolean).join(' · '))}</title><path d="M${n2(x0)} ${n2(y)}L${n2(x1)} ${n2(y)}"/>`
         + (o.num ? `${frameOf(cf, xt + rc, yc, rc)}<text${o.t ? ' class="x2"' : ''} x="${n2(xt + rc)}" y="${n2(yc + rc * 0.34)}" font-size="${n2(rc * 0.95 * (BIG[cf] || 1) * Math.min(1, 3.4 / o.num.length))}">${esc(o.num)}</text>` : '')
         + (a ? `<text class="nm" x="${n2(xt + cw)}" y="${n2(o.num ? yc + a.f * 0.34 : y - (GT + 0.35) * k)}" font-size="${n2(a.f)}"${st}>${esc(a.q)}</text>` : '')
@@ -88,7 +116,7 @@ function uniqMarks(ms, keyOf, R, cx = 50) {
 const TTW = 160, TTX = 1.19;                            // место картинки на титульном, мм, и во сколько раз оно может расшириться
 const NM = 36;                                         // поле под названия, в единицах вида
 function callouts(shot, labelOf, fLabelOf, each, o2 = {}) {
-  const R = shot.ratio || 0.95, H = 100 * R, VW = shot.w || 100, cx = VW / 2, cy = H / 2; let rx = shot.rx || VW / 2 - 4, ry = H / 2 - 3.5;
+  const R = shot.ratio || 0.95, H = 100 * R, VW = shot.w || 100, cx0 = VW / 2; let cx = cx0, cy = H / 2, rx = shot.rx || VW / 2 - 4, ry = H / 2 - 3.5;
   const inV = m => m.x > -5 && m.x < VW + 5 && m.y > -5 && m.y < 105, cs = o2.cs || 1;
   // За рамку вида не выносим: точка у самого края остаётся внутри рамки; фурнитура за рамкой, если такая же видна внутри, — без выноски
   const e0 = 0.6, inF = m => m.x >= 0 && m.x <= VW && m.y >= 0 && m.y <= 100, clampM = m => (inF(m) ? m : { ...m, x: Math.min(VW - e0, Math.max(e0, m.x)), y: Math.min(100 - e0 / R, Math.max(e0 / R, m.y)) });
@@ -121,14 +149,19 @@ function callouts(shot, labelOf, fLabelOf, each, o2 = {}) {
       const e = o.m.f ? (o2.fnames ? o2.fnames(o.m.f) : { num: o.m.f }) : { num: String(labelOf(o.m)), ...(o2.names ? o2.names(o.m) : {}) };
       if (!o.m.f && o.m.q > 1) e.b = [e.b, `${o.m.q} шт.`].filter(Boolean).join(' — ');
       return { ...o, ...e };
-    }), H, NM, o2.cf, cs);
-    return `<svg class="co" viewBox="${-NM} 0 ${100 + 2 * NM} ${H}" preserveAspectRatio="none">${dots}${ln}${bl}</svg>`;
+    }), H, NM, o2.cf, cs, VW, o2.old ? null : ringOf(shot, VW, H, 3, -1.5, 0.5));
+    return `<svg class="co" viewBox="${-NM} 0 ${VW + 2 * NM} ${H}" preserveAspectRatio="none">${dots}${ln}${bl}</svg>`;
   }
   let r = Math.max(1.35, Math.min(2.3, 2.6 - N * 0.012)) * cs;
   if (cs > 1) { rx = Math.min(rx, VW / 2 - r - 1.5); ry = Math.min(ry, H / 2 - r - 1); for (const o of pts) o.a = Math.atan2((o.y - cy) / ry, (o.x - cx) / rx); }   // крупные номера — тоже внутри рамки
-  // Номера — на эллипсе вокруг вида. Раскладываем по длине дуги: соседние кружки не ближе своего диаметра,
+  // Номера — вокруг самого изделия: кольцо повторяет его контур. Много номеров — кольцо шире. На листах с ручной правкой выносок
+  // (o2.old) — прежний эллипс вокруг вида: правки привязаны к нему.
+  let ring = null;
+  if (!o2.old && N) for (let g = r + 2.2; g < 40; g += 1.2) { const q = ringOf(shot, VW, H, g, r + 1.6, r + 1.2); if (!q) break; const grew = !ring || q.len > ring.len + 0.5; if (grew) ring = q; if (!grew || N * (2 * r + 1.6) <= q.len) break; }
+  if (ring) { cx = ring.cx; cy = ring.cy; for (const o of pts) o.a = Math.atan2(o.y - cy, o.x - cx); }
+  // Раскладываем по длине дуги: соседние кружки не ближе своего диаметра,
   // затем меняем местами номера, у которых линии-выноски пересекаются (пока пересечения есть).
-  const K = 720, cum = [0], ell = t => [cx + rx * Math.cos(t), cy + ry * Math.sin(t)];
+  const K = 720, cum = [0], ell = ring ? ring.at : t => [cx + rx * Math.cos(t), cy + ry * Math.sin(t)];
   for (let k = 1; k <= K; k++) { const p0 = ell(-Math.PI + 2 * Math.PI * (k - 1) / K), p1 = ell(-Math.PI + 2 * Math.PI * k / K); cum.push(cum[k - 1] + Math.hypot(p1[0] - p0[0], p1[1] - p0[1])); }
   const PER = cum[K];
   const sOf = t => { const u = ((t + Math.PI) / (2 * Math.PI)) * K, k = Math.max(0, Math.min(K - 1, Math.floor(u))); return cum[k] + (cum[k + 1] - cum[k]) * (u - k); };
@@ -224,11 +257,11 @@ function dimsSvg(shot, vb) {
 }
 // Снимок шире обычного (на всю ширину листа): координаты — в прежних единицах (высота 95), чтобы размер
 // номеров, линий и надписей на бумаге не менялся. rx — номера не дальше поля вокруг самого изделия.
-function widen(s) {
-  if (!s || !s.url || s.w || Math.abs(s.ratio - 0.95) < 1e-6) return s;
-  const k = 0.95 / s.ratio, P = p => [p[0] * k, p[1] * k], M = m => ({ ...m, x: m.x * k }), w = 100 * k;
+function widen(s, base = 0.95) {
+  if (!s || !s.url || s.w || Math.abs(s.ratio - base) < 1e-6) return s;
+  const k = base / s.ratio, P = p => [p[0] * k, p[1] * k], M = m => ({ ...m, x: m.x * k }), w = 100 * k;
   const half = s.ext ? Math.max(Math.abs(s.ext[0]), Math.abs(s.ext[2])) * w / 2 : w / 2;
-  return { ...s, ratio: 0.95, w, rx: Math.min(w / 2 - 4, half + 26), marks: (s.marks || []).map(M), fmarks: (s.fmarks || []).map(M),
+  return { ...s, ratio: base, w, hull: (s.hull || []).map(P), rx: Math.min(w / 2 - 4, half + 26), marks: (s.marks || []).map(M), fmarks: (s.fmarks || []).map(M),
     ops: (s.ops || []).map(o => ({ ...o, l: o.l.map(a => a.map(v => v * k)), c: P(o.c), h: o.h * k, w: o.w * k, ...(o.ring ? { ring: { ...o.ring, c: P(o.ring.c), r: o.ring.r * k } } : {}) })),
     dims: (s.dims || []).map(d => ({ ...d, a: P(d.a), b: P(d.b) })) };
 }
@@ -243,7 +276,7 @@ function viewBox(shot, labelOf, fLabelOf, each, o2 = {}) {
 const VIEWS = [['isoR', '3/4 справа'], ['isoL', '3/4 слева'], ['front', 'Спереди'], ['back', 'Сзади'], ['left', 'Слева'], ['right', 'Справа'], ['top', 'Сверху'], ['cam', 'Как повёрнута 3D-модель']];
 const MODES = [['xray', 'Прозрачный'], ['color', 'В цвете'], ['line', 'Чёрно-белый'], ['xline', 'Чёрно-белый прозрачный']];
 const FLAGS = [['fac', 'Фасады'], ['furn', 'Фурнитура и крепёж'], ['pTab', 'Таблица деталей'], ['fTab', 'Таблица фурнитуры'], ['curv', 'Листы криволинейных деталей'], ['cover', 'Лист общего вида'], ['report', 'Отчёт по проекту'], ['cuts', 'Разрезы фрезеровок и пазов'], ['front', 'Вид спереди с размерами полок'], ['opn', 'Открывание фасадов'], ['tip', 'Надпись «От нажатия» (Tip-On)'], ['uniq', 'Скрыть одинаковые позиции'], ['qr', 'QR-код'], ['logo', 'Логотип']];
-const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true, cuts: true, front: true, report: true, num: 'auto', call: 'n', fcall: 'n', cf: 'c', cs: 100, opn: true, tip: true, uniq: false, lc: '', cc: '', au: '', ctk: 'tel', ctv: '', ctk2: 'wa', ctv2: '', ctk3: 'tg', ctv3: '' };
+const DEF = { view: 'isoR', mode: 'xray', fac: true, furn: true, pCall: true, fCall: true, pTab: true, fTab: true, curv: true, cover: true, qr: true, logo: true, cuts: true, front: true, report: true, num: 'auto', call: 'n', fcall: 'n', cf: 'c', cs: 100, dz: 100, tz: 100, opn: true, tip: true, uniq: false, lc: '', cc: '', au: '', ctk: 'tel', ctv: '', ctk2: 'wa', ctv2: '', ctk3: 'tg', ctv3: '' };
 export const CTN = ['', '2', '3'];                               // три способа связи: ключи ctk/ctv, ctk2/ctv2, ctk3/ctv3
 // Связь с конструктором внизу листа: значок и текст
 export const CT = { tel: ['Телефон', '<path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/>'],
@@ -259,14 +292,16 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* приватный режим */ } };
 // «Повернуть в модели»: пока конструктор крутит блок на вкладке 3D — здесь его сессия (отмена при возврате).
-let rot = null, scrollTo1 = null, scrollId = null, openF = null, openO = null, reuse = null;
+let rot = null, scrollTo1 = null, scrollId = null, openF = null, openO = null, reuse = null, hold1 = null;
 const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('');
 
+export const scrollToSheet = id => { scrollId = id; };
 export function renderAssembly(root, model, viewer, meta = {}) {
   if (rot) rot.cancel();
   const cfg = { ...DEF, ...load('bqr-asm') }, mkey = 'bqr-asm:' + (model.name || ''), per = { off: [], view: {}, dir: {}, del: [], ...load(mkey) };
   if (!per.dir || typeof per.dir !== 'object') per.dir = {};
   if (!Array.isArray(per.del)) per.del = [];
+  if (!Array.isArray(per.secs)) per.secs = [];       // сечения: { id, key (блок, '' — вся модель) | all, after, at: 'in' | 'new', s, pos }
   if (!Array.isArray(per.extra)) per.extra = [];     // пустые листы: { id, after, title }
   if (!Array.isArray(per.order)) per.order = [];     // свой порядок листов: id подряд (и удалённых, и выключенных сейчас)
   if (!per.hideF || typeof per.hideF !== 'object') per.hideF = {};   // скрытые выноски фурнитуры: лист → названия
@@ -278,7 +313,11 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   const tvN = TT.on ? Math.min(12, Math.max(0, TT.vn | 0)) : 0, tvOf = i => ({ v: 'isoR', d: true, ...(TT.v[i] || {}) });
   // «Размер чертежа» на титульном листе (tt) и листах видов (номер вида), % от обычного: камера ближе или дальше, линии и цифры те же
   if (!TT.z || typeof TT.z !== 'object') TT.z = {};
-  const zOf = k => Math.min(200, Math.max(50, Math.round(+TT.z[k]) || 100)) / 100;
+  const zOf = k => Math.min(200, Math.max(50, Math.round(+TT.z[k]) || Math.round(+cfg.dz) || 100)) / 100;
+  // Масштаб чертежа (dz) и таблиц (tz) в процентах: общий — в «Вид чертежей», на листе — свой (per.dz, per.tz: ключ листа → %). 100 % — лист как прежде.
+  for (const k of ['dz', 'tz']) if (!per[k] || typeof per[k] !== 'object') per[k] = {};
+  const DZ = [50, 200], TZ = [60, 200], lim = (v, l) => Math.min(l[1], Math.max(l[0], Math.round(+v) || 100));
+  const dzOf = id => lim(per.dz[id] ?? cfg.dz, DZ) / 100, tzOf = id => lim(per.tz[id] ?? cfg.tz, TZ) / 100;
   // На листах уже правили выноски вручную — их расстановка привязана к порядку, поэтому оставляем прежний вид.
   if (!cfg.fMode) cfg.fMode = Object.values(load('bqr-asm-ann:' + (model.name || ''))).some(r => r && ['m', 'c', 't'].some(k => Object.keys(r[k] || {}).some(x => /^[CDS]\d/.test(x)))) ? 'type' : 'each';
   const isDir = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
@@ -374,16 +413,19 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   // Снимки по требованию: рядом с таблицей — side, на весь лист — wide, на листах с ручными правками выносок — old
   // (прежний кадр: правки привязаны к его координатам).
   const KIND = { old: [0.95, {}], side: [1.02, { tight: [0.76, 0.78], fitHw: true }], wide: [0.95 / 1.74, { tight: [0.8, 0.78], fitHw: true }], dims: [0.95 / 1.86, { tight: [0.86, 0.86] }] };
+  const SIDEH = 138, INW = 265, tabPct = z => z === 1 ? 47 : Math.min(62, Math.max(26, 47 * z));   // рядом с таблицей: высота вида, ширина листа внутри полей, доля таблицы
   const annOld = load('bqr-asm-ann:' + (model.name || '')), edited = t => { const r = annOld[t]; return !!r && ['m', 'c', 't'].some(k => Object.keys(r[k] || {}).some(x => /^[CDS]\d/.test(x))); };
   const keys = blocks.flatMap(b => [b, ...(dByB.get(b) || []).map(d => d.key)]);
   const take = (key, kind, o = shotOpts, x = {}) => {
     if (!viewer || !viewer.shotIso) return null;
-    try { const s = viewer.shotIso([key], 1400, x.ratio || KIND[kind][0], { ...o, ...(KIND[kind] || [])[1], ...(x.tight ? { tight: x.tight } : {}) })[0]; if (s && x.nm) s.nm = true; if (s && x.tight) s.cut = true; return kind === 'wide' || kind === 'dims' || kind === 'tt' ? widen(s) : s; } catch (e) { console.warn('assembly shot', e); return null; }
+    try { const s = viewer.shotIso([key], 1400, x.ratio || KIND[kind][0], { ...o, ...(KIND[kind] || [])[1], ...(x.tight ? { tight: x.tight } : {}) })[0]; if (s && x.nm) s.nm = true; if (s && x.tight && x.cut !== false) s.cut = true; return x.fr ? widen(s, KIND.side[0]) : kind === 'wide' || kind === 'dims' || kind === 'tt' ? widen(s) : s; } catch (e) { console.warn('assembly shot', e); return null; }
   };
   // Меняли только выноски — снимки те же, заново не рисуем.
   const shotC = reuse || new Map(), dimO = { ...shotOpts, dims: true }; reuse = null;
-  const shotD = (key, kind) => { const k = kind + '|' + key; if (!shotC.has(k)) shotC.set(k, take(key, kind, dimO)); return shotC.get(k); };
-  const shot1 = (key, kind) => { const s = shotD(key, kind); return s && { ...s, dims: [] }; };      // размеры — только на листе «вид спереди»
+  // Свой масштаб: камера ближе или дальше (z), рядом с таблицей другой ширины — другая рамка (vw — ширина вида, мм)
+  const scx = (kind, z = 1, vw = 0) => z === 1 && !vw ? null : { tight: (KIND[kind][1].tight || [0.8, 0.8]).map(v => v * z), cut: z > 1.2, ...(vw ? { ratio: SIDEH / vw, fr: true } : {}) };
+  const shotD = (key, kind, x = null) => { const k = kind + (x ? '@' + [x.tight[0].toFixed(3), (x.ratio || 0).toFixed(3)].join('@') : '') + '|' + key; if (!shotC.has(k)) { const s = take(key, kind, dimO, x || {}); shotC.set(k, s); } return shotC.get(k); };
+  const shot1 = (key, kind, x) => { const s = shotD(key, kind, x); return s && { ...s, dims: [] }; };      // размеры — только на листе «вид спереди»
   if (!shotC.size && viewer && viewer.shotIso) try { for (const s of viewer.shotIso(keys, 1400, KIND.side[0], { ...dimO, ...KIND.side[1] })) shotC.set('side|' + s.block, s); } catch (e) { console.warn('assembly shots', e); }
   // Титульный: свои виды всей модели — ракурс и размеры по выбору
   const tvOpts = i => ({ ...shotOpts, view: () => { const d = per.dir['tv:' + i]; return isDir(d) ? d : tvOf(i).v; }, dims: !!tvOf(i).d, noFac: !cfg.fac || !!tvOf(i).nf, open: TT.open !== false, tip: TT.tip !== false });
@@ -443,6 +485,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       <label>Рамка номера <select data-cf>${opts(CFR, cfg.cf)}</select></label>
       ${csBox('data-cz', csN(cfg.cs), 'Размер номеров позиций на всех листах')}
       <span class="muted">На отдельном листе — кнопками над этим листом.</span></div>
+    <div class="row noprint asmcall"><b>Масштаб на всех листах:</b> @@SC@@</div>
     <details class="asmset noprint"${load('bqr-asm').open ? ' open' : ''}><summary>⚙ Вид чертежей</summary>
       <div class="row"><label>Ракурс <select data-k="view">${opts(VIEWS, cfg.view)}</select></label><label>Стиль <select data-k="mode">${opts(MODES, cfg.mode)}</select></label></div>
       <div class="row"><label>Номера деталей <select data-k="num">${opts([['auto', 'Как в Базисе, если есть иерархия'], ['b', 'Позиции из Базиса (01.05)'], ['n', 'Сквозные (1, 2, 3…)']], cfg.num)}</select></label>
@@ -461,6 +504,20 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       <button id="asmReset">Сбросить настройки</button></details>
     <div id="asmDel"></div>
     <div class="sc${cfg.mode === 'line' || cfg.mode === 'xline' ? ' bw' : ''}"${HEX.test(cfg.cc) ? ` style="--co:${cfg.cc}"` : ''}>`];
+
+  // Таблицы своего масштаба: сколько строк помещается, меряем; остаток — на следующие листы.
+  const zt = (html, z) => z === 1 ? html : `<div style="zoom:${z}">${html}</div>`;
+  const colMm = z => Math.min(130, INW * tabPct(z) / 100);
+  // колонки → одна таблица (при разбивке заголовок и шапка повторяются — убираем повтор)
+  const joinCols = cols => cols.reduce((a, c) => { const m = c.match(/^<h3>([^<]*) \(продолжение\)<\/h3><table[^>]*><thead>.*?<\/thead><tbody>/s); return a && m && a.endsWith('</tbody></table>') ? a.slice(0, -16) + c.slice(m[0].length) : a + c; }, '');
+  const besideTab = (html, z) => { const c = flow(html, { z, col: colMm(z), full: 148 }); return [c[0] || '', joinCols(c.slice(1))]; };
+  // листы спецификации по две колонки: первый — с прежним id, следующие — id~2, id~3…
+  const specPages = (html, id, T, hd) => { const z = tzOf(id), c = flow(html, { z, col: 128, full: 148 }), r = [];
+    for (let i = 0; i < c.length; i += 2) { const k = i / 2, t = T + (k ? ` (продолжение${k > 1 ? ' ' + k : ''})` : ''); r.push({ id: id + (k ? '~' + (k + 1) : ''), title: t, tk: id, f: nn => `<section class="sheet sc-sheet">${hd(nn, t)}
+      <div class="sc-body cols2${c.length === 1 ? ' one' : ''}"><div class="sc-tabs">${zt(c[i], z)}</div>${c.length === 1 ? '' : `<div class="sc-tabs">${zt(c[i + 1] || '', z)}</div>`}</div>${foot(nn)}</section>` }); }
+    return r; };
+  const grid = z => z === 1 ? '' : ` style="grid-template-columns:${tabPct(z).toFixed(1)}% 1fr"`;
+  const vwOf = z => z === 1 ? 0 : INW * (1 - tabPct(z) / 100) - 5;
 
   // ---------------- Лист 1: общий вид
   if (cfg.cover) {
@@ -489,15 +546,17 @@ export function renderAssembly(root, model, viewer, meta = {}) {
           <tr class="tot"><td>Итого</td><td>${f3(edgeTot)}</td></tr></tbody></table>` : ''}`;
     // таблиц много — общий вид отдельным листом, сводная спецификация — на следующем (две колонки)
     const lines = all.length + mats.size + furnRows.length + edges.size + 14;
-    const T1 = 'Общий вид: ' + model.name, ck = edited(T1) ? 'old' : lines <= 36 ? 'side' : 'wide', view = viewBox(shot1('', ck), onP('') ? m => idx.get(m.block) || '' : null, null, false, { cf: cfg.cf, cs: csOf('') });
+    const T1 = 'Общий вид: ' + model.name, cz = dzOf('cover'), beside = lines <= 36, ct = beside ? tzOf('cover') : 1, cs1 = tzOf('cover:spec'), coOld = edited(T1), ck = coOld && cz === 1 && ct === 1 ? 'old' : beside ? 'side' : 'wide', cx = scx(ck, cz, ck === 'side' ? vwOf(ct) : 0),
+      view = viewBox(shot1('', ck, cx), onP('') ? m => idx.get(m.block) || '' : null, null, false, { cf: cfg.cf, cs: csOf(''), old: coOld });
+    const hd = (nn, t) => head(nn, t, sub, meta.url, '3D-модель'), [tab1, tabR] = ct === 1 ? [tA + tB, ''] : besideTab(tA + tB, ct);
     if (lines <= 36) {
-      cover = [{ id: 'cover', title: T1, rot: '', kind: ck, f: nn => `<section class="sheet sc-sheet">${head(nn, T1, sub, meta.url, '3D-модель')}
-        <div class="sc-body"><div class="sc-tabs">${tA}${tB}</div>${view}</div>${foot(nn)}</section>` }];
+      cover = [{ id: 'cover', title: T1, rot: '', kind: ck, sx: cx, dk: 'cover', tk: 'cover', f: nn => `<section class="sheet sc-sheet">${head(nn, T1, sub, meta.url, '3D-модель')}
+        <div class="sc-body"${grid(ct)}><div class="sc-tabs">${zt(tab1, ct)}</div>${view}</div>${foot(nn)}</section>` }, ...(tabR ? specPages(tabR, 'cover:spec', T1 + ' — спецификация', hd) : [])];
     } else {
-      cover = [{ id: 'cover', title: T1, rot: '', kind: ck, f: nn => `<section class="sheet sc-sheet">${head(nn, T1, sub, meta.url, '3D-модель')}
+      cover = [{ id: 'cover', title: T1, rot: '', kind: ck, sx: cx, dk: 'cover', f: nn => `<section class="sheet sc-sheet">${head(nn, T1, sub, meta.url, '3D-модель')}
         <div class="sc-body solo">${view}</div>${foot(nn)}</section>` },
-      { id: 'cover:spec', title: T1 + ' — спецификация', f: nn => `<section class="sheet sc-sheet">${head(nn, T1 + ' — спецификация', sub, meta.url, '3D-модель')}
-        <div class="sc-body cols2"><div class="sc-tabs">${tA}</div><div class="sc-tabs">${tB}</div></div>${foot(nn)}</section>` }];
+      ...(cs1 !== 1 ? specPages(tA + tB, 'cover:spec', T1 + ' — спецификация', hd) : [{ id: 'cover:spec', title: T1 + ' — спецификация', tk: 'cover:spec', f: nn => `<section class="sheet sc-sheet">${head(nn, T1 + ' — спецификация', sub, meta.url, '3D-модель')}
+        <div class="sc-body cols2"><div class="sc-tabs">${tA}</div><div class="sc-tabs">${tB}</div></div>${foot(nn)}</section>` }])];
     }
   }
 
@@ -550,38 +609,44 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const label = title, sub = () => `${sub0()} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`;
     const showP = onP(key), showF = onF(key), hid = hidOf(key), fl = showF ? fall : null;
     const qr = [[meta.block ? meta.block(rb(b)) : '', 'Блок в 3D'], [meta.build ? meta.build(rb(b)) : '', '3D-сборка блока']];
-    const big = edited(`${label} — общий вид`) || edited(label); if (!big) delete per.soft[key];
+    const ed = edited(`${label} — общий вид`) || edited(label); if (!ed) delete per.soft[key];
     const softN = new Set((per.soft[key] || []).filter(n => hid.has(n))), soft = new Set(fall.filter(o => softN.has(o.nk)).map(o => o.pos));
-    const vOf = kind => viewBox(shot1(key, kind), showP ? m => labN(m.n) : null, showF ? m => { const o = fm.get(m.key); return o && (!hid.has(o.nk) || softN.has(o.nk)) ? o.pos : null; } : null, cfg.fMode === 'each', { ...co2, cs: csOf(key), soft, fnames: fnOf(fall) });
+    const isOld = edited(`${label} — общий вид`) || edited(label), vz = dzOf('v:' + key), vt = tzOf('v:' + key), tt = tzOf('t:' + key);   // масштаб чертежа и таблиц листа и таблиц его спецификации
+    const vOf = (kind, x) => viewBox(shot1(key, kind, x), showP ? m => labN(m.n) : null, showF ? m => { const o = fm.get(m.key); return o && (!hid.has(o.nk) || softN.has(o.nk)) ? o.pos : null; } : null, cfg.fMode === 'each', { ...co2, cs: csOf(key), soft, fnames: fnOf(fall), old: isOld });
     const fLines = frows.reduce((a, o) => a + (o.kits ? Math.min(6, o.kits.size) : 0), frows.length);
     const lines = rows.length + (frows.length ? fLines + 3 : 0) + (gset.length ? gset.length + 3 : 0) + 2;   // сколько строк займут таблицы
-    const first = 'v:' + key;
+    const first = 'v:' + key, big = ed && vz === 1 && (vt === 1 || lines > 30 || lines <= 2);      // правили выноски — прежний кадр, пока масштаб обычный
     const wordy = (names && showP) || (cfg.fcall === 't' && showF);
     // узкое высокое изделие с длинной таблицей: на первом листе вид и начало таблицы рядом, остальное — на следующем
     const e1 = lines > 30 && !big && !wordy ? (shot1(key, 'side') || {}).ext : null, narrow = !!e1 && (e1[2] - e1[0]) / 1.02 < (e1[3] - e1[1]) * 1.02 && rows.length >= 12 && parts.length <= 60;
-    const kind = big ? 'old' : lines <= 2 ? (wordy ? 'side' : 'wide') : (lines <= 30 && !(names && showP)) || narrow || wordy ? 'side' : 'wide', view = vOf(kind);
+    const kind = big ? 'old' : lines <= 2 ? (wordy ? 'side' : 'wide') : (lines <= 30 && !(names && showP)) || narrow || wordy ? 'side' : 'wide', tabs = lines > 2 && ((lines <= 30 && !(names && showP)) || narrow), vt1 = tabs ? vt : 1, sx = scx(kind, vz, kind === 'side' ? vwOf(vt1) : 0), view = vOf(kind, sx);
+    const hdS = (nn, t) => head(nn, t, sub(), qr), specT = `${label} — спецификация`, shv = { id: first, rot: key, fl, kind, sx, dk: first, ...(tabs ? { tk: first } : {}) };
     if (lines <= 2) {                                  // таблицы выключены — вид на весь лист
-      sheets.push({ id: first, title: label, rot: key, fl, kind, f: nn => `<section class="sheet sc-sheet">${head(nn, label, sub(), qr)}
+      sheets.push({ ...shv, title: label, f: nn => `<section class="sheet sc-sheet">${head(nn, label, sub(), qr)}
         <div class="sc-body solo">${view}</div>${foot(nn)}</section>` });
     } else if (lines <= 30 && !(names && showP)) {
-      sheets.push({ id: first, title: label, rot: key, fl, kind, f: nn => `<section class="sheet sc-sheet">
+      const all1 = partTbl(rows) + glueTbl + furnTbl, [t1, tR] = vt === 1 ? [all1, ''] : besideTab(all1, vt);
+      sheets.push({ ...shv, title: label, f: nn => `<section class="sheet sc-sheet">
         ${head(nn, label, sub(), qr)}
-        <div class="sc-body"><div class="sc-tabs">${partTbl(rows)}${glueTbl}${furnTbl}</div>${view}</div>
+        <div class="sc-body"${grid(vt)}><div class="sc-tabs">${zt(t1, vt)}</div>${view}</div>
         ${foot(nn)}</section>` });
+      if (tR) sheets.push(...specPages(tR, 't:' + key, specT, hdS));
     } else {
-      sheets.push({ id: first, title: `${label} — общий вид`, rot: key, fl, kind, f: nn => `<section class="sheet sc-sheet">
+      const [n1, nR] = !narrow ? ['', ''] : vt === 1 ? [partTbl(rows.slice(0, 30)), ''] : besideTab(partTbl(rows), vt);
+      sheets.push({ ...shv, title: `${label} — общий вид`, f: nn => `<section class="sheet sc-sheet">
         ${head(nn, `${label} — общий вид`, sub(), qr)}
-        ${narrow ? `<div class="sc-body"><div class="sc-tabs">${partTbl(rows.slice(0, 30))}</div>${view}</div>` : `<div class="sc-body solo">${view}</div>`}
+        ${narrow ? `<div class="sc-body"${grid(vt1)}><div class="sc-tabs">${zt(n1, vt1)}</div>${view}</div>` : `<div class="sc-body solo">${view}</div>`}
         ${foot(nn)}</section>` });
       // спецификация: левая колонка — до ~40 строк деталей, остальное и фурнитура — справа
-      const rows0 = rows; if (narrow) rows = rows.slice(30);
+      if (tt !== 1 || vt1 !== 1) { const h = (narrow ? vt === 1 ? partTbl(rows.slice(30), ' (продолжение)') : nR : partTbl(rows)) + glueTbl + furnTbl; if (h) sheets.push(...specPages(h, 't:' + key, specT, hdS)); }
+      else { const rows0 = rows; if (narrow) rows = rows.slice(30);
       const L = rows.length + (frows.length ? fLines + 3 : 0) + (gset.length ? gset.length + 3 : 0), cut = L > 38 ? Math.min(rows.length, Math.ceil(L / 2)) : rows.length;
       const left = rows.slice(0, Math.min(cut, rows.length)), right = rows.slice(left.length);
-      rows = rows0; if (left.length || frows.length || gset.length) sheets.push({ id: 't:' + key, title: `${label} — спецификация`, f: nn => `<section class="sheet sc-sheet">
+      rows = rows0; if (left.length || frows.length || gset.length) sheets.push({ id: 't:' + key, title: specT, tk: 't:' + key, f: nn => `<section class="sheet sc-sheet">
         ${head(nn, `${label} — спецификация`, sub(), qr)}
         <div class="sc-body cols2${left.length ? '' : ' one'}"><div class="sc-tabs"${left.length ? '' : ' hidden'}>${partTbl(left, narrow ? ' (продолжение)' : '')}</div>
           <div class="sc-tabs">${partTbl(right, ' (продолжение)')}${glueTbl}${furnTbl}</div></div>
-        ${foot(nn)}</section>` });
+        ${foot(nn)}</section>` }); }
     }
     // вид спереди блока: полки без фасадов с просветами и рядом фасады со знаками открывания
     if (key === b && viewer) {
@@ -589,34 +654,38 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       if (cfg.front && viewer.frontSvg) try { fv = viewer.frontSvg(b, set); } catch (e) { console.warn('front view', e); }
       if ((cfg.opn || cfg.tip) && viewer.facadeSvg) try { fo = viewer.facadeSvg(rb(b), set, { open: cfg.opn, tip: cfg.tip }); } catch (e) { console.warn('facade view', e); }
       const cap = fv && fo ? 'слева без фасадов: просветы между полками, мм; справа: открывание фасадов' : fv ? 'без фасадов, размеры — просветы между полками, мм' : 'открывание фасадов: вершина знака — у ручки, штриховая — внутрь';
-      const v3 = !fv !== !fo ? viewBox(shotD(key, 'side')) : '';   // один вид — рядом 3D с габаритами
-      if (fv || fo) sheets.push({ id: 'f:' + key, title: `${label} — вид спереди`, f: nn => `<section class="sheet sc-sheet">
-        ${head(nn, `${label} — вид спереди`, sub() + ' · ' + cap, qr)}
-        <div class="sc-body solo"><div class="sc-front two">${fv ? fv.svg : ''}${fo ? fo.svg : ''}${v3 ? `<div class="sc-f3">${v3}</div>` : ''}</div></div>${foot(nn)}</section>` });
+      const fz = dzOf('f:' + key), v3 = !fv !== !fo && fz <= 1 ? viewBox(shotD(key, 'side')) : '';   // один вид — рядом 3D с габаритами
+      // крупнее обычного — каждый вид на своём листе во всю ширину
+      const fSheet = (id, t, c, body, st) => sheets.push({ id, title: t, dk: 'f:' + key, f: nn => `<section class="sheet sc-sheet">
+        ${head(nn, t, sub() + ' · ' + c, qr)}
+        <div class="sc-body solo"><div class="sc-front two${fz === 1 ? '' : ' fz'}"${st}>${body}</div></div>${foot(nn)}</section>` });
+      const fT = `${label} — вид спереди`, fst = fz === 1 ? '' : ` style="--fz:${fz}"`;
+      if (fz > 1) { const l = [[fv, 'f:', fT, 'без фасадов, размеры — просветы между полками, мм'], [fo, 'g:', `${label} — открывание фасадов`, 'вершина знака — у ручки, штриховая — внутрь']].filter(x => x[0]); l.forEach((x, i) => fSheet((i ? x[1] : 'f:') + key, x[2], x[3], x[0].svg, fst)); }
+      else if (fv || fo) fSheet('f:' + key, fT, cap, `${fv ? fv.svg : ''}${fo ? fo.svg : ''}${v3 ? `<div class="sc-f3">${v3}</div>` : ''}`, fst);
     }
     // разрезы фрезеровок, пазов и выборок деталей блока (по 3D-сетке детали) — отдельными листами
     if (cfg.cuts) {
-      const cards = [];
+      const cards = [], rz = dzOf('r:' + key), big1 = h => rz === 1 ? h : h.replace(/style="width:([\d.]+)mm"/g, (_, w) => `style="width:${(w * rz).toFixed(1)}mm"`), RC = rz <= 1 ? 3 : rz <= 1.5 ? 2 : 1;
       for (const g of groupSame(parts.filter(p => p.cuts && p.cuts.length && p.mesh))) {
         let secs = []; try { secs = cutSections(g.p); } catch (e) { console.warn('cut sections', e); }
         if (!secs.length) continue;
         const ns = [...new Set(g.parts.map(lab))].filter(n => n !== '');
-        cards.push({ h: 11 + secs.reduce((a, x) => a + x.vh + 6 + (x.plan ? 46 : 0), 0), html: `<div class="cutcard"><b>Поз. ${ns.join(', ')} · ${esc(String(g.p.name || g.p.label || '').split(/\r?\n/)[0])}</b>
+        cards.push({ h: 11 + secs.reduce((a, x) => a + x.vh * rz + 6 + (x.plan ? 46 * rz : 0), 0), html: `<div class="cutcard"><b>Поз. ${ns.join(', ')} · ${esc(String(g.p.name || g.p.label || '').split(/\r?\n/)[0])}</b>
           <small>${esc(g.p.mat || '')} · ${rL(g.p.L)} x ${rL(g.p.W)} x ${fmtL(g.p.t)} · ${g.parts.length} шт.${g.p.cuts.length ? ' · ' + esc([...new Set(g.p.cuts)].join(', ')) : ''}</small>
-          ${secs.map(x => `<figure>${x.plan ? `<div class="cutplanw">${x.plan}<small>деталь сверху: где обработка, длина и отступы от краёв, мм</small></div>` : ''}${x.svg}<figcaption>${esc(x.text)}</figcaption></figure>`).join('')}</div>` });
+          ${secs.map(x => `<figure>${x.plan ? `<div class="cutplanw">${big1(x.plan)}<small>деталь сверху: где обработка, длина и отступы от краёв, мм</small></div>` : ''}${big1(x.svg)}<figcaption>${esc(x.text)}</figcaption></figure>`).join('')}</div>` });
       }
       const COLH = 150, pages = []; let col = [], cols = [], left = COLH;
-      const flush = () => { if (col.length) cols.push(col.join('')); col = []; left = COLH; if (cols.length === 3) { pages.push(cols); cols = []; } };
+      const flush = () => { if (col.length) cols.push(col.join('')); col = []; left = COLH; if (cols.length === RC) { pages.push(cols); cols = []; } };
       for (const c of cards) { if (c.h > left && col.length) flush(); col.push(c.html); left -= c.h; }
       flush(); if (cols.length) pages.push(cols);
-      pages.forEach((pc, i) => sheets.push({ id: `r:${key}:${i}`, title: `${label} — разрезы фрезеровок${pages.length > 1 ? ' ' + (i + 1) : ''}`, f: nn => `<section class="sheet sc-sheet">
+      pages.forEach((pc, i) => sheets.push({ id: `r:${key}:${i}`, title: `${label} — разрезы фрезеровок${pages.length > 1 ? ' ' + (i + 1) : ''}`, dk: 'r:' + key, f: nn => `<section class="sheet sc-sheet">
         ${head(nn, `${label} — разрезы фрезеровок${i ? ' (продолжение)' : ''}`, sub(), qr)}
-        <div class="sc-body cuts3">${pc.map(h => `<div class="cutcol">${h}</div>`).join('')}</div>${foot(nn)}</section>` }));
+        <div class="sc-body cuts3${rz > 1 && RC < 3 ? ' c' + RC : ''}">${pc.map(h => `<div class="cutcol">${h}</div>`).join('')}</div>${foot(nn)}</section>` }));
     }
     // криволинейные и гнутые детали блока — полными листами: чертёж, контур, радиусы, отверстия
     if (cfg.curv) for (const g of groupSame(parts.filter(p => p.k === 'p' && (isCurved(p) || p.bend))))
-      partSheets(g.p, { doc: 'Сборочный чертёж', date, logo: cfg.logo ? logo : '', qr: cfg.qr, partUrl: meta.partUrl, parts: g.parts, glue: glue.get(g.p), num: lab })
-        .forEach((f, i) => sheets.push({ id: `c:${key}:${g.p.n}:${i}`, title: `${label} — деталь ${lab(g.p)} ${g.p.name || g.p.label || ''}`.trim(), f: nn => f(nn, total) }));
+      partSheets(g.p, { doc: 'Сборочный чертёж', date, logo: cfg.logo ? logo : '', qr: cfg.qr, partUrl: meta.partUrl, parts: g.parts, glue: glue.get(g.p), num: lab, dz: dzOf(`c:${key}:${g.p.n}`), tz: tzOf(`c:${key}:${g.p.n}`) })
+        .forEach((f, i) => sheets.push({ id: `c:${key}:${g.p.n}:${i}`, title: `${label} — деталь ${lab(g.p)} ${g.p.name || g.p.label || ''}`.trim(), ...(i ? {} : { dk: `c:${key}:${g.p.n}` }), tk: `c:${key}:${g.p.n}`, f: nn => f(nn, total) }));
     return first;
   };
   blocks.forEach(b => {
@@ -639,12 +708,12 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const extra = tvShots.map((s, i) => { const v = tvOf(i), t = tvName(i);
       return { id: 'tv:' + i, title: t, rot: 'tv:' + i, kind: tvKind(i), zk: i, f: nn => `<section class="sheet sc-sheet">${head(nn, t, `Название: ${esc(T.name || model.name)}${v.d && s && s.size ? ` · Габарит${v.nf ? ' без фасадов' : ''} (Ш x В x Г): ${gab(...s.size)}` : ''}`, meta.url, '3D-модель')}
         <div class="sc-body solo">${viewBox(s)}</div>${foot(nn)}</section>` }; });
-    return [{ id: 'title', title: 'Титульный лист', ...(pic ? { zk: 'tt' } : {}), f: nn => `<section class="sheet sc-sheet sc-title${lists ? ' ls' : ''}">
+    return [{ id: 'title', title: 'Титульный лист', ...(pic ? { zk: 'tt' } : {}), tk: 'title', f: nn => `<section class="sheet sc-sheet sc-title${lists ? ' ls' : ''}">
       <div class="tt-top">${cfg.logo ? logoHtml(logo) : ''}<span>${esc(T.firm || '')}</span></div>
       <div class="tt-main" style="--ttw:${ttW.toFixed(1)}mm"><div><small>${esc(T.kind || 'Сборочный чертёж')}</small><h1>${esc(T.name || model.name)}</h1>
-        <table class="sct pd kv"><tbody>${row('Заказ', T.ord ?? (model.order || ''))}${row('Заказчик', T.cust)}${row('Адрес', T.addr)}${row('Телефон', T.tel)}${row('Конструктор', T.auth)}${row('Дата', T.date || date)}${row('Листов', String(total))}${row('Примечание', T.note)}</tbody></table>
+        <table class="sct pd kv"${tzOf('title') === 1 ? '' : ` style="zoom:${tzOf('title')}" data-fit`}><tbody>${row('Заказ', T.ord ?? (model.order || ''))}${row('Заказчик', T.cust)}${row('Адрес', T.addr)}${row('Телефон', T.tel)}${row('Конструктор', T.auth)}${row('Дата', T.date || date)}${row('Листов', String(total))}${row('Примечание', T.note)}</tbody></table>
         ${meta.url && cfg.qr ? `<div class="sc-qr tt-qr">${qrSvg(meta.url)}<small>3D-модель</small></div>` : ''}</div>
-        ${pic ? `<div class="tt-pic">${r.url ? `<img src="${pic}" alt=""${ttR === 1 ? '' : ` style="transform:scale(${ttR.toFixed(3)})"`}>` : viewBox(sh)}</div>` : ''}</div>${lists ? `<div class="tt-lists${ln > 14 ? ' sm' : ''}">${lists}</div>` : ''}${foot(nn)}</section>` }, ...extra];
+        ${pic ? `<div class="tt-pic">${r.url ? `<img src="${pic}" alt=""${ttR === 1 ? '' : ` style="transform:scale(${ttR.toFixed(3)})"`}>` : viewBox(sh)}</div>` : ''}</div>${lists ? `<div class="tt-lists${ln > 14 ? ' sm' : ''}"${tzOf('title') === 1 ? '' : ` style="zoom:${tzOf('title')}" data-fit`}>${lists}</div>` : ''}${foot(nn)}</section>` }, ...extra];
   }
   // Отчёт по проекту: итоги, блоки, материалы, кромка, фурнитура, присадка.
   function reportSheets() {
@@ -666,17 +735,17 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       + tb('Кромка', ['Кромка', 'Сторон', 'Длина, м'], [...edges].sort((a, b) => b[1].len - a[1].len).map(([n, e]) => [n, e.q, f2(e.len)]))
       + tb('Фурнитура и крепёж', ['Название', 'Артикул', 'Кол.'], fu.map(o => [o.title, o.art, o.q]))
       + tb('Отверстия', ['Ø × глубина, мм', 'Кол.'], [...hol].sort(byQ)) + tb('Пазы и фрезеровки', ['Обработка', 'Деталей'], [...cuts].sort(byQ));
-    const cols = flow(html), res = [], T = 'Отчёт по проекту: ' + model.name;
-    for (let i = 0; i < cols.length; i += 2) res.push({ id: 'rep:' + i / 2, title: T + (i ? ' ' + (i / 2 + 1) : ''), f: nn => `<section class="sheet sc-sheet">${head(nn, T + (i ? ' (продолжение)' : ''), subM, i ? '' : meta.url, '3D-модель')}
-      <div class="sc-body cols2"><div class="sc-tabs">${cols[i]}</div><div class="sc-tabs">${cols[i + 1] || ''}</div></div>${foot(nn)}</section>` });
+    const rz = tzOf('rep'), cols = flow(html, rz === 1 ? {} : { z: rz, col: 128 }), res = [], T = 'Отчёт по проекту: ' + model.name;
+    for (let i = 0; i < cols.length; i += 2) res.push({ id: 'rep:' + i / 2, title: T + (i ? ' ' + (i / 2 + 1) : ''), tk: 'rep', f: nn => `<section class="sheet sc-sheet">${head(nn, T + (i ? ' (продолжение)' : ''), subM, i ? '' : meta.url, '3D-модель')}
+      <div class="sc-body cols2"><div class="sc-tabs">${zt(cols[i], rz)}</div><div class="sc-tabs">${zt(cols[i + 1] || '', rz)}</div></div>${foot(nn)}</section>` });
     return res;
   }
   // «Удалить страницу»: удалённые листы не рисуются и не печатаются, нумерация — по оставшимся.
   // Лист «Рендер» — в конце; не нужен — «Удалить страницу». QR открывает картинку рендера на телефоне.
   const rnd = (meta.render && meta.render()) || {};
   const subM = `Название: ${esc(model.name)}${model.order ? ' · ' + esc(model.order) : ''}`;
-  sheets.push({ id: 'render', title: 'Рендер: ' + model.name, render: true, f: nn => `<section class="sheet sc-sheet">${head(nn, 'Рендер: ' + model.name, subM, rnd.url && rnd.shared ? meta.renderUrl : '', 'Рендер на телефоне')}
-    <div class="sc-body solo">${rnd.url ? `<div class="sc-rnd"><img src="${rnd.url}" alt="Рендер"></div>${rnd.shared ? '' : '<p class="muted noprint sc-rnote">Рендер сохранён только в этом браузере: QR появится, когда владелец модели добавит рендер в чертёж.</p>'}`
+  sheets.push({ id: 'render', title: 'Рендер: ' + model.name, render: true, ...(rnd.url ? { dk: 'render' } : {}), f: nn => `<section class="sheet sc-sheet">${head(nn, 'Рендер: ' + model.name, subM, rnd.url && rnd.shared ? meta.renderUrl : '', 'Рендер на телефоне')}
+    <div class="sc-body solo">${rnd.url ? `<div class="sc-rnd"${dzOf('render') === 1 ? '' : ' style="overflow:hidden"'}><img src="${rnd.url}" alt="Рендер"${dzOf('render') === 1 ? '' : ` style="transform:scale(${dzOf('render')})"`}></div>${rnd.shared ? '' : '<p class="muted noprint sc-rnote">Рендер сохранён только в этом браузере: QR появится, когда владелец модели добавит рендер в чертёж.</p>'}`
       : `<div class="sc-rnd ph"><div class="noprint"><p>Рендера пока нет. Сделайте его — картинка встанет на этот лист.</p><button type="button" class="primary" data-a="photo">📷 Сделать рендер</button><p class="muted">Не нужен — удалите лист кнопкой «🗑 Удалить страницу».</p></div></div>`}</div>${foot(nn)}</section>` });
   if (cfg.report) sheets.splice(-1, 0, ...reportSheets());
   let built = titleSheet().concat(cfg.cover ? cover : [], sheets);
@@ -687,6 +756,21 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       <div class="sc-body solo sc-empty"></div>${foot(nn)}</section>` };
     const at = built.findIndex(sh => sh.id === x.after);
     built.splice(at < 0 ? built.length : at + 1, 0, bl);
+  }
+  // Сечения: отдельным листом или врезкой на листе с чертежом
+  const keyOf = sh => { if (sh.sec) return sh.sec.key; if (sh.rot != null && !/^tv:/.test(sh.rot)) return sh.rot; const t = /^[fgtrc]:/.test(sh.id) ? sh.id.slice(2) : null; return t == null ? '' : ['', ...keys].filter(k => t === k || (k && (t.startsWith(k + ':') || t.startsWith(k + '~')))).sort((a, b) => b.length - a.length)[0] || ''; };
+  const secC = (key, s, ratio, z = 1) => { const k = ['sec', key, JSON.stringify(s), ratio.toFixed(3), z].join('|'); if (!shotC.has(k)) { let q = null; try { q = secShot(viewer, key, s, { ratio, z, opts: shotOpts }); } catch (e) { console.warn('section shot', e); } shotC.set(k, q); } return shotC.get(k); };
+  if (viewer && viewer.section) for (const x of per.secs) {
+    if (!x || !x.id || !x.s) continue; const S = cleanSec(x.s); if (!anyOn(S)) continue;
+    const nameOf = k => k ? (built.find(sh => sh.id === 'v:' + k) || {}).title || labelB(k) : model.name || 'Модель', used = t => built.some(sh => sh.title === t);
+    const pages = x.all ? blocks.filter(b => built.some(sh => sh.id === 'v:' + b)).map(b => ({ id: `s:${x.id}:${b}`, key: b, after: 'v:' + b })) : x.at === 'in' && built.some(sh => sh.id === x.after) ? [] : [{ id: 's:' + x.id, key: x.key || '', after: x.after || (x.key ? 'v:' + x.key : 'cover') }];
+    if (!pages.length) { const h = built.find(sh => sh.id === x.after), f0 = h.f, shot = secC(x.key || '', S, 0.8); if (shot) h.f = nn => f0(nn).replace(/<\/section>\s*$/, () => secInset(shot, x.id, x.pos) + '</section>'); continue; }
+    for (const g of pages) {
+      const z = dzOf(g.id), shot = secC(g.key, S, secRatio(S), z); if (!shot) continue;
+      let T = `${String(nameOf(g.key)).replace(/ — общий вид$/, '')} — сечение ${secName(S)}`; for (let n = 2; used(T); n++) T = T.replace(/( \(\d+\))?$/, ` (${n})`);
+      const at = built.findIndex(sh => sh.id === g.after), sub1 = `${g.key ? `Блок: ${esc(labelB(g.key))} · ` : ''}Габарит (Ш x В x Г): ${gab(shot.size[0], shot.size[1], shot.size[2])}`;
+      built.splice(at < 0 ? built.length : at + 1, 0, { id: g.id, title: T, dk: g.id, sec: { ...x, key: g.key, S, z }, f: nn => `<section class="sheet sc-sheet">${head(nn, T, sub1, meta.url, '3D-модель')}<div class="sc-body solo">${secBody(shot, z)}</div>${foot(nn)}</section>` });
+    }
   }
   // Свой порядок листов: новый лист, которого в нём ещё нет, встаёт после своего обычного соседа.
   const order = [...new Set(per.order)];
@@ -705,7 +789,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   // Фасады листа — для правки знаков открывания
   let facs = []; if (viewer && viewer.facadeMarks) try { facs = viewer.facadeMarks().sort((a, b) => cmpPos(String(lab(a.part)), String(lab(b.part)))); } catch (e) { console.warn('facade marks', e); }
   const facOf = sh => {
-    const f = /^f:/.test(sh.id), k = f ? sh.id.slice(2) : sh.rot, tt = sh.id === 'title' || /^tv:/.test(sh.rot || '');
+    const f = /^[fg]:/.test(sh.id), k = f ? sh.id.slice(2) : sh.rot, tt = sh.id === 'title' || /^tv:/.test(sh.rot || '');
     if (!(tt ? TT.open !== false || TT.tip !== false : cfg.opn || cfg.tip) || (!f && !cfg.fac) || (tt && sh.id === 'title' && (sh.zk == null || ((meta.render && meta.render()) || {}).url)) || (sh.id !== 'title' && k == null) || (/^tv:/.test(k || '') && tvOf(+k.slice(3)).nf)) return [];
     if (tt || k === '') return facs;
     const g = !f && groups.get(k); return facs.filter(m => m.part.buy ? (m.part.block || '—') === rb(g ? g.block : k) && !(g && g.drawer) : g ? g.parts.has(m.part) : bk(m.part) === k);
@@ -717,6 +801,11 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       return `<div class="fo" data-fk="${esc(m.key)}"><b>${esc([m.part.buy ? '' : lab(m.part), String(m.part.name || m.part.label || 'Фасад').split(/\r?\n/)[0]].filter(x => x !== '').join(' · '))}</b><select data-fo="t" aria-label="Открывание"><option value="auto">Как в модели (${nameT(m.auto.t)})</option>${FOP.map(([v, t]) => `<option value="${v || 'none'}"${o.t === v ? ' selected' : ''}>${t}</option>`).join('')}</select>
         <label class="chk"><input type="checkbox" data-fo="i"${i ? ' checked' : ''}> внутрь</label><label class="chk"><input type="checkbox" data-fo="tip"${tip ? ' checked' : ''}> от нажатия</label></div>`; }).join('')}${l.some(m => per.fop[m.key]) ? '<button type="button" data-fo="reset">↺ Вернуть как в модели</button>' : ''}</div></details>`;
   };
+  // «Чертёж» и «Таблицы» — масштаб на листе; средняя кнопка возвращает общий
+  const SCT = { dz: ['Чертёж', 'Масштаб чертежа', DZ], tz: ['Таблицы', 'Масштаб таблиц', TZ] };
+  const scVal = (k, sh) => Math.round((k === 'tz' ? tzOf(sh.tk) : sh.zk != null ? zOf(sh.zk) : dzOf(sh.dk)) * 100), scOwn = (k, sh) => k === 'tz' ? per.tz[sh.tk] != null : sh.zk != null ? TT.z[sh.zk] != null : per.dz[sh.dk] != null;
+  const scHtml = (at, k, v, t, mid, own) => `<span class="shz" title="${t}"><span class="muted">${at === 'data-sc' ? SCT[k][0] : SCT[k][1]}</span><button type="button" ${at}="${k}:-10" aria-label="${SCT[k][1]}: меньше"${v <= SCT[k][2][0] ? ' disabled' : ''}>－</button><button type="button" ${at}="${k}:0" title="${mid}"${own ? ' class="own"' : ''}>${v} %</button><button type="button" ${at}="${k}:10" aria-label="${SCT[k][1]}: больше"${v >= SCT[k][2][1] ? ' disabled' : ''}>＋</button></span>`;
+  const scBox = (k, sh) => scHtml('data-sc', k, scVal(k, sh), `${SCT[k][1]} на этом листе`, 'Вернуть общий масштаб', scOwn(k, sh));
   const canRot = !!(viewer && viewer.camera && viewer.controls && viewer.shotIso && meta.tab);
   shown.forEach((sh, i) => {
     out.push(`<div class="sc-tools noprint" data-i="${i}"><label class="muted shno" title="Впишите другой номер — лист переедет на это место">Лист <input type="number" min="1" max="${total}" value="${i + 1}" data-no aria-label="Номер листа"> из ${total}</label>
@@ -727,8 +816,9 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       ${sh.rot != null && !/^tv:/.test(sh.rot) && (onP(sh.rot) || (sh.rot !== '' && onF(sh.rot))) ? csBox('data-lz', Math.round(csOf(sh.rot) * 100), 'Размер номеров позиций на этом листе', true) : ''}
       ${sh.fl && sh.fl.length ? `<details class="fhid"><summary title="Какие выноски фурнитуры показывать на этом листе">Ф Скрыть выборочно${sh.fl.some(o => hidOf(sh.rot).has(o.nk)) ? ` <b>· скрыто ${sh.fl.filter(o => hidOf(sh.rot).has(o.nk)).length}</b>` : ''}</summary><div><span class="muted">Только на этом листе.</span><label class="chk"><input type="checkbox" data-fh="*"${sh.fl.every(o => hidOf(sh.rot).has(o.nk)) ? '' : ' checked'}> <b>Все</b></label>${sh.fl.map(o => `<label class="chk"><input type="checkbox" data-fh="${esc(o.nk)}"${hidOf(sh.rot).has(o.nk) ? '' : ' checked'}> ${o.pos} ${esc(o.title)}</label>`).join('')}${per.hideF[sh.rot] || per.showF[sh.rot] ? '<button type="button" data-fh0>↺ Как в общем списке</button>' : ''}</div></details>` : ''}
       ${facBox(sh)}
-      ${sh.zk != null ? `<span class="shz" title="Размер чертежа на этом листе"><span class="muted">Размер чертежа</span><button type="button" data-z="-10" aria-label="Уменьшить чертёж"${zOf(sh.zk) <= 0.5 ? ' disabled' : ''}>－</button><button type="button" data-z="0" title="Вернуть обычный размер">${Math.round(zOf(sh.zk) * 100)} %</button><button type="button" data-z="10" aria-label="Увеличить чертёж"${zOf(sh.zk) >= 2 ? ' disabled' : ''}>＋</button></span>` : ''}
+      ${sh.dk || sh.zk != null ? scBox('dz', sh) : ''}${sh.tk ? scBox('tz', sh) : ''}
       ${sh.render ? `<button type="button" data-a="photo" title="Открыть окно рендера; готовую картинку — кнопкой «В сборочный чертёж»">📷 ${rnd.url ? 'Новый рендер' : 'Сделать рендер'}</button>` : ''}
+      ${viewer && viewer.section && canRot ? `<button type="button" data-a="sec" title="Разрезать этот блок или модель по X, Y, Z и поставить сечение на этот лист или на отдельный">✂ ${sh.sec ? 'Изменить сечение' : 'Сделать сечение'}</button>` : ''}
       ${sh.blank ? '<button type="button" data-a="ren" title="Название листа в шапке">✎ Название</button>' : ''}
       <button type="button" data-a="blank" title="Добавить пустой лист после этого: шапка, номер и QR — как у остальных">＋ Пустой лист</button>
       <button type="button" data-a="dxf" title="Сохранить этот лист файлом DXF для AutoCAD (мм, 1:1 к листу A4). 3D-вид — контурами деталей">⬇ DXF</button>
@@ -737,6 +827,8 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   });
 
   out.push('</div>');
+  const ownN = Object.keys(per.dz).length + Object.keys(per.tz).length + Object.keys(TT.z).length;
+  out[0] = out[0].replace('@@SC@@', () => ['dz', 'tz'].map(k => scHtml('data-sa', k, lim(cfg[k], SCT[k][2]), `${SCT[k][1]} на всех листах, где не выбран свой`, 'Вернуть 100 %')).join(' ') + (ownN ? ` <button type="button" class="callsw" data-sr title="Убрать свой масштаб у отдельных листов">↺ Свой масштаб на листах: ${ownN}</button>` : ''));
   root.innerHTML = out.join('');
   root.querySelector('#asmN').textContent = total;
   const set = root.querySelector('.asmset');
@@ -749,11 +841,17 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     ids.splice(next ? ids.indexOf(next.id) : ids.indexOf(shown[total - 1].id) + 1, 0, sh.id);
     per.order = ids; scrollId = sh.id; reuse = shotC; again();
   };
-  for (const b of root.querySelectorAll('.shz [data-z]')) b.onclick = () => {
-    const k = shown[+b.closest('.sc-tools').dataset.i].zk, d = +b.dataset.z, z = d ? Math.min(200, Math.max(50, Math.round(zOf(k) * 100) + d)) : 100;
-    if (z === 100) delete TT.z[k]; else TT.z[k] = z;
-    shotC.delete(k === 'tt' ? 'tt' : 'tv|' + k); reuse = shotC; again();
+  // масштаб листа: снимки остальных листов те же
+  for (const b of root.querySelectorAll('[data-sc]')) b.onclick = () => {
+    const sh = shown[+b.closest('.sc-tools').dataset.i], [k, d] = b.dataset.sc.split(':'), v = lim(scVal(k, sh) + +d, SCT[k][2]);
+    const st = k === 'dz' && sh.zk != null ? TT.z : per[k], id = k === 'tz' ? sh.tk : sh.zk != null ? sh.zk : sh.dk;
+    if (+d) st[id] = v; else delete st[id];
+    if (k === 'dz' && sh.zk != null) shotC.delete(sh.zk === 'tt' ? 'tt' : 'tv|' + sh.zk);
+    hold1 = { id: sh.id, top: b.closest('.sc-tools').getBoundingClientRect().top }; reuse = shotC; again();
   };
+  const dropTv = () => { for (const k of [...shotC.keys()]) if (k === 'tt' || k.startsWith('tv|')) shotC.delete(k); };
+  for (const b of root.querySelectorAll('[data-sa]')) b.onclick = () => { const [k, d] = b.dataset.sa.split(':'); cfg[k] = +d ? lim(lim(cfg[k], SCT[k][2]) + +d, SCT[k][2]) : 100; if (k === 'dz') dropTv(); reuse = shotC; again(); };
+  { const b = root.querySelector('[data-sr]'); if (b) b.onclick = () => { per.dz = {}; per.tz = {}; TT.z = {}; dropTv(); reuse = shotC; again(); }; }
   // размер номеров: в общей строке — для всех листов, над листом — только на нём (снимки те же)
   for (const b of root.querySelectorAll('[data-cz]')) b.onclick = () => { const d = +b.dataset.cz; cfg.cs = d ? csN(csN(cfg.cs) + d) : 100; for (const c of Object.values(per.call)) delete c.z; reuse = shotC; again(); };
   for (const b of root.querySelectorAll('[data-lz]')) b.onclick = () => {
@@ -783,7 +881,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     again();
   };
   { const c = set.querySelector('#asmCol'); if (c) c.onclick = () => { cfg.lc = ''; cfg.cc = ''; again(); }; }
-  set.querySelector('#asmReset').onclick = () => { Object.assign(cfg, DEF, { fMode: 'each', au: cfg.au, ...Object.fromEntries(CTN.flatMap(n => ['ctk' + n, 'ctv' + n]).map(k => [k, cfg[k]])) }); per.hideF = {}; per.hideAll = []; per.showF = {}; per.soft = {}; per.fop = {}; per.title.on = false; per.off = []; per.view = {}; per.dir = {}; per.del = []; per.extra = []; per.order = []; again(); };
+  set.querySelector('#asmReset').onclick = () => { Object.assign(cfg, DEF, { fMode: 'each', au: cfg.au, ...Object.fromEntries(CTN.flatMap(n => ['ctk' + n, 'ctv' + n]).map(k => [k, cfg[k]])) }); per.hideF = {}; per.hideAll = []; per.showF = {}; per.soft = {}; per.fop = {}; per.title.on = false; per.off = []; per.view = {}; per.dir = {}; per.del = []; per.extra = []; per.order = []; per.dz = {}; per.tz = {}; TT.z = {}; again(); };
   // удалённые листы: сколько и вернуть
   const delBox = root.querySelector('#asmDel');
   if (gone.length) {
@@ -879,9 +977,26 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const g = e.target.closest('.sc-sheet [data-f]'); if (!g || g.closest('.ann-edit')) return;
     const i = [...root.querySelectorAll('.sc .sc-sheet')].indexOf(g.closest('.sc-sheet')); showFo(i, g.dataset.f); const t = toolsOf(i); if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
+  // лист остаётся на том же месте экрана: список, в котором правят, не уезжает
+  function keepTop(i, top) { let n = 0; const hold = () => { const t = i >= 0 && toolsOf(i); if (!t || !t.isConnected) return; const d = t.getBoundingClientRect().top - top; if (Math.abs(d) > 1) { let e = t.parentElement; while (e && !(e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; (e || window).scrollBy({ top: d, behavior: 'instant' }); } if (++n < 6) setTimeout(hold, 60); }; requestAnimationFrame(hold); }
+  // «Сделать сечение»: окно с ползунками, результат — на этот лист или на отдельный
+  function secEdit(sh, x) {
+    const key = x && !x.all ? x.key || '' : keyOf(sh), base = sh.sec ? sh.sec.after || (key ? 'v:' + key : 'cover') : sh.id;
+    sheetSection({ title: key ? labelB(key) : model.name || 'Вся модель', init: x && x.s, at: x && (x.at || 'new'), shoot: (s, px) => secShot(viewer, key, s, { ratio: 0.72, px, opts: shotOpts, still: true }), onSave: (s, at) => {
+      let o = x; if (!o) { o = { id: Date.now().toString(36), key, after: sh.id }; per.secs.push(o); } else if (!o.all && sh.sec) o.after = base;
+      if (o.all && at === 'in') { per.secs.push({ id: Date.now().toString(36), key, after: base, s, at }); per.del = per.del.concat(sh.id); }   // один блок из «каждого» — своей врезкой
+      else { o.s = s; o.at = at; }
+      scrollId = o.all ? (at === 'in' ? base : sh.id) : at === 'in' ? o.after : 's:' + o.id; reuse = shotC; again();
+    } });
+  }
+  bindInsets(root, { save: (id, pos) => { const x = per.secs.find(o => o.id === id); if (x) { x.pos = pos; save(mkey, per); } }, act: (id, a) => {
+    const x = per.secs.find(o => o.id === id), sh = x && shown.find(q => q.id === x.after); if (!sh) return;
+    if (a === 'ed') { secEdit(sh, x); return; } if (!confirm('Убрать сечение с листа?')) return; per.secs = per.secs.filter(o => o.id !== id); hold1 = { id: sh.id, top: toolsOf(shown.indexOf(sh)).getBoundingClientRect().top }; reuse = shotC; again(); } });
   if (openO) { const o = openO; openO = null; const i = shown.findIndex(sh => sh.id === o.id); showFo(i, o.key, o.y);
-    // лист остаётся на том же месте экрана: список, в котором правят, не уезжает
-    let n = 0; const hold = () => { const t = toolsOf(i); if (!t || !t.isConnected) return; const d = t.getBoundingClientRect().top - o.top; if (Math.abs(d) > 1) { let e = t.parentElement; while (e && !(e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; (e || window).scrollBy({ top: d, behavior: 'instant' }); } if (++n < 6) setTimeout(hold, 60); }; requestAnimationFrame(hold); }
+    keepTop(i, o.top); }
+  if (hold1) { const o = hold1, i = shown.findIndex(sh => sh.id === o.id); hold1 = null; keepTop(i, o.top); }
+  // титульный: крупные таблицы не должны уходить за лист
+  for (const sh of root.querySelectorAll('.sc-title:has([data-fit])')) { const l = [...sh.querySelectorAll('[data-fit]')]; for (let k = 0; k < 14 && sh.offsetHeight > sh.offsetWidth * 0.695; k++) for (const e of l) e.style.zoom = Math.max(0.5, e.style.zoom * 0.94); }
   if (openF != null) { const o = openF, i = shown.findIndex(sh => sh.rot === o.k && sh.fl); openF = null; const d = o.k === '*' ? root.querySelector('.asmcall .fhid') : i >= 0 && root.querySelector(`.sc-tools[data-i="${i}"] .fhid:not(.fopn)`); if (d) { d.open = true; d.querySelector('div').scrollTop = o.y; } }
   root.querySelector('.sc').addEventListener('click', e => {
     const ph = e.target.closest('.sc-rnd [data-a="photo"]');
@@ -889,6 +1004,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const b = e.target.closest('.sc-tools button'); if (!b) return;
     const sh = shown[+b.closest('.sc-tools').dataset.i]; if (!sh) return;
     if (b.dataset.a === 'photo') { if (meta.photo) meta.photo(); return; }
+    if (b.dataset.a === 'sec') { secEdit(sh, sh.sec && per.secs.find(x => x.id === sh.sec.id)); return; }
     if (b.dataset.a === 'up' || b.dataset.a === 'down') { const i = shown.indexOf(sh); moveSheet(i, b.dataset.a === 'up' ? i - 1 : i + 2); return; }
     if (b.dataset.a === 'blank') {
       const used = new Set(built.map(x => x.title)); let k = 1; while (used.has('Лист ' + k)) k++;
@@ -903,6 +1019,10 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     if (b.dataset.a === 'del' && sh.blank) {
       if (!confirm(`Удалить пустой лист «${sh.title}»?`)) return;
       per.extra = per.extra.filter(o => o.id !== sh.id); again(); return;
+    }
+    if (b.dataset.a === 'del' && sh.sec && !sh.sec.all) {
+      if (!confirm(`Удалить лист «${sh.title}»?`)) return;
+      per.secs = per.secs.filter(x => x.id !== sh.sec.id); reuse = shotC; again(); return;
     }
     if (b.dataset.a === 'del') {
       if (!confirm(`Удалить лист «${sh.title}» из чертежа? Вернуть его можно кнопкой «Вернуть» вверху.`)) return;
@@ -924,9 +1044,10 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       const { sheetToDxf, downloadDxf } = await import('./dxf.js');
       const vec = new Map(), img = sec.querySelector('.sc-view img');
       if (img && sh.rot != null && viewer && viewer.shotIso) {
-        const tv = /^tv:(\d+)$/.exec(sh.rot), zx = tv ? big(sh.kind, zOf(+tv[1])) : {}, s = viewer.shotIso([tv ? '' : sh.rot], 1400, zx.ratio || KIND[sh.kind || 'old'][0], { ...(tv ? tvOpts(+tv[1]) : shotOpts), ...KIND[sh.kind || 'old'][1], ...(zx.tight ? { tight: zx.tight } : {}), vec: true })[0];
+        const tv = /^tv:(\d+)$/.exec(sh.rot), zx = tv ? big(sh.kind, zOf(+tv[1])) : sh.sx || {}, s = viewer.shotIso([tv ? '' : sh.rot], 1400, zx.ratio || KIND[sh.kind || 'old'][0], { ...(tv ? tvOpts(+tv[1]) : shotOpts), ...KIND[sh.kind || 'old'][1], ...(zx.tight ? { tight: zx.tight } : {}), vec: true })[0];
         if (s && s.vec) vec.set(img, s.vec);
-      }
+      } else if (img && sh.sec) { const s = secShot(viewer, sh.sec.key, sh.sec.S, { ratio: secRatio(sh.sec.S), z: sh.sec.z, opts: shotOpts, vec: true }); if (s && s.vec) vec.set(img, s.vec); }
+      for (const e of sec.querySelectorAll('.secin')) { const x = per.secs.find(o => o.id === e.dataset.sid), s = x && secShot(viewer, x.key || '', x.s, { ratio: 0.8, opts: shotOpts, vec: true }); if (s && s.vec) vec.set(e.querySelector('img'), s.vec); }
       downloadDxf(`${model.name || 'Сборочный чертёж'} — ${sh.title}`, sheetToDxf(sec, { vec }));
     } catch (e) { console.warn('dxf', e); alert('Не удалось сохранить DXF: ' + (e.message || e)); }
     btn.disabled = false; btn.textContent = t0;

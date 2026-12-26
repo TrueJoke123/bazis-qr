@@ -45,6 +45,7 @@ const I = {
   asm: SVG('<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M12 2v7M9 6.5l3 3 3-3"/>'),
   cross: SVG('<path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>'),
   chk: SVG('<path d="M9 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3"/><rect x="9" y="2.5" width="6" height="4" rx="1"/><path d="m8.5 14 2.5 2.5 4.5-5"/>'),
+  sec: SVG('<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M12 3v18M12 8l5-2.500M12 12.500l6-3M12 17l6-3"/>'),
   tex: SVG('<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 3.5c-1.5 5 2 8 0 17M12.5 3.5c-1.5 5 2 8 0 17M17 3.5c-1.5 5 2 8 0 17"/>'),
   tour: SVG('<circle cx="13" cy="4.5" r="2"/><path d="m9 21 2.5-6 3 2.5V21M11.5 15l1-6-4 2v3M12.5 9l2.5 3 3 .5"/>'),
   photo: SVG('<path d="M4 8h3.5L9 5.5h6L16.5 8H20a1.5 1.5 0 0 1 1.5 1.500V18a1.5 1.5 0 0 1-1.5 1.500H4A1.5 1.5 0 0 1 2.5 18V9.500A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.3" r="3.6"/>'),
@@ -87,6 +88,7 @@ const SIDE = [
   ['asm', '#bBuild', I.asm, 'Сборка', '3D-сборка'],
   ['cross', '#bNav', I.cross, 'Виды', 'Крестик видов'],
   ['tour', '#bTour', I.tour, 'Прогулка', 'Экскурсия'],
+  ['sec', '#bSec', I.sec, 'Сечение', 'Сечение модели'],
   ['chk', '#bCheck', I.chk, 'Анализ', 'Анализ модели'],
   ['tex', '#bTex', I.tex, 'Материалы', 'Материалы: картинка и направление рисунка'],
 ];
@@ -236,6 +238,7 @@ const PANELS = {
   view: { on: () => { const p = $('#navPad'); return !!p && getComputedStyle(p).display !== 'none'; }, off: () => click('#bNav') },
   obj: { on: () => visible($('#objPanel')), off: () => click('#objClose') },
   chk: { on: () => visible($('#chkPanel')), off: () => click('#chkPanel [data-a="x"]') },
+  sec: { on: () => visible($('#secPanel')), off: () => click('#secPanel [data-a="x"]') },
   tex: { on: () => visible($('#texPanel')), off: () => click('#texPanel [data-a="x"]') },
   dim: { on: () => visible($('#dimPanel')), off: () => click('#dimClose') },
   card: { on: () => visible($('#card')), off: () => click('#card .x') },

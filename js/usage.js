@@ -5,6 +5,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
 
 export const SERVICES = [
   ['hinge', 'Расчёт количества петель', '?hinge=1'],
+  ['runners', 'Скрытые направляющие', '?runners=1'],
   ['ldsp', 'Калькулятор ЛДСП', '?ldsp=1'],
   ['vitrina', 'Калькулятор стоимости витрин', '?vitrina=1'],
   ['cut', 'Раскрой листового материала', '?cut=1'],
