@@ -70,9 +70,9 @@ function sheetDialog({ viewer, model, s, keys, meta, opts, toAsm }) {
   const acfg = load('bqr-asm'), logo = acfg.logo === false ? '' : meta.logo || 'base';
   const list = keys.map(k => [k, secShot(viewer, k, s, { ratio: secRatio(s), opts })]).filter(x => x[1]), date = new Date().toLocaleDateString('ru-RU');
   d.innerHTML = `<div class="secdlg-h noprint"><b>Чертёж с сечением</b><span class="sp"></span><button type="button" class="btn primary" data-a="asm">В сборочный чертёж</button><button type="button" class="btn" data-a="pr">Печать / PDF</button><button type="button" class="btn" data-a="x" aria-label="Закрыть">×</button></div>
-    <div class="secdlg-b">${list.length ? list.map(([k, shot], i) => { const t = `${k || model.name || 'Модель'} — сечение ${secName(s)}`, S = shot.size.map(v => mm(v)).join(' × '), url = meta.url || '';
+    <div class="secdlg-b">${list.length ? list.map(([k, shot], i) => { const kn = k === '—' ? 'Детали вне блоков' : k, t = `${kn || model.name || 'Модель'} — сечение ${secName(s)}`, S = shot.size.map(v => mm(v)).join(' × '), url = meta.url || '';
       return `<section class="sheet sc-sheet"><div class="sc-head">${logoHtml(logo)}<h1>${esc(t)}</h1><div class="sc-meta">лист ${i + 1} из ${list.length} · ${date}<br>Сечение</div>${url ? `<div class="sc-qr">${qrSvg(url)}<small>3D-модель</small></div>` : ''}</div>
-        <div class="sc-sub">${k ? `Блок: ${esc(k)} · ` : ''}Габарит (Ш x В x Г): ${S}</div><div class="sc-body solo">${secBody(shot)}</div><div class="sc-foot">${i + 1} / ${list.length}</div></section>`; }).join('') : '<p>Разрез не проходит через детали.</p>'}</div>`;
+        <div class="sc-sub">${kn && k !== '—' ? `Блок: ${esc(kn)} · ` : ''}Габарит (Ш x В x Г): ${S}</div><div class="sc-body solo">${secBody(shot)}</div><div class="sc-foot">${i + 1} / ${list.length}</div></section>`; }).join('') : '<p>Разрез не проходит через детали.</p>'}</div>`;
   const fit = () => { const w = d.clientWidth - 28; for (const q of d.querySelectorAll('.sc-sheet')) { q.style.zoom = ''; const k = w / q.offsetWidth; if (k < 1) q.style.zoom = k.toFixed(4); } }; fit(); addEventListener('resize', fit);
   const close = () => { removeEventListener('resize', fit); d.remove(); document.body.classList.remove('secprint'); document.removeEventListener('keydown', esc1, true); };
   const esc1 = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
@@ -100,7 +100,7 @@ export function openSection({ host, viewer, model, mode, meta, toast, showAsm, o
   let raf = 0; const apply = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; if (!box.isConnected) return; viewer.section.set(s, md); viewer.render(); place(); }); };
   let tm = 0; const put = () => { clearTimeout(tm); tm = setTimeout(() => save(key, { s, md }), 250); };
   const set = v => { s = v; apply(); put(); };
-  const keysOf = () => viewer.block ? [viewer.block] : md === 'block' ? [...new Set(viewer.items.filter(it => !it.part.buy && it.cat !== 'room').map(it => it.part.block || '—'))] : [''];
+  const keysOf = () => viewer.block ? [viewer.block] : md === 'block' ? [...new Set(viewer.items.filter(it => !it.part.buy && it.cat !== 'room').map(it => it.part.block || '—'))].sort((a, b) => (a === '—') - (b === '—') || a.localeCompare(b, 'ru', { numeric: true })) : [''];
   const draw = a => {
     const S = cleanSec(s); if (a) for (const x of AXES) S[x].on = x === a; if (!anyOn(S)) { toast('Сначала включите хотя бы одну ось'); return; }
     if (md === 'block' && !viewer.block) toast('Готовлю сечения блоков…');
