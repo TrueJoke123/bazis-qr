@@ -5,8 +5,8 @@ import { DR_NAME } from './names.js';
 import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
-import { renderDetail, renderBlank } from './sheets.js';
-import { renderGlass } from './glassblank.js';
+import { renderDetail } from './sheets.js';
+import { renderGlass, renderMirror } from './glassblank.js';
 import { readBrand, modelBrandDialog } from './modelbrand.js';
 import { renderSmeta } from './smeta.js';
 import { hwTotals, hwBar, hwBind, HW_TITLES } from './hwset.js';
@@ -2009,7 +2009,7 @@ function showTab(t) {
     toggle: (ns, on) => { const c = store.get(ckKey(), {}); for (const n of ns) { if (on) c[n] = Date.now(); else delete c[n]; } store.set(ckKey(), c); if (current === 'check') refreshCheck(); },
   } });
   if (t === 'glass') renderGlass($('#tab-glass'), docM(), blankCtx());
-  if (t === 'mirror') renderBlank($('#tab-mirror'), docM(), t, blankCtx());
+  if (t === 'mirror') renderMirror($('#tab-mirror'), docM(), blankCtx());
   if (t === 'cut') renderCut();
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);

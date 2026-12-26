@@ -2794,7 +2794,7 @@ export class Viewer {
   shotIso(blocks, size = 1400, ratio = 0.95, opts = {}) {
     const cam = this.camera.position.clone().sub(this.controls.target).normalize().toArray();
     const skip = this.docSkip || new Set();                  // детали, которых по свойствам Базиса нет в документации
-    const units = hwPlaced(this.docModel || this.model), hw = opts.hw !== false, mode = opts.mode || 'xray';
+    const units = hwPlaced(this.docModel || this.model), hw = opts.hw !== false, mode0 = opts.mode || 'xray';
     const fmk = opts.open || opts.tip ? this.facadeMarks() : [];
     const legOwner = new Map(units.flatMap(u => [...(u.hf || []), ...(u.kind === 'furn' ? [u.fi] : [])].map(i => [i, u.block])));
     const ownBlocks = new Set((this.model.own || []).map(p => p.block));
@@ -2806,6 +2806,7 @@ export class Viewer {
       const grp = opts.groups && opts.groups.get(b);
       const mine = (opts.units && opts.units(b)) || (grp ? grp.units : units.filter(u => !b || u.block === b));
       const furnIds = new Set(mine.flatMap(u => [...(u.kind === 'furn' ? [u.fi] : []), ...(u.hf || [])])), fastIds = new Set(mine.flatMap(u => [...(u.kind === 'fast' ? [u.fi] : []), ...(u.fsi != null ? [u.fsi] : []), ...(u.hs || [])]));
+      const vw = opts.view && opts.view(b), mode = mode0 === 'xray' && !opts.sec && (vw === 'topR' || vw === 'topL') ? 'xline' : mode0;   // «3/4 сверху» прозрачным — белые панели с тонкими чёрными линиями
       const bw = mode === 'xline', m0 = b || bw || opts.sec ? mode : mode === 'line' ? 'line' : 'color', m = bw ? 'xray' : m0;   // xline — как «Прозрачный», но белым с чёрными линиями
       if (grp) for (const it of this.items) if (!it.part.buy && !grp.parts.has(it.part)) room.add(it.part);
       this.hidden = room; this.block = grp ? '' : b; this.dark = false; this.realistic = false; this.glow = false; this.buildState = null;
