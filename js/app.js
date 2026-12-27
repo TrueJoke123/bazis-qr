@@ -9,6 +9,9 @@ import { renderDetail } from './sheets.js';
 import { renderGlass, renderMirror } from './glassblank.js';
 import { readBrand, modelBrandDialog } from './modelbrand.js';
 import { renderSmeta } from './smeta.js';
+import { docFull, setFull, isFull } from './docfull.js';
+import { foldersBar, folderPage } from './folders.js';
+import { initVoice } from './voice.js';
 import { hwTotals, hwBar, hwBind, HW_TITLES } from './hwset.js';
 import { USE, useModel, useNote, useAll, setUseAll, offText, offList } from './useflags.js';
 import { dimStyle, dimStyleUi } from './dimstyle.js';
@@ -175,7 +178,7 @@ function helpDialog() {
     </ul>
     <h3>Ещё</h3>
     <ul>
-      <li>Вкладки вверху: <b>Детали</b>, <b>Спецификация</b>, <b>Смета</b> (цены с profikz.kz и mebelschik.kz), <b>Сборка</b>, <b>Чек-лист</b>, <b>Бирки</b> (с QR-кодами).</li>
+      <li>Вкладки вверху: <b>Детали</b>, <b>Спецификация</b>, <b>Смета</b> (цены с сайтов магазинов, можно добавить свои), <b>Сборка</b>, <b>Чек-лист</b>, <b>Бирки</b> (с QR-кодами).</li>
       <li><b>Поделиться</b> — ссылка и QR для клиента.</li>
     </ul>
   </div>`, box => {
@@ -911,7 +914,7 @@ function coopEdit() {
 // ---------------------------------------------------------------- «Скачать программы»: добавляют админы, скачивают все (schema7.sql)
 const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
 // Приложение для Android (исходник — «Desktop\\Клод\\Проекты\\KONTUR Android», файл кладёт его build.py).
-const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.1</span><span class="sp"></span></div>
+const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.2</span><span class="sp"></span></div>
   <p>Приложение для телефона: «Мои работы», 3D, смета и детали в мобильном виде; загрузка файлов моделей прямо с телефона (.json KONTUR, .dae, .obj, .glb), «Открыть с помощью» из Telegram и WhatsApp, сохранение PDF в «Загрузки». После скачивания откройте файл и разрешите установку из этого источника.</p>
   <div class="sacts"><a class="btn sm grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать .apk</span></a><span class="sp"></span></div></div>`;
 // Новогоднее оформление: кнопка на главной и выключатель в «Оформлении» — одна настройка (bqr-ny); вне сезона кнопки нет
@@ -1267,24 +1270,27 @@ async function myWorks(keep) {
   const others = admin ? all.filter(m => m.owner && m.owner !== me.id) : [];
   if (!admin || !others.length) worksTab = 'mine';
   const list = worksTab === 'others' ? others : mine;
+  let fdx = null;
   const draw = q => {
     const rows = list.filter(m => !q || (m.name + ' ' + (m.ord || '') + ' ' + (loginOf[m.owner] || '')).toLowerCase().includes(q));
     $('#mGrid').innerHTML = rows.map((m, i) => smcard(m, i, worksTab === 'others' ? (loginOf[m.owner] || '—') : '')).join('') || '<p class="muted">Ничего не найдено.</p>';
-    if (window.__pfDecorate) window.__pfDecorate();
+    if (window.__pfDecorate) window.__pfDecorate(); if (fdx) fdx.decorate();
     scanThumbs($('#mGrid'), ICON.cab);
   };
   const tabs = admin && others.length ? `<div class="wtabs"><button data-w="mine" class="${worksTab === 'mine' ? 'on' : ''}">Мои <i>${mine.length}</i></button><button data-w="others" class="${worksTab === 'others' ? 'on' : ''}">Работы пользователей <i>${others.length}</i></button></div>` : '';
   const empty = worksTab === 'others' ? 'Пользователи пока ничего не выгрузили.' : 'Пока нет моделей.<br>Выгрузите из Базиса скриптом «KONTUR_Выгрузка».';
   $('#home').innerHTML = `<div class="doc wide"><div class="homehead"><div><small>${esc(me.login)}${admin ? ' · админ' : ''}</small><h1>${worksTab === 'others' ? 'Работы пользователей' : 'Мои работы'}</h1></div>
       <span class="muted">${list.length} мод.</span><span class="sp"></span><span class="upbox"><a class="btn sm" href="script/KONTUR_Выгрузка.js" download="KONTUR_Выгрузка.js" title="Скрипт выгрузки для Базиса">${ICON.down}<span>Скрипт для Базиса</span></a></span><span class="upbox"><button class="btn sm" id="fileBtn" title="Загрузить файл модели с компьютера: .json KONTUR, .dae, .obj, .glb">${ICON.down}<span>Загрузить файл</span></button></span><span class="upbox"><button class="btn sm" id="p100Btn" title="Загрузить проект из PRO100 (экспорт OBJ)">${ICON.cube}<span>Из PRO100</span></button></span><span class="upbox"><button class="btn sm" id="skpBtn" title="Загрузить модель из SketchUp (экспорт COLLADA .dae)">${ICON.cube}<span>Из SketchUp</span></button></span>${list.length > 3 ? '<input id="mSearch" type="search" placeholder="Поиск по названию или заказу">' : ''}</div>
-    ${tabs}
+    ${tabs}${worksTab === 'mine' && list.length ? '<div class="fdbar" id="fdBar"></div>' : ''}
     ${list.length ? (worksTab === 'mine' ? '<div class="pfwrap"><div class="pfmain"><div class="mlist" id="mGrid"></div></div><aside class="pfcol" id="pfCol"></aside></div>' : '<div class="mlist" id="mGrid"></div>') : `<div class="empty">${LOGO.replace('spinner', 'spinner" style="animation:none')}<p>${empty}</p></div>`}</div>`;
   const pfx = worksTab === 'mine' && list.length ? portfolioCol(mine) : null;
+  if ($('#fdBar')) fdx = foldersBar($('#fdBar'), mine, { dialog, closeDialog, toast, copyText, qrSvg, base: BASE });
   if (list.length) {
     draw('');
-    $('#mGrid').onclick = e => { if (pfx && pfx.click(e)) return; modelCardAction(e, ch => { patchModels(all, ch); if (ch.redraw) myWorks({ all, users }); }); };
+    $('#mGrid').onclick = e => { if (fdx && fdx.click(e)) return; if (pfx && pfx.click(e)) return; modelCardAction(e, ch => { patchModels(all, ch); if (ch.redraw) myWorks({ all, users }); }); };
   }
   if ($('#mSearch')) $('#mSearch').oninput = e => { draw(e.target.value.trim().toLowerCase()); if (pfx) pfx.decorate(); };
+  if (params.get('q') && list.length) { const q = params.get('q').slice(0, 80), i = $('#mSearch'); if (i) i.value = q; draw(q.toLowerCase()); if (pfx) pfx.decorate(); }   // «Найди кухню» голосом
   document.querySelectorAll('.wtabs button').forEach(b => { b.onclick = () => { worksTab = b.dataset.w; myWorks({ all, users }); }; });
   $('#p100Btn').onclick = pro100Dialog;
   $('#skpBtn').onclick = sketchupDialog;
@@ -1954,11 +1960,12 @@ const moveSegInd = () => moveInd($('#modeSeg'), $('#modeSeg .segind'), 3);
 addEventListener('resize', () => { moveTabInd(); moveSegInd(); });
 if (document.fonts) document.fonts.ready.then(() => { moveTabInd(); moveSegInd(); });
 
-// «Смета» — только для админов: кнопка вкладки скрыта, по ссылке ?tab=smeta остальных пускаем на 3D.
+// «Смета» — для вошедших в своих моделях (админ — в любой); клиентам по ссылке её нет.
 function isAdmin() { return !!(me && me.role === 'admin'); }
+const canSmeta = () => !!(me && !CLIENT && !params.get('s') && (isAdmin() || (model && model.ownerId === me.id)));
 function smetaVisible() {
-  const b = document.querySelector('#tabs [data-tab=smeta]'); if (b) b.hidden = !isAdmin();
-  if (!isAdmin() && current === 'smeta') showTab('3d');
+  const b = document.querySelector('#tabs [data-tab=smeta]'); if (b) b.hidden = !canSmeta();
+  if (model && !canSmeta() && current === 'smeta') showTab('3d');
   moveTabInd();
 }
 const TAB_BTNS = '#tabs [data-tab], #tabMenu [data-tab]';
@@ -1983,9 +1990,9 @@ function syncUse(t) {
 }
 function showTab(t) {
   if (CLIENT) t = '3d';
-  if (t === 'smeta' && !isAdmin()) t = '3d';
+  if (t === 'smeta' && !canSmeta()) t = '3d';
   const changed = current !== t;
-  current = t;
+  current = t; docFull(true);
   document.querySelectorAll(TAB_BTNS).forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   { const inMenu = document.querySelector(`#tabMenu [data-tab="${t}"]`), more = $('#tabMore');
     more.classList.toggle('on', !!inMenu); more.querySelector('.tx').textContent = inMenu ? inMenu.textContent.trim() : ''; tabMenu(false); }
@@ -1998,7 +2005,7 @@ function showTab(t) {
   syncUse(t);
   if (t === 'parts') renderParts();
   if (t === 'spec') renderSpec();
-  if (t === 'smeta') renderSmeta($('#tab-smeta'), useModel(model, USE.est), { toast });
+  if (t === 'smeta') renderSmeta($('#tab-smeta'), useModel(model, USE.est), { toast, dialog, brand: (MB && MB.name) || (me && me.brand_name) || '' });
   if (t === 'assembly') renderAssembly($('#tab-assembly'), docM(), viewer, { author: (me && me.login) || model.ownerName || 'KONTUR',
     logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), block: b => modelUrl(false) + '&block=' + encodeURIComponent(b), tab: x => showTab(x),
     render: getRender, renderUrl: modelUrl(false) + '&render=1', photo: () => openPhotoRender() });
@@ -2652,6 +2659,7 @@ function popMenu(btn, title, items, act) {
   };
   pop.onclick = e => { const b = e.target.closest('button[data-k]'); if (!b || b.disabled) return; act(b.dataset.k); draw(); setTimeout(close, 160); };
 }
+let facSet = () => {};                                      // «Скрыть фасады» для голосовых команд
 // Кнопка «Открыть»: анимация из Базиса и заданная вручную на сайте.
 function openBtn() {
   const b = $('#bOpen'), n = v => (v && v.length) || 0;
@@ -2917,6 +2925,7 @@ async function openModel(id, opts = {}) {
   const bFacade = $('#bFacade');
   // «Скрыть фасады»: все, только дверей, только ящиков. Тот же пункт ещё раз — вернуть. Галочка в «Размерах» — все сразу.
   const setFac = k => { viewer.setHideFacades(k); for (const b of [bFacade, $('#bFacadeTop')]) if (b) b.classList.toggle('on', !!k); };
+  facSet = setFac;
   if (bFacade) bFacade.onclick = () => setFac(!viewer.hideFacades);
   popMenu($('#bFacadeTop'), 'Скрыть фасады', () => {
     const c = viewer.facadeCount ? viewer.facadeCount() : { all: 0, door: 0, drawer: 0 }, h = viewer.hideFacades;
@@ -3009,7 +3018,7 @@ async function openModel(id, opts = {}) {
     const panel = $('#dimPanel'), bPanel = $('#bDimPanel');
     const PAL = [null, 0xd81e2c, 0x1e5fd6, 0x1f9d55, 0xe8590c, 0x8b5cf6, 0xdb2777, 0x0891b2, 0x111827];
     const saved = store.get('bqr-dimopts', {});
-    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, seq: !!saved.seq, facades: !!saved.facades, facColor: saved.facColor ?? null, seqAxis: { h: true, w: true, d: true, ...(saved.seqAxis || {}) }, scale: +saved.scale || 1, color: saved.color ?? null, innerColor: saved.innerColor ?? null, fitColor: saved.fitColor ?? null, rulerColor: saved.rulerColor ?? null, ...dimStyle(saved) };
+    const opts = { overall: saved.overall !== false, blocks: saved.blocks !== false, seq: !!saved.seq, facades: !!saved.facades, face: saved.face !== false, facColor: saved.facColor ?? null, seqAxis: { h: true, w: true, d: true, ...(saved.seqAxis || {}) }, scale: +saved.scale || 1, color: saved.color ?? null, innerColor: saved.innerColor ?? null, fitColor: saved.fitColor ?? null, rulerColor: saved.rulerColor ?? null, ...dimStyle(saved) };
     if (viewer.setDimOpts) viewer.setDimOpts(opts);
     const save = () => store.set('bqr-dimopts', viewer.dimOpts || opts);
     const sync = () => {
@@ -3018,7 +3027,7 @@ async function openModel(id, opts = {}) {
       $('#dOverall').classList.toggle('off-parent', !dimsOn); $('#dBlocks').classList.toggle('off-parent', !dimsOn);
       $('#dSeq').classList.toggle('on', opts.seq); $('#dSeq').classList.toggle('off-parent', !dimsOn); $('#dSeqAx').hidden = !opts.seq;
       $('#dSeqAx').querySelectorAll('button').forEach(b => { const on = opts.seqAxis[b.dataset.ax] !== false; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-      $('#dFac').classList.toggle('on', opts.facades);
+      $('#dFac').classList.toggle('on', opts.facades); $('#dFace').classList.toggle('on', opts.face);
       const any = dimsOn || opts.facades || $('#bFacade').classList.contains('on') || $('#bFit').classList.contains('on') || (viewer.measureCount && viewer.measureCount() > 0);
       bPanel.classList.toggle('has-on', !!any);
       bPanel.classList.toggle('on', !panel.hidden);
@@ -3042,6 +3051,7 @@ async function openModel(id, opts = {}) {
     $('#dBlocks').onclick = () => { opts.blocks = !opts.blocks; viewer.setDimOpts({ blocks: opts.blocks }); if (opts.blocks) turnDimsOn(); save(); sync(); };
     $('#dSeq').onclick = () => { opts.seq = !opts.seq; if (opts.seq && !Object.values(opts.seqAxis).some(Boolean)) opts.seqAxis = { h: true, w: true, d: true }; viewer.setDimOpts({ seq: opts.seq, seqAxis: opts.seqAxis }); if (opts.seq) turnDimsOn(); save(); sync(); };
     $('#dFac').onclick = () => { opts.facades = !opts.facades; if (opts.facades && viewer.hideFacades) $('#bFacade').click(); viewer.setDimOpts({ facades: opts.facades }); save(); sync(); };
+    $('#dFace').onclick = () => { opts.face = !opts.face; viewer.setDimOpts({ face: opts.face }); save(); sync(); };
     $('#dSeqAx').onclick = e => { const b = e.target.closest('button[data-ax]'); if (!b) return; const k = b.dataset.ax; opts.seqAxis = { ...opts.seqAxis, [k]: opts.seqAxis[k] === false }; viewer.setDimOpts({ seqAxis: opts.seqAxis }); turnDimsOn(); save(); sync(); };
     for (const id of ['#bDims', '#bFacade', '#bFit']) $(id).addEventListener('click', () => setTimeout(sync, 0));
     $('#bFacade').addEventListener('facsync', sync);
@@ -3728,7 +3738,7 @@ async function openSupaModel(uuid) {
   }
   MB = await readBrand(m.review); if (MB) rememberBrand(ACC || {});
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
-  model.ownerId = m.owner;
+  model.ownerId = m.owner; setTimeout(smetaVisible);
   setupReview(m.review, !!(me && (m.owner === me.id || me.role === 'admin')), uuid);
   brand.then(b => applyBrand(b || {}));
   if (me && (m.owner === me.id || me.role === 'admin')) { worksBar(m); autoThumb(m); setupCover(m); setupModelBrand(); agentButton(m); }
@@ -4389,17 +4399,18 @@ if (KAPP) {
   document.documentElement.classList.add('kapp');
   import('./kapp.js').then(m => m.start({
     get model() { return model; }, get viewer() { return viewer; }, get me() { return me; }, get tab() { return current; }, get client() { return CLIENT; },
-    showTab, loadWorks: async () => { if (!me) return false; await worksBar({ owner: me.id, id: params.get('id') || '' }, 1); return !!$('#wbList').children.length; }, saveAnyFile, fileDialog, devicesDialog, toast, store, dialog, closeDialog, isAdmin, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
+    showTab, loadWorks: async () => { if (!me) return false; await worksBar({ owner: me.id, id: params.get('id') || '' }, 1); return !!$('#wbList').children.length; }, saveAnyFile, fileDialog, devicesDialog, toast, store, dialog, closeDialog, isAdmin, canSmeta, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
   })).catch(e => console.warn('kapp', e));
 }
+initVoice({ app: KAPP, get viewer() { return model && viewer; }, get tab() { return current; }, get me() { return me; }, get client() { return CLIENT; }, canSmeta, showTab, setFull, isFull, setTheme, setFac: k => facSet(k), openBtn, dialog, closeDialog, toast });
 { const h = document.querySelector('header.top'); if (h && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--hdr', Math.round(h.offsetHeight) + 'px')).observe(h); }   // шапка бывает в два ряда — кнопки листов ниже неё
 (async function init() {
   await refreshMe();
   siteNews();
   timeTrack();
   const recov = params.get('reset') || api.recovery.link || api.recovery.error;
-  if (!(params.get('s') && params.get('f') !== '1') && !recov && !params.get('pf') && !params.get('skp')) setTimeout(() => whatsNew(false), 1200);
-  if (infoMissing() && !params.get('s') && !recov && !params.get('pf')) setTimeout(infoDialog, 1800);
+  if (!(params.get('s') && params.get('f') !== '1') && !recov && !params.get('pf') && !params.get('fd') && !params.get('skp')) setTimeout(() => whatsNew(false), 1200);
+  if (infoMissing() && !params.get('s') && !recov && !params.get('pf') && !params.get('fd')) setTimeout(infoDialog, 1800);
   refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) refreshBell(); }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
   if (me && ownNeon(me.brand_neon) && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);
@@ -4408,7 +4419,7 @@ if (KAPP) {
   if (W) { const br = document.querySelector('.brand'); if (br) br.href = './?w=' + W; }
   // Навигация по сайту: «Назад» и «Домой» — везде, кроме стартовой страницы.
   { const nav = $('#siteNav'), sp = new URLSearchParams(location.search);
-    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'cut', 'room', 'pdf', 'hinge', 'runners', 'vitrina', 'ldsp', 'programs'].some(k => sp.has(k));
+    const onStart = !['id', 's', 'my', 'scripts', 'admin', 'all', 'p100', 'skp', 'reset', 'm', 'pf', 'fd', 'cut', 'room', 'pdf', 'hinge', 'runners', 'vitrina', 'ldsp', 'programs'].some(k => sp.has(k));
     if (nav && !onStart) {
       nav.hidden = false;
       if (W) $('#navHome').href = './?w=' + W;
@@ -4424,12 +4435,14 @@ if (KAPP) {
   addEventListener('kontur-recovery', () => resetPasswordPage(), { once: true });
   if (params.get('s')) return openShared(params.get('s'), params.get('f') === '1');
   if (params.get('pf')) return portfolioPage(params.get('pf'));
+  if (params.get('fd')) { document.body.classList.toggle('fd-client', params.get('f') !== '1'); return folderPage($('#home'), params.get('fd'), params.get('f') === '1', { icon: ICON.cab, applyBrand, dots: DOTS }); }
   if (params.get('admin') === '1') return adminPage();
   if (params.get('scripts')) return scriptsPage();
   if (params.get('programs')) return programsPage();
   // посещаемость: заход не на модель (их считает openModel) — раз в 10 минут, свой компьютер не в счёт
   if (!['id', 's', 'm', 'p100', 'skp'].some(k => params.get(k)) && !/^(localhost|127\.|\[::1)/.test(location.hostname)) try { if (Date.now() - (+sessionStorage.getItem('bqr-vis') || 0) > 600000) { sessionStorage.setItem('bqr-vis', Date.now()); api.logVisit(null, false); } } catch { /* приватный режим */ }
   for (const k of ['room', 'vitrina', 'ldsp', 'hinge', 'runners', 'cut']) if (params.get(k)) { serviceUsed(k, api.rpcRaw); break; }      // отчёт «Сервисы»
+  if (['room', 'vitrina', 'cut'].some(k => params.get(k))) docFull(true);
   if (params.get('room')) { applyStyle(); $('#home').hidden = false; roomPage($('#home'), { logo: drawLogo(), toast }); return; }
   if (params.get('ldsp')) { applyStyle(); $('#home').hidden = false; ldspPage($('#home'), { toast }); return; }
   if (params.get('vitrina')) { applyStyle(); $('#home').hidden = false; vitrinaPage($('#home')); return; }

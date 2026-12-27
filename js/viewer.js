@@ -14,6 +14,7 @@ import { Loupe } from './loupe.js';
 import { drawSeq } from './seqdims.js';
 import { drawFacadeDims, followFacades } from './facadedims.js';
 import { dimStyle, endMark, ribbon, plate } from './dimstyle.js';
+import { faceLabels, faceMat, viewSide, sideFront, sideOut } from './dimface.js';
 import { PosCalls } from './poscalls.js';
 import { Section, AXES, cleanSec, anyOn } from './section.js';
 
@@ -122,6 +123,7 @@ export class Viewer {
         // анимация сдвинула камеру — сразу повернуть её на цель (иначе в кадре взгляд с прошлого кадра)
         if (!this._tour) this.camera.lookAt(this.controls.target);
       }
+      if (dirty && this.dims && this.dimGroup && !this._shooting && viewSide(this)) this.rebuildDims();      // обошли изделие — размеры на видимую сторону
       if (dirty) { if (this.autoRoom) this.updateRoomOcclusion(); this.render(); if (this.viewcube) this.viewcube.update(); }
       requestAnimationFrame(tick);
     };
@@ -1992,7 +1994,7 @@ export class Viewer {
       if (!/планк|цокол|карниз|уплотн|фальш/i.test((it.part.group || '') + ' ' + (it.part.name || ''))
         && !(this.hideFacades && this.hidFac().has(it.part))) { r.core.union(it.box); (r.coreItems = r.coreItems || []).push(it); }
     }
-    this._dimSeen = [];
+    this._dimSeen = []; viewSide(this);
     // Шкаф: есть фасады, «бок/стенка/стойка» в названии или хотя бы две вертикальные панели почти во всю высоту
     // (открытые стеллажи без фасадов, боковины названы «Стойка Л/П»).
     const isCabinet = r => {
@@ -2007,7 +2009,7 @@ export class Viewer {
       if (!this.block && !this.dimOpts.blocks) continue;    // «По шкафам» выключено
       if (!this.block && !isCabinet(r)) continue;
       const B = r.core.isEmpty() ? r.box : r.core, fr = this._blockFront(r.items, fac, B);
-      this._faceDims(B, fr, !!this.block, r.coreItems || r.items, 'b:' + name);
+      this._faceDims(B, sideFront(this, fr), !!this.block, r.coreItems || r.items, 'b:' + name);
       if (this.block) this._shelfGaps(r.items, fac, B, fr);
     }
     if (this.dimOpts.seq || (!this.block && this.dimOpts.overall)) this._overallDims(blocks);
@@ -2027,6 +2029,7 @@ export class Viewer {
     }
     if (B.isEmpty()) return;
     B.min.y = this._legFloor(B, this.block || undefined);                 // и с ножками, опорами, подпятниками: от пола
+    this._outBox = B;
     const S = B.getSize(new THREE.Vector3()), span = Math.max(S.x, S.y, S.z);
     const h = Math.min(Math.max(span * 0.034, 50), 160), off = h * 1.6;
     // Последовательные размеры — ближе к изделию, общие габариты — за ними
@@ -2207,6 +2210,7 @@ export class Viewer {
 
   // Размер с выносными: точки p1,p2 на изделии, линия — сдвинута на off, цифра — снаружи.
   _outDim(p1, p2, off, n, text, h, key, lab) {
+    p1 = p1.clone(); p2 = p2.clone(); off = off.clone(); n = n.clone(); sideOut(this, this._outBox, p1, p2, off, n);
     this._flatDim(p1.clone().add(off), p2.clone().add(off), n, text, h, off.clone().normalize(), key, [p1, p2], lab);
   }
 
@@ -2456,11 +2460,11 @@ export class Viewer {
       if (ty.y < -0.5 || (Math.abs(ty.y) < 0.5 && tx.y < -0.5)) { tx.negate(); ty.negate(); }
       const mid = a.clone().add(b).multiplyScalar(0.5).addScaledVector(along, T);
       // Сторона цифры — та, куда «вверх» текста смотрит в сторону side, иначе с другой стороны линии.
-      const off = ty.dot(side) >= 0 ? 1 : -1;
+        const off = ty.dot(side) >= 0 ? 1 : -1, m0 = mid.clone();
       if (!inLine) mid.add(ty.clone().multiplyScalar(off * h * (st.lbl === 'edge' || st.lbl === 'plain' ? 0.62 : 0.7)));
       mid.add(n.clone().multiplyScalar(0.5));
       if (lab && lab.out) mid.addScaledVector(side, lab.out);
-      this._flatLabel(text, mid, tx, ty, n, lh);
+      this._flatLabel(text, mid, tx, ty, n, lh, lab && lab.out ? null : mid.clone().sub(m0));
     });
   }
   // Ширина надписи к её высоте (как на холсте _flatLabel)
@@ -2469,7 +2473,7 @@ export class Viewer {
     return (Math.ceil(c.measureText(text).width) + 20) / 91;
   }
 
-  _flatLabel(text, pos, tx, ty, n, h) {
+  _flatLabel(text, pos, tx, ty, n, h, off) {
     h *= this.dimOpts.scale || 1;
     const fs = 64, pad = 10;
     const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
@@ -2486,10 +2490,11 @@ export class Viewer {
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const w = h * cv.width / cv.height;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      faceMat(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
     m.matrixAutoUpdate = false;
     m.matrix.makeBasis(tx.clone().normalize(), ty.clone().normalize(), n.clone().normalize()).setPosition(pos);
+    m.userData.face = { pos: pos.clone(), tx: tx.clone().normalize(), off: off || new THREE.Vector3(), w, h, base: m.matrix.clone() };      // поворот к зрителю — dimface.js
     m.renderOrder = 999; this._g.add(m);
   }
 
@@ -3187,6 +3192,7 @@ export class Viewer {
       dg.position.set(0, 0, 0); if (mv.k > 0 && mv.dir) dg.position.addScaledVector(mv.dir, mv.dist * mv.k);
     }
     if (this.facGroup) { this.facGroup.visible = !this._shooting && !this.buildState; followFacades(this, this.facGroup); }
+    faceLabels(this);
     if (this.realistic && this._rx && !(this.section && this.section.sec)) this._rx.comp.render();
     else this.renderer.render(this.scene, this.camera);
     if (this.nameCalls) this._drawCallouts();

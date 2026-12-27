@@ -114,7 +114,7 @@ function build() {
     const same = document.referrer && new URL(document.referrer).origin === location.origin;
     if (same && history.length > 1) history.back(); else location.href = './?my=1';
   };
-  $('#kSmeta').onclick = () => H.showTab(H.isAdmin() ? 'smeta' : 'parts');
+  $('#kSmeta').onclick = () => H.showTab(H.canSmeta() ? 'smeta' : 'parts');
   $('#kStyle').onclick = openStyle;
   $('#kShare').onclick = () => click('#shareBtn');
   $('#kDocT').onclick = e => {                            // те же кнопки, что на листе сайта, — рядом с «Поделиться»
@@ -328,7 +328,7 @@ function syncBar() {
 // Вкладки «Сметы и Деталей»: как на эскизе — Детали, Спецификация, Сборка, Чек-лист, Бирки (+ Смета у админа, раскрой и бланки).
 function syncDocs() {
   const list = [['parts', 'Детали'], ['spec', 'Спецификация'], ['assembly', 'Сборка'], ['check', 'Чек-лист'], ['labels', 'Бирки'], ['cut', 'Раскрой'], ['detail', 'Деталировка']];
-  if (H.isAdmin()) list.splice(0, 0, ['smeta', 'Смета']);
+  if (H.canSmeta()) list.splice(0, 0, ['smeta', 'Смета']);
   const key = list.map(x => x[0]).join() + '|' + H.tab;
   if (key !== lastTabs) {
     lastTabs = key;

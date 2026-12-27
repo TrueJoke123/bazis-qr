@@ -1,12 +1,12 @@
-// Вкладка «Смета»: количества из модели + реальные цены с profikz.kz и mebelschik.kz.
+// Вкладка «Смета»: количества из модели + реальные цены с profikz.kz, mebelschik.kz и из «Моих магазинов» (js/shops.js).
 // Правило для листовых (ЛДСП/МДФ/ХДФ): точное совпадение названия декора и толщины — берём эту цену,
 // иначе — средняя цена за м² такого материала той же толщины. Фурнитура/крепёж: точное совпадение
 // (по артикулу или полному названию), иначе «не найдено» — цену можно вписать руками (запоминается).
 import { edgesOf, fmt, esc, safeUrl } from './model.js';
 import { hwTotals, HW_TITLES } from './hwset.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
+import { BASE, shops, shopName, active, baseSites, sourceNames, searchShop, isLocal, itemByUrl, shopsDialog } from './shops.js';
 
-const SITE_NAME = { profikz: 'profikz.kz', mebelschik: 'mebelschik.kz' };
 const DAY = 24 * 3600 * 1000;
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -43,20 +43,33 @@ function thickOf(name, fallback) {
   const t = m ? parseFloat(m[1].replace(',', '.')) : 0;
   return t >= 2 && t <= 60 ? t : (fallback || 0);
 }
-const sheetInfo = it => { const m = it.name.match(DIMS_RE); return m && +m[1] >= 1000 && +m[2] >= 1000 ? { w: +m[1], h: +m[2], t: parseFloat(m[3].replace(',', '.')) } : null; };   // полки 400*200*16 — не лист
+const sheetInfo = it => { if (it.dim) return it.dim; const m = it.name.match(DIMS_RE); return m && +m[1] >= 1000 && +m[2] >= 1000 ? { w: +m[1], h: +m[2], t: parseFloat(m[3].replace(',', '.')) } : null; };   // полки 400*200*16 — не лист
 const isHalf = n => /1\s*\/\s*2|половин|под заказ|обрез/i.test(n);
 
 // ---------------------------------------------------------------- запросы цен (с кэшем на сутки)
+// память цен не должна вытеснить настройки сайта: старше суток — убираем, больше 1,5 млн знаков — тоже
+function sweep() {
+  try { let n = 0; const l = Object.keys(localStorage).filter(k => k.startsWith('bqr-smeta-q:')).map(k => { const v = localStorage.getItem(k) || ''; n += v.length; return { k, n: v.length, t: +(v.match(/"t":(\d+)/) || [])[1] || 0 }; }).sort((a, b) => a.t - b.t);
+    for (const x of l) if (Date.now() - x.t > DAY || n > 1.5e6) { ls.del(x.k); n -= x.n; } } catch { /* нет доступа */ }
+}
+const qKey = (q, page, shop) => 'bqr-smeta-q:' + (shop ? shop + '|' : '') + norm(q) + (page > 1 ? '#' + page : '');
+async function queryOwn(s, q) {                              // свой магазин
+  if (isLocal(s)) return { items: await searchShop(s, q), cached: true };
+  const key = qKey(q, 1, s.id), c = ls.get(key, null);
+  if (c && Date.now() - c.t < DAY) return { items: c.items, cached: true };
+  const items = await searchShop(s, q); ls.set(key, { t: Date.now(), items }); return { items, cached: false };
+}
 async function query(q, page = 1) {
-  const key = 'bqr-smeta-q:' + norm(q) + (page > 1 ? '#' + page : '');
+  const key = qKey(q, page), on = baseSites(); if (!on.length) return { items: [], last: {}, cached: true };
   const c = ls.get(key, null);
-  if (c && Date.now() - c.t < DAY) return { items: c.items, last: c.last || {}, cached: true };
+  const keep = l => l.filter(i => on.includes(i.site));
+  if (c && Date.now() - c.t < DAY) return { items: keep(c.items), last: c.last || {}, cached: true };
   const r = await fetch(endpoint() + '?q=' + encodeURIComponent(q) + (page > 1 ? '&page=' + page : ''), { headers: { apikey: SUPABASE_KEY } });
   if (!r.ok) throw new Error(r.status === 404 ? 'сервер цен ещё не включён (функция prices в Supabase)' : 'сервер цен: HTTP ' + r.status);
   const d = await r.json();
   const items = (d.items || []).filter(i => i.price > 0);
   ls.set(key, { t: Date.now(), items, last: d.last || {} });
-  return { items, last: d.last || {}, cached: false };
+  return { items: keep(items), last: d.last || {}, cached: false };
 }
 
 // ---------------------------------------------------------------- строки сметы из модели
@@ -186,6 +199,7 @@ function priceItem(row, items) {
   const art = norm(row.art), title = norm(row.name);
   const ok = items.filter(it => {
     const n = norm(it.name);
+    if (art && it.art && norm(it.art) === art) return true;
     if (art && art.length >= 4 && (' ' + n + ' ').includes(' ' + art + ' ')) return true;
     return n === title;
   }).sort((a, b) => a.price - b.price);
@@ -193,7 +207,13 @@ function priceItem(row, items) {
 }
 
 // ---------------------------------------------------------------- вкладка
-export function renderSmeta(root, model, { toast } = {}) {
+// «сначала в моих магазинах»: точное совпадение у себя важнее, потом точное у остальных, потом похожее у себя
+function prefer(f, ...lists) {
+  const own = lists.map(l => l.filter(i => i.own)); if (!shops().first || !own.some(l => l.length)) return f(...lists);
+  const a = f(...own); if (a.mode === 'exact') return a; const b = f(...lists); return b.mode === 'exact' || a.mode === 'none' ? b : { ...a, cands: b.cands && b.cands.length ? [...new Map([...(a.cands || []), ...b.cands].map(i => [i.url + i.name, i])).values()] : a.cands };
+}
+const SITES = p => [...new Set(p.cands.map(i => i.site))];
+export function renderSmeta(root, model, { toast, dialog, brand = '' } = {}) {
   const mid = model.id || model.name || 'm';
   const opt = ls.get('bqr-smeta-opt:' + mid, { waste: 15, work: 0 });
   const over = ls.get('bqr-smeta-over', {});              // ручные цены: по ключу строки (общие для всех моделей)
@@ -201,26 +221,26 @@ export function renderSmeta(root, model, { toast } = {}) {
   // Повторное открытие вкладки запускает новый расчёт — старый тихо останавливается.
   const gen = root._smGen = (root._smGen || 0) + 1, alive = () => root._smGen === gen;
   const res = new Map();                                   // key → результат подбора
-  let busy = false, progText = '';
+  let busy = false, progText = '', cli = false, again = false; sweep();
 
   const money = v => (Math.round(v) || 0).toLocaleString('ru-RU') + ' ₸';
   const srcHtml = (r, p) => {
     const o = over[r.key];
-    if (o && typeof o === 'object') return `<a class="sm-src hand" href="${esc(safeUrl(o.url))}" target="_blank" rel="noopener" title="${esc(o.name)}">выбрано: ${esc(SITE_NAME[o.site] || o.site)}</a> <button class="sm-reset" data-k="${esc(r.key)}" title="Сбросить выбор">×</button>`;
+    if (o && typeof o === 'object') return `<a class="sm-src hand" href="${esc(safeUrl(o.url))}" target="_blank" rel="noopener" title="${esc(o.name)}">выбрано: ${esc(shopName(o.site))}</a> <button class="sm-reset" data-k="${esc(r.key)}" title="Сбросить выбор">×</button>`;
     if (o != null) return `<span class="sm-src hand">вручную</span> <button class="sm-reset" data-k="${esc(r.key)}" title="Сбросить ручную цену">×</button>`;
     if (!p) return busy ? '<span class="sm-src wait">ищу…</span>' : '<span class="sm-src none">—</span>';
-    if (p.mode === 'exact') return `<a class="sm-src ok" href="${esc(safeUrl(p.it.url))}" target="_blank" rel="noopener" title="${esc(p.it.name)}">${esc(SITE_NAME[p.it.site] || p.it.site)}</a>`;
+    if (p.mode === 'exact') return `<a class="sm-src ok" href="${esc(safeUrl(p.it.url))}" target="_blank" rel="noopener" title="${esc(p.it.name)}">${esc(shopName(p.it.site))}</a>`;
     if (p.mode === 'avg') return `<span class="sm-src avg" title="Точного названия на сайтах нет — средняя по ${p.n} позициям${p.near ? ', такой толщины на сайтах нет — взята ближайшая (' + fmt(p.near) + ' мм) с пересчётом на толщину' : ''}">средняя (${p.n})${p.near ? ' · ' + fmt(p.near) + ' мм' : ''}</span>`;
     const q = encodeURIComponent(r.art || r.name);
     if (p.mode === 'similar') {
-      const groups = Object.keys(SITE_NAME).map(site => [site, p.cands.map((it, i) => [it, i]).filter(([it]) => it.site === site)]).filter(g => g[1].length);
-      return `<a class="sm-src avg" href="${esc(safeUrl(p.it.url))}" target="_blank" rel="noopener" title="Точного товара на сайтах нет — взят самый похожий: ${esc(p.it.name)}">похожий · ${esc(SITE_NAME[p.it.site] || p.it.site)}</a>
-        <select class="sm-pick" data-k="${esc(r.key)}" title="Выбрать другой товар этой категории"><option value="">другой… (${p.cands.length})</option>${groups.map(([site, l]) => `<optgroup label="${SITE_NAME[site]}">${l.map(([it, i]) => `<option value="${i}">${esc(it.name)} — ${Math.round(it.price).toLocaleString('ru-RU')} ₸</option>`).join('')}</optgroup>`).join('')}</select>`;
+      const groups = SITES(p).map(site => [site, p.cands.map((it, i) => [it, i]).filter(([it]) => it.site === site)]).filter(g => g[1].length);
+      return `<a class="sm-src avg" href="${esc(safeUrl(p.it.url))}" target="_blank" rel="noopener" title="Точного товара на сайтах нет — взят самый похожий: ${esc(p.it.name)}">похожий · ${esc(shopName(p.it.site))}</a>
+        <select class="sm-pick" data-k="${esc(r.key)}" title="Выбрать другой товар этой категории"><option value="">другой… (${p.cands.length})</option>${groups.map(([site, l]) => `<optgroup label="${esc(shopName(site))}">${l.map(([it, i]) => `<option value="${i}">${esc(it.name)} — ${Math.round(it.price).toLocaleString('ru-RU')} ₸</option>`).join('')}</optgroup>`).join('')}</select>`;
     }
     if (p.cands && p.cands.length) {
       const opt = (it, i) => `<option value="${i}">${esc(it.name)} — ${Math.round(it.price).toLocaleString('ru-RU')} ₸</option>`;
-      const groups = Object.keys(SITE_NAME).map(site => [site, p.cands.map((it, i) => [it, i]).filter(([it]) => it.site === site)]).filter(g => g[1].length);
-      return `<select class="sm-pick" data-k="${esc(r.key)}" title="Точного названия на сайтах нет — выберите подходящий товар"><option value="">${p.all ? `не найдено — все ${p.all} (${p.cands.length})…` : 'не найдено — выбрать похожий…'}</option>${groups.map(([site, l]) => `<optgroup label="${SITE_NAME[site]}">${l.map(([it, i]) => opt(it, i)).join('')}</optgroup>`).join('')}</select>`;
+      const groups = SITES(p).map(site => [site, p.cands.map((it, i) => [it, i]).filter(([it]) => it.site === site)]).filter(g => g[1].length);
+      return `<select class="sm-pick" data-k="${esc(r.key)}" title="Точного названия на сайтах нет — выберите подходящий товар"><option value="">${p.all ? `не найдено — все ${p.all} (${p.cands.length})…` : 'не найдено — выбрать похожий…'}</option>${groups.map(([site, l]) => `<optgroup label="${esc(shopName(site))}">${l.map(([it, i]) => opt(it, i)).join('')}</optgroup>`).join('')}</select>`;
     }
     if (p.loadingAll) return '<span class="sm-src wait">собираю все петли с сайтов…</span>';
     return `<span class="sm-src none">не найдено · <a href="https://profikz.kz/catalog/?q=${q}" target="_blank" rel="noopener">profikz</a> · <a href="https://mebelschik.kz/catalog/?q=${q}" target="_blank" rel="noopener">mebelschik</a></span>`;
@@ -243,15 +263,32 @@ export function renderSmeta(root, model, { toast } = {}) {
     return { qty: r.qty, unit: r.unit, per, sum: per ? r.qty * per : 0, note: [r.art ? 'арт. ' + r.art : '', pick ? '≈ ' + pick : ''].filter(Boolean).join(' · ') };
   };
 
+  // «Для клиента»: без закупочных цен и магазинов — наименования, количество и итоги с наценкой
+  const drawClient = (groups) => {
+    const k = 1 + (+opt.mark || 0) / 100, work = +opt.work || 0; let total = 0, miss = 0;
+    let h = `<div class="dochead noprint"><h1>Смета для клиента</h1><button id="smBack">← К смете</button><button onclick="print()">Печать</button></div>
+      <p class="muted noprint">Закупочных цен и магазинов здесь нет. Наценка ${fmt(+opt.mark || 0)} % уже внутри сумм. <label><input type="checkbox" id="smLine"${opt.line ? ' checked' : ''}> показывать сумму по каждой строке</label></p>
+      <div class="sm-cli"><h2>${esc(brand || '')}</h2><h1>Смета</h1><p>${esc(model.name || '')}${model.order ? ' · ' + esc(model.order) : ''} · ${new Date().toLocaleDateString('ru-RU')}</p>`;
+    for (const [g, list] of groups) {
+      let sub = 0; const tr = list.map(r => { const c = calc(r), v = c.sum * k; sub += v; if (!c.per) miss++; return `<tr><td>${esc(r.name)}</td><td>${fmt(c.qty)} ${esc(c.unit)}</td>${opt.line ? `<td class="sm-sum">${c.sum ? money(v) : '—'}</td>` : ''}</tr>`; }).join(''); total += sub;
+      h += `<table class="tbl sm"><thead><tr><th>${esc(g)}</th><th>Кол-во</th>${opt.line ? '<th>Сумма</th>' : ''}</tr></thead><tbody>${tr}</tbody><tfoot><tr><td${opt.line ? ' colspan="2"' : ''}>Итого</td><td class="sm-sum">${money(sub)}</td></tr></tfoot></table>`;
+    }
+    root.innerHTML = h + `<div class="sm-total"><div>Материалы и фурнитура: <b>${money(total)}</b></div>${work ? `<div>Работа: <b>${money(work)}</b></div>` : ''}<div class="sm-grand">Итого: <b>${money(total + work)}</b></div></div></div>
+      ${miss ? `<p class="warn noprint">Без цены: ${miss} поз. — в итог они не вошли. Впишите цены в смете.</p>` : ''}`;
+    root.querySelector('#smBack').onclick = () => { cli = false; draw(); };
+    root.querySelector('#smLine').onchange = e => { opt.line = e.target.checked; ls.set('bqr-smeta-opt:' + mid, opt); draw(); };
+  };
   const draw = () => {
     if (!alive()) return;
     const groups = [['Листовые материалы', rows.filter(r => r.kind === 'sheet')], ['Кромка', rows.filter(r => r.kind === 'edge')],
       ...['Прочие материалы', HW_TITLES.b, HW_TITLES.f].map(g => [g, rows.filter(r => r.kind === 'item' && r.group === g)])].filter(g => g[1].length);
+    if (cli) return drawClient(groups);
     let total = 0, missing = 0;
-    let h = `<div class="dochead"><h1>Смета</h1><button id="smUpd" ${busy ? 'disabled' : ''} title="Заново взять цены с сайтов (иначе — из памяти, сутки)">${busy ? 'Ищу цены…' : '↻ Обновить цены'}</button><button onclick="print()">Печать</button></div>
-      <p class="muted">${esc(model.name || '')}${model.order ? ' · ' + esc(model.order) : ''} · цены: profikz.kz, mebelschik.kz · <span id="smProg">${esc(progText)}</span></p>
+    let h = `<div class="dochead"><h1>Смета</h1><button id="smUpd" ${busy ? 'disabled' : ''} title="Заново взять цены с сайтов (иначе — из памяти, сутки)">${busy ? 'Ищу цены…' : '↻ Обновить цены'}</button><button id="smShops">Мои магазины</button><button id="smCli">Для клиента</button><button onclick="print()">Печать</button></div>
+      <p class="muted">${esc(model.name || '')}${model.order ? ' · ' + esc(model.order) : ''} · цены: ${esc(sourceNames().join(', ') || 'магазины не выбраны')} · <span id="smProg">${esc(progText)}</span></p>
       <div class="sm-opts"><label>Запас на распил листа <input id="smWaste" type="number" min="0" max="80" step="1" value="${opt.waste}"> %</label>
-      <label>Работа / сборка <input id="smWork" type="number" min="0" step="1000" value="${opt.work || 0}"> ₸</label></div>`;
+      <label>Работа / сборка <input id="smWork" type="number" min="0" step="1000" value="${opt.work || 0}"> ₸</label>
+      <label>Наценка <input id="smMark" type="number" min="0" max="1000" step="1" value="${opt.mark || 0}"> %</label></div>`;
     for (const [g, list] of groups) {
       let sub = 0;
       h += `<h2>${g}</h2><table class="tbl sm"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Цена за ед.</th><th>Сумма</th><th>Цена с сайта</th></tr></thead><tbody>`;
@@ -259,18 +296,28 @@ export function renderSmeta(root, model, { toast } = {}) {
         const c = calc(r); sub += c.sum; if (!c.per) missing++;
         h += `<tr><td>${esc(r.name)}${c.note ? `<br><small class="muted">${esc(c.note)}</small>` : ''}</td><td>${fmt(c.qty)} ${esc(c.unit)}</td>
           <td><input class="sm-pr" data-k="${esc(r.key)}" type="number" min="0" step="1" value="${c.per ? Math.round(c.per) : ''}" placeholder="—"></td>
-          <td class="sm-sum">${c.sum ? money(c.sum) : '—'}</td><td>${srcHtml(r, res.get(r.key))}</td></tr>`;
+          <td class="sm-sum">${c.sum ? money(c.sum) : '—'}</td><td>${srcHtml(r, res.get(r.key))} <button class="sm-url noprint" data-k="${esc(r.key)}" title="Взять цену со страницы товара: вставить ссылку">🔗</button></td></tr>`;
       }
       total += sub;
       h += `</tbody><tfoot><tr><td colspan="3">Итого: ${g.toLowerCase()}</td><td class="sm-sum">${money(sub)}</td><td></td></tr></tfoot></table>`;
     }
-    const work = +opt.work || 0;
-    h += `<div class="sm-total"><div>Материалы и фурнитура: <b>${money(total)}</b></div>${work ? `<div>Работа: <b>${money(work)}</b></div>` : ''}
-      <div class="sm-grand">Итого: <b>${money(total + work)}</b></div>
+    const work = +opt.work || 0, mark = total * (+opt.mark || 0) / 100;
+    h += `<div class="sm-total"><div>Материалы и фурнитура: <b>${money(total)}</b></div>${mark ? `<div>Наценка ${fmt(+opt.mark)} %: <b>${money(mark)}</b></div>` : ''}${work ? `<div>Работа: <b>${money(work)}</b></div>` : ''}
+      <div class="sm-grand">Итого: <b>${money(total + mark + work)}</b></div>
       ${missing ? `<div class="muted">Без цены: ${missing} поз. — впишите цену руками, она запомнится.</div>` : ''}
       <div class="muted small">Цены — розничные с сайтов на момент запроса. «средняя» — точного названия на сайтах нет, взята средняя цена такого материала той же толщины. «похожий» — такого товара на сайтах нет, взят самый похожий из той же категории (≈ под названием), его можно сменить.</div></div>`;
     root.innerHTML = h;
     root.querySelector('#smUpd').onclick = () => fetchAll(true);
+    root.querySelector('#smCli').onclick = () => { cli = true; draw(); };
+    root.querySelector('#smShops').onclick = () => shopsDialog({ dialog, toast, done: () => { if (!alive()) return; res.clear(); if (busy) again = true; else fetchAll(false); } });
+    root.querySelector('#smMark').onchange = e => { opt.mark = Math.min(1000, Math.max(0, +e.target.value || 0)); ls.set('bqr-smeta-opt:' + mid, opt); draw(); };
+    root.querySelectorAll('.sm-url').forEach(b => b.onclick = () => dialog(`<h2>Товар по ссылке</h2><p class="muted">${esc((rows.find(x => x.key === b.dataset.k) || {}).name || '')}</p><p>Вставьте адрес страницы товара. Цена будет обновляться кнопкой «Обновить цены».</p><div class="sh-add"><input id="suUrl" inputmode="url" placeholder="https://…"><button class="btn" id="suGo">Взять цену</button></div><p class="sh-msg" id="suMsg"></p>`, box => {
+      const go = box.querySelector('#suGo'), inp = box.querySelector('#suUrl'), m = box.querySelector('#suMsg'); inp.focus();
+      go.onclick = async () => { if (!inp.value.trim()) return; go.disabled = true; m.textContent = 'Открываю страницу…';
+        try { const it = await itemByUrl(inp.value.trim()); over[b.dataset.k] = it; ls.set('bqr-smeta-over', over); draw(); if (toast) toast('✓ ' + esc(it.name.slice(0, 60)) + ' — ' + money(it.p)); const x = box.querySelector('[data-x]'); if (x) x.click(); }
+        catch (e) { m.textContent = '✕ ' + e.message; } go.disabled = false; };
+      inp.onkeydown = e => { if (e.key === 'Enter') go.click(); };
+    }));
     root.querySelector('#smWaste').onchange = e => { opt.waste = Math.max(0, +e.target.value || 0); ls.set('bqr-smeta-opt:' + mid, opt); draw(); };
     root.querySelector('#smWork').onchange = e => { opt.work = Math.max(0, +e.target.value || 0); ls.set('bqr-smeta-opt:' + mid, opt); draw(); };
     root.querySelectorAll('.sm-pr').forEach(inp => inp.onchange = () => {
@@ -312,9 +359,13 @@ export function renderSmeta(root, model, { toast } = {}) {
         jobs.push({ r, qs: [...new Set([r.art && r.art.length >= 4 ? r.art : '', r.name, ...(r.cat ? r.cat.qs : [])].filter(Boolean))] });
       }
     }
+    if (force) for (const [k, o] of Object.entries(over)) if (o && o.u && rows.some(r => r.key === k)) {   // товары по ссылке — свежая цена
+      prog('обновляю: ' + o.name.slice(0, 40)); try { over[k] = await itemByUrl(o.url); ls.set('bqr-smeta-over', over); } catch { /* осталась прежняя */ }
+    }
+    const mine = active();
     const queries = [...new Set(jobs.flatMap(j => j.qs))];
     const got = new Map();
-    let i = 0, lastNet = 0, err = '';
+    let i = 0, lastNet = 0, err = ''; const bad = new Map(), dead = new Set();
     // сайты просят не чаще раза в 3 с; пауза считается от начала запроса, из памяти — без паузы
     const ask = async (q, page = 1) => {
       const key = 'bqr-smeta-q:' + norm(q) + (page > 1 ? '#' + page : '');
@@ -326,12 +377,14 @@ export function renderSmeta(root, model, { toast } = {}) {
     for (const q of queries) {
       if (!alive()) return;
       i++; prog(`ищу цены ${i} из ${queries.length}…`);
-      try { got.set(q, (await ask(q)).items); } catch (x) { err = x.message || String(x); got.set(q, []); }
+      const parts = await Promise.all([ask(q).then(d => d.items), ...mine.map(s => dead.has(s.id) ? [] : queryOwn(s, q).then(d => { bad.delete(s.id); return d.items; }))].map((p, n) => Promise.resolve(p).catch(x => {
+        err = (n ? mine[n - 1].name + ': ' : '') + (x.message || String(x)); if (n) { const c = (bad.get(mine[n - 1].id) || 0) + 1; bad.set(mine[n - 1].id, c); if (c >= 3) dead.add(mine[n - 1].id); } return []; })));   // три отказа подряд — магазин больше не трогаем
+      got.set(q, parts.flat());
       for (const j of jobs) if (j.qs.every(x => got.has(x)) && !res.has(j.r.key)) {
         const lists = j.qs.map(x => got.get(x) || []), a = lists[0], flat = lists.flat();
-        const uniq = [...new Map(flat.map(it => [it.url, it])).values()];          // один товар мог найтись в нескольких запросах
-        let pr = j.r.kind === 'sheet' ? priceSheet(j.r, a, uniq) : j.r.kind === 'edge' ? priceEdge(j.r, a, uniq) : priceItem(j.r, uniq);
-        if (j.r.kind === 'item' && pr.mode === 'none' && j.r.cat) pr = bestSimilar(j.r, uniq.filter(it => j.r.cat.f.test(norm(it.name))));
+        const uniq = [...new Map(flat.map(it => [it.url || it.site + it.name, it])).values()];          // один товар мог найтись в нескольких запросах
+        let pr = j.r.kind === 'sheet' ? prefer((x, y) => priceSheet(j.r, x, y), a, uniq) : j.r.kind === 'edge' ? prefer((x, y) => priceEdge(j.r, x, y), a, uniq) : prefer(x => priceItem(j.r, x), uniq);
+        if (j.r.kind === 'item' && pr.mode === 'none' && j.r.cat) pr = prefer(x => bestSimilar(j.r, x), uniq.filter(it => j.r.cat.f.test(norm(it.name))));
         res.set(j.r.key, pr);
         draw(); prog(`ищу цены ${i} из ${queries.length}…`);
       }
@@ -350,12 +403,12 @@ export function renderSmeta(root, model, { toast } = {}) {
         } catch (x) { err = x.message || String(x); }
       }
       for (const r of loose.filter(r => r.cat.id === c.id)) {
-        const own = [r.art && r.art.length >= 4 ? r.art : '', r.name].filter(Boolean).flatMap(q => got.get(q) || []);
-        const pool = [...new Map([...list, ...own].filter(it => c.f.test(norm(it.name))).map(it => [it.url, it])).values()];
-        res.set(r.key, bestSimilar(r, pool)); draw();
+        const own = [r.art && r.art.length >= 4 ? r.art : '', r.name].filter(Boolean).flatMap(q => got.get(q) || []); own.push(...r.cat.qs.flatMap(q => (got.get(q) || []).filter(i => i.own)));
+        const pool = [...new Map([...list, ...own].filter(it => c.f.test(norm(it.name))).map(it => [it.url || it.site + it.name, it])).values()];
+        res.set(r.key, prefer(x => bestSimilar(r, x), pool)); draw();
       }
     }
-    busy = false; draw();
+    busy = false; if (again) { again = false; res.clear(); return fetchAll(false); } draw();
     prog(err ? 'часть цен не получена: ' + err : 'цены обновлены ' + new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
     if (err && toast) toast('Смета: ' + esc(err), 4000);
   }

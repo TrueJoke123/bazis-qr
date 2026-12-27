@@ -1,4 +1,4 @@
-// Бланки стекла и зеркал: «Криволинейные детали» (показывать ли их листы) и «Удалить страницу».
+// Бланки стекла и зеркал: «Криволинейка» (показывать ли листы криволинейных деталей) и «Удалить страницу».
 // Сам бланк рисует renderBlank (sheets.js, входит в правила агента — его не трогаем); здесь правим уже готовые листы.
 // Хранится вместе с правками бланка под ключом pg:<бланк> — { c: 1 (листы криволинейных скрыты), d: [удалённые страницы] }.
 import { initSheetNav } from './sheetnav.js';
@@ -15,9 +15,10 @@ export function blankTools(box, ctx, idOf) {
     });
     const live = all.filter(x => !(st.c && x.curv)), show = live.filter(x => !st.d.includes(x.id)), gone = live.length - show.length;
     if (all.some(x => x.curv) || st.c) {
-      const l = document.createElement('label'); l.className = 'chk'; l.title = 'Отдельные листы криволинейных и гнутых деталей с размерами. В таблице бланка сами детали остаются';
-      l.innerHTML = `<input type="checkbox"${st.c ? '' : ' checked'}> Листы криволинейных деталей`;
-      l.firstElementChild.onchange = e => save({ ...load(), c: e.target.checked ? 0 : 1 }); set.append(l);
+      const l = document.createElement('button'), n = all.filter(x => x.curv).length; l.type = 'button'; l.className = 'pg-curv' + (st.c ? '' : ' on'); l.setAttribute('aria-pressed', String(!st.c));
+      l.title = st.c ? 'Листы криволинейных деталей убраны. Нажмите, чтобы вернуть' : 'Листы криволинейных и гнутых деталей показаны. Нажмите, чтобы убрать; в таблице бланка сами детали останутся';
+      l.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V9a5 5 0 0 1 5-5h2c5 0 9 4 9 9v7z"/></svg><span>Криволинейка${n ? ' · ' + n : ''}</span><i></i>`;
+      l.onclick = () => save({ ...load(), c: st.c ? 0 : 1 }); set.append(l);
     }
     if (gone) { const b = document.createElement('button'); b.type = 'button'; b.className = 'pg-back'; b.textContent = `↺ Вернуть удалённые страницы (${gone})`; b.onclick = () => save({ ...load(), d: [] }); set.append(b); }
     if (show.length < all.length) {

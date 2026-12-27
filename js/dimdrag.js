@@ -38,18 +38,20 @@ export function bindDimDrag(viewer, host) {
     const solid = m => { const x = Array.isArray(m) ? m[0] : m; return !x || !x.transparent || x.opacity > 0.9; };
     return rc.intersectObjects(viewer.items.filter(it => it.obj.visible && !it.dim && solid(it.mesh.material)).map(it => it.mesh), false).length > 0;
   };
+  // Цифра, повёрнутая к зрителю (dimface.js), краем заходит в фасад: видна ли она, решает точка на самой линии.
+  const spot = o => { const f = o.userData.face, on = f && o.material.userData.on; return on && on.value ? f.pos.clone().sub(f.off).applyMatrix4(o.parent.matrixWorld) : null; };
   const px = (p, r) => { const q = p.clone().project(viewer.camera); return q.z > 1 ? null : [(q.x + 1) / 2 * r.width, (1 - q.y) / 2 * r.height]; };
   function find(e) {
     const r = aim(e), x = e.clientX - r.left, y = e.clientY - r.top, touch = e.pointerType === 'touch', tol = touch ? 18 : 7;
     let best = null;
-    const add = (D, d, P, label) => { if (!best || d < best.d) best = { D, d, P, label }; };
+    const add = (D, d, P, label, see) => { if (!best || d < best.d) best = { D, d, P, label, see: see || P }; };
     for (const D of list()) {
       for (const o of D.g.children) {
-        if (!o.isSprite && !(o.isMesh && o.material.map)) continue;
+        if ((!o.isSprite && !(o.isMesh && o.material.map)) || !o.visible) continue;
         const hit = ray.intersectObject(o, false)[0], c = new V3().setFromMatrixPosition(o.matrixWorld);
-        if (hit) { add(D, 0, hit.point, true); continue; }
+        if (hit) { add(D, 0, hit.point, true, spot(o)); continue; }
         const q = px(c, r); if (!q) continue;
-        const d = Math.hypot(q[0] - x, q[1] - y); if (d < tol) add(D, d, c, true);
+        const d = Math.hypot(q[0] - x, q[1] - y); if (d < tol) add(D, d, c, true, spot(o));
       }
       if (touch || !D.line) continue;                          // пальцем — только за цифру: линия слишком тонкая
       const A = D.g.localToWorld(D.line[0].clone()), B = D.g.localToWorld(D.line[1].clone()), p = px(A, r), q = px(B, r);
@@ -58,7 +60,7 @@ export function bindDimDrag(viewer, host) {
       const k = Math.max(0, Math.min(1, ((x - p[0]) * vx + (y - p[1]) * vy) / L)), d = Math.hypot(p[0] + vx * k - x, p[1] + vy * k - y);
       if (d < 5) { const s = new V3(); ray.ray.distanceSqToSegment(A, B, undefined, s); add(D, d + 8, s, false); }
     }
-    return best && (best.D.top || best.D.over || !hidden(best.P)) ? best : null;
+    return best && (best.D.top || best.D.over || !hidden(best.see)) ? best : null;
   }
   // Точка под курсором в плоскости размера; плоскость видна почти с ребра — берём плоскость экрана.
   const onPlane = (c, e) => { aim(e); return ray.ray.intersectPlane(c.plane, new V3()); };
@@ -96,7 +98,7 @@ export function bindDimDrag(viewer, host) {
     const D = c.hit.D, v = viewer.dimPos[D.key];
     if (v && D.g.parent) {
       const o = D.g.children.find(x => x.isSprite || (x.isMesh && x.material.map));
-      const shut = (v[0] || v[1]) && !D.top && o && hidden(new V3().setFromMatrixPosition(o.matrixWorld));
+      const shut = (v[0] || v[1]) && !D.top && o && hidden(spot(o) || new V3().setFromMatrixPosition(o.matrixWorld));
       put(D, shut ? [v[0], v[1], 1] : [v[0], v[1]]);
     }
     if (viewer.onDimMove) viewer.onDimMove();
