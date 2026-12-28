@@ -2281,6 +2281,7 @@ body:has(> #chkPanel) .card { z-index: 49; }
 .cut-drag.hide { opacity: 0; } .cut-drag.no { background: #e11d4844; border-color: #e11d48; }
 html.cut-moving, html.cut-moving * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 .cut-sdir { flex-wrap: wrap; } .cut-sdir button, .cutset .bl button, .cutset .row > button { font: inherit; font-size: 12.5px; padding: 4px 9px; border-radius: 7px; border: 1px solid #9aa; background: #fff; color: #111; cursor: pointer; }
+.cut-ss { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; } .cut-ss input { width: 76px; box-sizing: border-box; font: inherit; padding: 4px 6px; color: #111; background: #fff; border: 1px solid #9aa; border-radius: 6px; }
 .cut-sdir button:hover, .cutset .bl button:hover, .cutset .row > button:hover { border-color: #a855f7; } .cut-warn { color: #c4101f; }
 .cut-rest .sct .hd td, .cut-tot .cut-ek { text-align: left !important; } .cut .cut-svg { max-height: 149mm; }
 .cut-sz { cursor: pointer; } .cut-ann:not(.ann-edit) .cut-sz:hover { background: #a855f733; } .cut-ek { white-space: normal !important; }

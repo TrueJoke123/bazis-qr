@@ -401,7 +401,7 @@ export function renderCutting(root, model, meta = {}) {
       const mine = [...b.used.reduce(addEdges, new Map())].sort((x, y) => y[1] - x[1]), hEx = Math.max(0, mine.length - 1) * 15 + (mine.length > 1 ? 10 : 0);
       const clN = b.used.length > 44 ? Math.ceil(b.used.length / 2) : b.used.length || 1, clF = Math.max(5.5, Math.min(10.5, ((455 - hEx) / clN - 2.8) / 1.22)).toFixed(1);
       const sk = r.k + '|' + i, own = cfg.sdir[sk], at = `data-k="${esc(r.k)}" data-i="${i}"`;
-      const bar = `<div class="cut-sdir noprint"><label>Направление кроя <select ${at} data-sdir><option value="">${r.man ? 'разложить лист заново…' : `как в настройках (${dName(cfg.dir)})`}</option>${DIRS.map(([v, t]) => `<option value="${v}"${!r.man && own === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      const bar = `<div class="cut-sdir noprint"><form class="cut-ss" ${at} title="Размер только этого листа. Не поместившиеся детали перейдут на другие листы"><span>Размер листа, мм</span> <input type="number" name="L" value="${b.L}" min="100" max="6000" step="any" aria-label="Длина этого листа"> × <input type="number" name="W" value="${b.W}" min="100" max="6000" step="any" aria-label="Ширина этого листа"><button>Изменить</button></form><label>Направление кроя <select ${at} data-sdir><option value="">${r.man ? 'разложить лист заново…' : `как в настройках (${dName(cfg.dir)})`}</option>${DIRS.map(([v, t]) => `<option value="${v}"${!r.man && own === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <button type="button" data-op="flip" ${at} title="Поменять длину и ширину этого листа местами">⇄ Длина ↔ ширина</button><button type="button" data-op="add" ${at} title="Добавить пустой лист этого материала после этого">＋ Пустой лист</button><button type="button" data-op="del" ${at} title="Удалить лист; детали с него перейдут в буфер">🗑 Удалить лист</button>
         ${hist.length ? '<button type="button" data-op="undo" title="Отменить последнее действие (Ctrl+Z)">↶ Отменить</button>' : ''}${r.man ? `<button type="button" data-op="auto" ${at} title="Убрать ручную раскладку этого материала и разложить детали автоматически">↻ Разложить заново</button>` : ''}
         ${b.bad && b.bad.length ? `<b class="cut-warn">⚠ Накладываются или ближе пропила: ${b.bad.map(u => '№' + esc(u.p.n ?? '')).join(', ')}</b>` : ''}</div>`;
@@ -430,7 +430,7 @@ export function renderCutting(root, model, meta = {}) {
       <p class="muted" style="margin:4px 0">Щёлкните деталь на карте — она повернётся на 90°. Потяните — переставите на другое место, другой лист или в «Буфер» справа (пальцем: подержите и тяните; во время переноса клавиша R поворачивает). Правая кнопка или долгое нажатие (на карте и в списке деталей) — размер, направление текстуры и другие действия.${Object.keys(cfg.prot || {}).length ? ` Повёрнуто вручную: ${Object.keys(cfg.prot).length} — <a href="#" id="cutProtReset">сбросить</a>.` : ''}</p>
       <div class="row cut-au"><label>Конструктор <input type="text" data-au="au" maxlength="80" value="${esc(C.au || '')}" placeholder="Имя — внизу каждого листа"></label>
         ${CTN.map((x, i) => `<span class="ctp"><label>${i ? `Связь ${i + 1}` : 'Связь с конструктором 1'} <select data-au="ctk${x}">${opt(Object.entries(CT).map(([k, v]) => [k, v[0]]), C['ctk' + x])}</select></label><input type="text" data-au="ctv${x}" maxlength="80" value="${esc(C['ctv' + x] || '')}" placeholder="Номер, ник или адрес" aria-label="Связь с конструктором ${i + 1}: номер, ник или адрес"></span>`).join('')}</div>
-      <div class="bl">${keys.map(matRow).join('')}</div>
+      <p class="muted" style="margin:4px 0">Размер одного листа меняется над самим листом: «Размер листа, мм».</p><div class="bl">${keys.map(matRow).join('')}</div>
       <button id="cutReset">Сбросить настройки</button>${isPlain(plan) ? '' : ' <button id="cutPlanReset">Сбросить ручную раскладку и размеры</button>'}</details>
     <details class="asmset cutset cutvis noprint" data-o="vis"><summary>🎨 Вид карт кроя</summary>${visHtml(cfg.vis)}</details>
     <details class="asmset cutset cncset noprint" data-o="cnc"><summary>⚙ ЧПУ: G-код (Nesting) и этикетки</summary><div class="cncbox"></div></details>`}
@@ -512,6 +512,26 @@ export function renderCutting(root, model, meta = {}) {
       if (plan.m[k]) { const b = sync(k).b[i]; [b.L, b.W] = [b.W, b.L]; b.u = b.u.map(([id, x, y, r]) => [id, y, x, r ? 0 : 1]); return; }
       const f = k + '|' + i; if (plan.flip[f]) delete plan.flip[f]; else plan.flip[f] = 1;
     }),
+    // Свой размер одного листа. Детали остаются на местах; не помещаются — лист раскладывается заново, лишнее уходит
+    // на другие листы, а не хватило — на новые обычного размера. Пока раскладка автоматическая, следующие листы считаются заново.
+    sheet: (k, i, L, W) => act(() => {
+      const r = resOf(k), was = r.bins[i], s = sizeOf(k), auto = !r.man && !Object.keys({ ...cfg.sdir, ...plan.flip }).some(x => x.startsWith(k + '|'));
+      if (was.L === L && was.W === W) return false;
+      const m = sync(k), b = m.b[i], c = { ...cfg, rot: rotOf(k) }, row = u => [u.id, r2(u.x), r2(u.y), u.r ? 1 : 0], n0 = m.b.length; b.L = L; b.W = W;
+      const lay = ids => { const q = nest(ids.map(x => byId.get(x)), { ...c, dir: b.d }, L, W), got = q.bins[0] ? q.bins[0].used : [], on = new Set(got.map(u => u.id)); b.u = got.map(row); return ids.filter(x => !on.has(x)); };
+      if (auto) {
+        const left = lay([...m.b.slice(i).flatMap(x => x.u.map(u => u[0])), ...r.big.map(x => x.id)]); m.b.length = i + 1;
+        if (left.length) for (const x of nest(left.map(x => byId.get(x)), c, s.L, s.W).bins) m.b.push({ L: s.L, W: s.W, d: cfg.dir, u: x.used.map(row) });
+      } else {
+        const [uw, uh] = area(b), out = live(b).some(u => u.x + u.w > uw + 0.05 || u.y + u.h > uh + 0.05) ? lay(b.u.map(u => u[0])) : [], big = r.big.map(x => x.id);
+        for (const id of [...out, ...big]) {
+          let pos = null, to = big.includes(id) ? [b] : m.b.filter(x => x !== b); to = to.find(x => (pos = freeSpot(m, x, id)));
+          if (!to && !big.includes(id)) { const x = { L: s.L, W: s.W, d: cfg.dir, u: [] }; pos = freeSpot(m, x, id); if (pos) m.b.push(to = x); }
+          if (to) to.u.push(pos); else if (!big.includes(id)) m.f.push(id);
+        }
+      }
+      const d = m.b.length - n0; say(`Лист ${i + 1}: ${fmtL(L)}×${fmtL(W)}${b.u.length || !was.used.length ? '' : ' — детали на него не помещаются'}${d ? ` · листов стало ${m.b.length}` : ''}${m.f.length > r.buf.length ? ` · в буфере: ${m.f.length}` : ''}`);
+    }),
     auto: k => act(() => { delete plan.m[k]; for (const f of Object.keys(plan.flip)) if (f.startsWith(k + '|')) delete plan.flip[f]; }),
     relay: (k, i, dir) => act(() => {
       const m = sync(k), b = m.b[i], its = b.u.map(u => byId.get(u[0])), q = nest(its, { ...cfg, dir, rot: rotOf(k), prot: {} }, b.L, b.W), got = q.bins[0] ? q.bins[0].used : [];
@@ -537,6 +557,16 @@ export function renderCutting(root, model, meta = {}) {
       });
     });
     root.querySelectorAll('[data-op]').forEach(b => { b.onclick = () => { const { op, k, i } = b.dataset; if (op === 'undo') undo(); else ops[op](k, +i); }; });
+    root.querySelectorAll('.cut-ss').forEach(f => {      // «Изменить», Enter или уход из полей: введённое не теряется
+      const { k, i } = f.dataset, back = () => { f.L.value = f.L.defaultValue; f.W.value = f.W.defaultValue; };
+      const go = () => {
+        if (!f.isConnected || (f.L.value === f.L.defaultValue && f.W.value === f.W.defaultValue)) return;
+        const L = r2(+f.L.value), W = r2(+f.W.value); if (!(L >= 100 && W >= 100 && L <= 6000 && W <= 6000)) { back(); return say('Размер листа — от 100 до 6000 мм'); }
+        ops.sheet(k, +i, L, W);
+      };
+      f.noValidate = true; f.onsubmit = e => { e.preventDefault(); go(); };
+      f.addEventListener('focusout', e => { if (!f.contains(e.relatedTarget)) setTimeout(() => { if (!f.contains(document.activeElement)) go(); }, 250); });
+    });
     root.querySelectorAll('[data-swap]').forEach(b => { b.onclick = () => act(() => {
       const all = b.dataset.swap === 'all', ks = all ? keys : [keys[+b.dataset.swap]], M = ks.filter(k => plan.m[k]).map(k => sync(k));
       if (all) { [cfg.L, cfg.W] = [cfg.W, cfg.L]; for (const k of keys) if (cfg.size[k]) cfg.size[k] = { L: cfg.size[k].W, W: cfg.size[k].L }; }
@@ -618,8 +648,10 @@ export function renderCutting(root, model, meta = {}) {
     else if (d.k) cfg[d.k] = d.k === 'L' || d.k === 'W' ? num(t.value, 300, 6000, DEF[d.k]) : num(t.value, 0, 100, DEF[d.k]);
     else if (d.m) { const k = keys[+d.m]; cfg.off = cfg.off.filter(x => x !== k); if (!t.checked) cfg.off.push(k); }
     else if (d.sl || d.sw) {
-      const i = +(d.sl || d.sw), k = keys[i], L = num(set.querySelector(`[data-sl="${i}"]`).value, 300, 6000, 0), W = num(set.querySelector(`[data-sw="${i}"]`).value, 300, 6000, 0);
-      if (L && W) cfg.size[k] = { L, W }; else delete cfg.size[k];
+      const i = +(d.sl || d.sw), k = keys[i], v = a => set.querySelector(`[data-${a}="${i}"]`).value.trim(), [a, b] = [v('sl'), v('sw')], L = num(a || cfg.L, 300, 6000, 0), W = num(b || cfg.W, 300, 6000, 0);
+      // заполнено одно поле — второе берём из общего размера (раньше введённое стиралось)
+      if (!L || !W) { say('Размер листа — от 300 до 6000 мм'); hist.pop(); redraw(); return; }
+      if ((a || b) && (L !== cfg.L || W !== cfg.W)) cfg.size[k] = { L, W }; else delete cfg.size[k];
     }
     // листы ручной раскладки, у которых был обычный размер, получают новый; что не влезло — отметится красным
     for (const k of keys) if (plan.m[k]) { const a = was.get(k), b = sizeOf(k); if (a.L !== b.L || a.W !== b.W) for (const x of plan.m[k].b) if (x.L === a.L && x.W === a.W) { x.L = b.L; x.W = b.W; } }
