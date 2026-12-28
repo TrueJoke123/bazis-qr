@@ -14,6 +14,9 @@ import { foldersBar, folderPage } from './folders.js';
 import { initVoice } from './voice.js';
 import { hwTotals, hwBar, hwBind, HW_TITLES } from './hwset.js';
 import { USE, useModel, useNote, useAll, setUseAll, offText, offList } from './useflags.js';
+import { openSelect } from './seltool.js';
+import { openLed } from './ledpanel.js';
+import { openShot } from './shotdlg.js';
 import { dimStyle, dimStyleUi } from './dimstyle.js';
 import * as api from './backend.js';
 import { thumbAttr, scanThumbs, dropThumb, clearThumbs } from './thumbs.js';
@@ -914,7 +917,7 @@ function coopEdit() {
 // ---------------------------------------------------------------- «Скачать программы»: добавляют админы, скачивают все (schema7.sql)
 const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
 // Приложение для Android (исходник — «Desktop\\Клод\\Проекты\\KONTUR Android», файл кладёт его build.py).
-const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.2</span><span class="sp"></span></div>
+const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.3</span><span class="sp"></span></div>
   <p>Приложение для телефона: «Мои работы», 3D, смета и детали в мобильном виде; загрузка файлов моделей прямо с телефона (.json KONTUR, .dae, .obj, .glb), «Открыть с помощью» из Telegram и WhatsApp, сохранение PDF в «Загрузки». После скачивания откройте файл и разрешите установку из этого источника.</p>
   <div class="sacts"><a class="btn sm grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать .apk</span></a><span class="sp"></span></div></div>`;
 // Новогоднее оформление: кнопка на главной и выключатель в «Оформлении» — одна настройка (bqr-ny); вне сезона кнопки нет
@@ -2007,7 +2010,7 @@ function showTab(t) {
   if (t === 'spec') renderSpec();
   if (t === 'smeta') renderSmeta($('#tab-smeta'), useModel(model, USE.est), { toast, dialog, brand: (MB && MB.name) || (me && me.brand_name) || '' });
   if (t === 'assembly') renderAssembly($('#tab-assembly'), docM(), viewer, { author: (me && me.login) || model.ownerName || 'KONTUR',
-    logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), block: b => modelUrl(false) + '&block=' + encodeURIComponent(b), tab: x => showTab(x),
+    logo: drawLogo(), partUrl, url: modelUrl(false), build: b => modelUrl(false) + '&build=' + encodeURIComponent(b), block: b => modelUrl(false) + '&block=' + encodeURIComponent(b), inblock: b => modelUrl(false) + '&inblock=' + encodeURIComponent(b), tab: x => showTab(x),
     render: getRender, renderUrl: modelUrl(false) + '&render=1', photo: () => openPhotoRender() });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
@@ -2312,6 +2315,7 @@ function partSheet(p, mirror = false) {
       <div class="muted small">QR открывает эту деталь в 3D-модели</div></div>${dhLogo()}</div>
     <div class="dwrap">${drawingSVG(p, { mirror })}</div>
     <div class="dinfo">${edgeTable(p)}
+    ${p.plast && p.plast.length ? `<p>Облицовка пласти: ${p.plast.map(esc).join(', ')}</p>` : ''}
     ${p.cuts ? `<p>Пазы: ${p.cuts.map(esc).join(', ')}</p>` : ''}
     ${cur ? `<h3>Контур</h3>${contourTable(p, mirror)}${cutoutTable(p, mirror)}` : ''}
     <h3>Отверстия</h3>${holeTable(p, mirror)}
@@ -2756,6 +2760,13 @@ async function openModel(id, opts = {}) {
     br.onclick = () => openPhotoRender();
   }
   $('#blockSel').onchange = e => viewer.setBlock(e.target.value);
+  const chip = (t, set) => {
+    viewer.mark = set; viewer.applyVisibility();
+    const b = document.createElement('button'); b.className = 'markchip'; b.innerHTML = '<i></i><b></b> <span>✕</span>'; b.querySelector('b').textContent = t; b.title = 'Убрать подсветку';
+    b.onclick = () => { viewer.mark = null; viewer.applyVisibility(); b.remove(); }; $('#tab-3d').appendChild(b);
+  };
+  // ссылка ...&inblock=<блок> (QR на листе взрыв-схемы): всё изделие, блок подсвечен
+  if (params.get('inblock')) { const k = params.get('inblock'), set = new Set(model.parts.filter(p => p.block === k)); if (set.size) chip('Блок: ' + k, set); }
   // ссылка ...&mark=glass|mirror (QR на бланке стекла и зеркал): детали бланка оранжевые, остальное полупрозрачное
   if (/^(glass|mirror)$/.test(params.get('mark') || '')) import('./sheets.js').then(m => {
     const k = params.get('mark'), set = new Set(model.parts.filter(p => m.kindOf(model, p) === k)); if (!set.size) return;
@@ -2915,12 +2926,18 @@ async function openModel(id, opts = {}) {
     bp.classList.toggle('on', on); viewer.setPodium(on);
     bp.onclick = e => { const v = e.currentTarget.classList.toggle('on'); LS.set('bqr-podium', v ? '1' : '0'); viewer.setPodium(v); };
   } }
-  $('#bLed').onclick = e => {
-    const on = !e.currentTarget.classList.contains('on');
-    e.currentTarget.classList.toggle('on', on);
-    const n = viewer.setGlow(on);
-    if (on && !n) toast('В этой модели нет помеченных элементов подсветки. Назовите паз, ленту или профиль «Подсветка» или «LED» и выгрузите модель заново.', 5200);
-  };
+  // Плавающие инструменты 3D: открыт один; модель сменилась — закрываем
+  { for (const x of ['#selPanel', '#ledPanel', '#shotPanel']) { const o = $(x); if (o) o.remove(); }
+    const tool = { cur: null };
+    const run = (btn, open) => { if (tool.cur) { const same = tool.cur.btn === btn; tool.cur.t.close(); if (same) return; } btn.classList.add('on'); tool.cur = { btn, t: open(() => { btn.classList.remove('on'); tool.cur = null; }) }; };
+    const host = $('#tab-3d'), bSel = $('#bSel'), bLed = $('#bLed'), bShot = $('#bShot');
+    const plain = () => { if (TEX) TEX.close(); partCard(null); bSel.closest('.dock').querySelectorAll('.grp.open').forEach(g => g.classList.remove('open')); };
+    bSel.classList.remove('on'); bLed.classList.remove('on');
+    bSel.onclick = () => run(bSel, onClose => { plain(); if (viewer.measuring) $('#bRuler').click(); return openSelect({ host, viewer, plural: (n, a, b, c) => { const m = n % 10, h = n % 100; return n + ' ' + (m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c); }, onVis: refreshTree, onClose }); });
+    bLed.hidden = !(viewer.hasLed && viewer.hasLed());
+    bLed.onclick = () => run(bLed, onClose => { plain(); return openLed({ host, viewer, id: (model && (model.supaId || model.id)) || '', onClose }); });
+    bShot.onclick = () => { if (viewer.shotArea) run(bShot, onClose => { plain(); return openShot({ host, viewer, name: (model && model.name) || 'model', toast, onClose }); }); };
+  }
   $('#bDims').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setDims(e.currentTarget.classList.contains('on')); };
   const bFacade = $('#bFacade');
   // «Скрыть фасады»: все, только дверей, только ящиков. Тот же пункт ещё раз — вернуть. Галочка в «Размерах» — все сразу.
@@ -3101,17 +3118,6 @@ async function openModel(id, opts = {}) {
   if (bRoom) bRoom.onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setAutoRoom(e.currentTarget.classList.contains('on')); };
   const bLayout = $('#bLayout');
   if (bLayout) bLayout.onclick = () => { bLayout.closest('.grp')?.classList.remove('open'); startLayoutEdit(); };
-  const bShot = $('#bShot');
-  if (bShot) bShot.onclick = () => {
-    if (!viewer || !viewer.shot4K) return;
-    const url = viewer.shot4K();
-    if (!url) { toast('Не удалось сделать снимок.', 3600); return; }
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = (((model && model.name) || 'model').replace(/[^\wа-яёА-ЯЁ .-]+/gi, '_')) + '.png';
-    a.click();
-    toast('Снимок сохранён (4K, только модель).', 3200);
-  };
   const bMore = $('#bMore');
   if (bMore) {
     // «⋮» раскрывает инструменты; состояние запоминаем (на компьютере удобно оставить открытым)

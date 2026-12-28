@@ -419,7 +419,7 @@ export function renderCutting(root, model, meta = {}) {
         <label class="chk" title="Снимите, если у материала есть текстура и детали нельзя поворачивать"><input type="checkbox" data-mr="${i}"${rotOf(k) ? ' checked' : ''}> поворот</label>${cfg.vis.fill === 'mat' ? `<input type="color" data-mc="${i}" title="Цвет деталей этого материала" value="${cfg.vis.mc[k] || (resOf(k) || {}).color || '#dbeafe'}">` : ''}${cfg.off.includes(k) ? '' : `<button type="button" data-op="add" data-k="${esc(k)}" data-i="-1">＋ пустой лист</button>`}${plan.m[k] ? `<button type="button" data-op="auto" data-k="${esc(k)}" title="Сейчас раскладка ручная">↻ разложить заново</button>` : ''}</div>`; };
   const opt = (a, v) => a.map(([x, t]) => `<option value="${x}"${v === x ? ' selected' : ''}>${t}</option>`).join('');
   root.innerHTML = `<div class="dochead noprint"><h1>Раскрой</h1><span class="muted">${esc(model.name)} · ${total} лист(ов)</span>
-      <button class="primary" id="cutPrint">🖨 Печать / сохранить в PDF</button><button id="cutCsv" title="Список деталей для программ раскроя (Excel, Базис-Раскрой, Cutting)">⬇ CSV</button></div>
+      <button class="primary" id="cutPrint">🖨 Печать / сохранить в PDF</button><button id="cutXls" title="Excel: позиции, размеры, количество, кромка по сторонам, отверстия, пазы и фрезеровки">📋 Список</button><button id="cutCsv" title="Список деталей для программ раскроя (Excel, Базис-Раскрой, Cutting)">⬇ CSV</button></div>
     ${only ? `<p class="cut-only noprint">Открыт один лист по QR-коду. ${meta.all ? `<a href="${esc(meta.all)}">Все карты кроя</a>` : ''}</p>` : `
     <details class="asmset cutset noprint" data-o="set"><summary>⚙ Настройки раскроя</summary>
       <div class="row"><label>Лист, мм <input type="number" data-k="L" value="${cfg.L}" min="300" max="6000" style="width:80px"> × <input type="number" data-k="W" value="${cfg.W}" min="300" max="6000" style="width:80px"></label><button type="button" data-swap="all" title="Поменять длину и ширину всех листов местами">⇄ Длина ↔ ширина</button>
@@ -577,6 +577,13 @@ export function renderCutting(root, model, meta = {}) {
   root.querySelector('#cutPrint').onclick = () => {
     const stl = document.createElement('style'); stl.textContent = '@page { size: A4 landscape; margin: 7mm; }';
     document.head.appendChild(stl); try { print(); } finally { stl.remove(); }
+  };
+  const whereOf = () => { const w = new Map(); cards.forEach(c => c.b.used.forEach(u => w.set(u.id, `${c.i + 1}`))); res.forEach(r => { r.buf.forEach(i => w.set(i.id, 'буфер')); r.big.forEach(i => w.set(i.id, 'не помещается')); }); return w; };
+  root.querySelector('#cutXls').onclick = async e => {
+    const b = e.currentTarget, t = b.textContent; b.disabled = true; b.textContent = 'Готовлю…';
+    try { const m = await import('./cutxls.js'); await m.saveCutXls([...byId.values()], { edges: edgeNames, where: whereOf() }, `${model.name || 'Раскрой'} — список деталей`); }
+    catch (x) { console.warn('cutxls', x); alert('Не удалось сделать Excel. Проверьте интернет и попробуйте ещё раз.'); }
+    b.disabled = false; b.textContent = t;
   };
   root.querySelector('#cutCsv').onclick = () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;

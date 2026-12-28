@@ -618,11 +618,11 @@ button.chip:hover { border-color: var(--accent); }
 /* Расстановка кнопок (js/layout.js) */
 .lay-moved { animation: none !important; }
 .lay-top .pop { bottom: auto; top: calc(100% + 12px); }
-body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad, #canvas .matlegend, #canvas canvas.viewcube) {
+body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad, #kSide, #micBtn, #docFull, #canvas .matlegend, #canvas canvas.viewcube) {
   outline: 2px dashed var(--accent, #6d8bff); outline-offset: 3px; cursor: grab; touch-action: none; user-select: none;
 }
 body.layedit .lay-drag { cursor: grabbing; outline-style: solid; box-shadow: 0 12px 30px rgba(0, 0, 0, .25); }
-body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad) * { pointer-events: none; }
+body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad, #kSide, #micBtn, #docFull) * { pointer-events: none; }
 .laybar { position: fixed; z-index: 60; left: 50%; top: 70px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 8px 10px 8px 16px; border-radius: 16px; white-space: nowrap; max-width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
 .laybar span { font-weight: 700; margin-right: 4px; }
 .laybar .btn[disabled] { opacity: .45; cursor: default; }
@@ -2551,5 +2551,48 @@ body:has(#tab-3d:not([hidden])) #docFull { bottom: calc(104px + env(safe-area-in
 .vb-m { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--line); } #voiceBox.live .vb-m { background: #dc2626; color: #fff; animation: vbp 1.2s ease-in-out infinite; } @keyframes vbp { 50% { box-shadow: 0 0 0 9px #dc262633; } }
 .vh { display: flex; flex-wrap: wrap; gap: 7px; }
 .kapp #micBtn { position: fixed; right: 10px; bottom: calc(var(--kb) + 10px); z-index: 45; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--glass-line); background: var(--panel); color: var(--ink); } .kapp #micBtn.on { background: #dc2626; color: #fff; }
-.kapp body:not(:has(#tab-3d:not([hidden]))) #micBtn { right: 62px; } .kapp body:has(#tab-3d:not([hidden])) #micBtn { bottom: calc(var(--kb) + 62px); } .docfull #micBtn { bottom: calc(14px + env(safe-area-inset-bottom)) !important; }
+.kapp body:has(#tab-3d:not([hidden])) #micBtn { bottom: calc(var(--kb) + 62px); }
 @media (max-width: 900px) { .page.doc:has(.snav-wrap) .dochead h1 { padding-left: 32px; } } /* левый край заголовка — не под кнопкой страниц */
+/* Голос в приложении: документы — внизу по центру, прочие страницы — большая красная справа внизу, 3D — как было */
+.kapp:not(.k-3d) #micBtn { width: 60px; height: 60px; background: #dc2626; border-color: #dc2626; color: #fff; box-shadow: 0 6px 20px #dc262666; } .kapp:not(.k-3d) #micBtn svg { width: 28px; height: 28px; }
+.kapp.k-docs #micBtn { right: auto; left: 50%; width: 52px; height: 52px; margin-left: -26px; bottom: calc(80px + env(safe-area-inset-bottom)); }
+.kapp.docfull #micBtn { right: auto; left: 50%; margin-left: -26px; width: 52px; height: 52px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 71; }
+.kapp.docfull.k-3d #micBtn { margin-left: -22px; width: 44px; height: 44px; }
+/* «На весь экран» в документах приложения — справа от «Итого» */
+.kapp.k-docs #kFoot > #docFull { position: static; flex: none; height: 48px; width: 48px; padding: 0; justify-content: center; border-radius: 14px; box-shadow: none; } #kFoot > #docFull span { display: none; } #kFoot > #docFull svg { width: 22px; height: 22px; }
+/* Листы на весь экран (js/sheetpager.js) */
+.shp { position: fixed; inset: 0; z-index: 69; background: #23262c; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; } .shpon, .shpon body { overflow: hidden; }
+.shp-st { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; } .shp-v { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+.shp-p { position: absolute; left: 0; top: 0; transform-origin: 0 0; } .shp-p > .sc-sheet { margin: 0; box-shadow: none; content-visibility: visible; transform: none; flex: none; }
+.shp-a { position: absolute; top: 50%; width: 44px; height: 64px; margin-top: -32px; border: 0; border-radius: 12px; background: #0006; color: #fff; font-size: 30px; line-height: 1; cursor: pointer; } .shp-a[hidden] { display: none; } .shp-a.l { left: 8px; } .shp-a.r { right: 8px; }
+.shp-n { position: absolute; left: 10px; bottom: 10px; padding: 5px 11px; border-radius: 10px; background: #000a; color: #fff; font-weight: 700; font-size: 14px; }
+@media print { .shp { display: none !important; } }
+/* «Управление» на телефоне: разделы прокручиваются пальцем */
+@media (max-width: 900px) { .admsw { display: flex; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; max-width: 100%; box-sizing: border-box; } .admsw::-webkit-scrollbar { display: none; } .admsw > button { flex: 0 0 auto; white-space: nowrap; } }
+.kside .lay-off, .kapp .kside button.lay-off { display: none; } body.layedit #kSide button.lay-off { display: flex; opacity: .3; }
+.kapp .laybar { white-space: normal; width: 236px; box-sizing: border-box; padding: 10px; text-align: center; font-size: 13px; top: calc(var(--kt) + 8px); }
+/* Инструменты 3D: «Выделить», «Подсветка», «Скриншот» */
+.objpanel.ftool { width: min(290px, calc(100% - 28px)); padding-bottom: 14px; } .ftool > :not(.oph) { margin-left: 14px; margin-right: 14px; } .ftool .sw { width: auto; margin-top: 12px; margin-bottom: 8px; } .ftool .sw button { cursor: pointer; border-radius: 8px; font-weight: 600; } .ft-n { margin: 6px 0 10px; font-size: 13px; }
+.ft-b { display: grid; gap: 6px; } .ft-b .btn { justify-content: center; width: 100%; box-sizing: border-box; } .ft-b .btn:disabled { opacity: .45; cursor: default; } .ft-b .btn[hidden] { display: none; }
+.ft-r { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; margin: 8px 0; font-size: 14px; } .ft-r input { grid-column: 1 / -1; width: 100%; } .ft-r select { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: 7px 8px; } .ft-k { accent-color: #ffb347; }
+.ft-t { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; } .ft-t[hidden] { display: none; }
+.shotlay { position: absolute; inset: 0; z-index: 5; cursor: crosshair; touch-action: none; background: #0005; } .shotlay.has { background: none; overflow: hidden; } .shotlay i { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 4000px #0007; box-sizing: border-box; } .shotlay i[hidden] { display: none; }
+.shotlay span { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: 10px; background: #000b; color: #fff; font-weight: 600; pointer-events: none; } .shotlay.has span { display: none; }
+@media (max-width: 760px) { .objpanel.ftool { width: auto; } }
+/* Размер на листах: лупа и виды размеров */
+.annloupe { position: fixed; left: 0; top: 0; width: 164px; height: 164px; box-sizing: border-box; border: 3px solid var(--neon); border-radius: 50%; overflow: hidden; pointer-events: none; z-index: 90; background: #fff; box-shadow: 0 6px 22px rgba(0, 0, 0, .35); } .annloupe[hidden] { display: none; }
+.annloupe > svg { position: absolute; inset: -3px; width: 164px; height: 164px; } .annloupe > svg * { fill: none; stroke: var(--neon); stroke-width: 1.1; } .annloupe:not(.snap) > svg circle { display: none; }
+.ann-meas .sc-sheet { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.annl .anndim .annlab.dl-edge { text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; } .annl .anndim .annlab.dl-mid { background: #fff; padding: 0 4px; } .annl .anndim .annlab.dl-plate { background: #fff; border-radius: 5px; box-shadow: 0 0 0 1px #0002; padding: 0 5px; }
+.annl .anndim .annlab.dl-frame { background: #fff; border: 1.3px solid var(--dc); border-radius: 2px; padding: 0 5px; } .annl .anndim .annlab.dl-fill { background: var(--dc); border-radius: 5px; padding: 0 6px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.annbar .anndst[hidden] { display: none; } .annbar .anndall { display: flex; gap: 7px; align-items: center; font-size: 13px; margin-bottom: 7px; } .annbar .anntools .dstl { grid-template-columns: repeat(2, 1fr); } .annbar .anntools .dstl button { text-align: center; padding: 5px 3px; } .annbar .anntools .dstl button.on { border-color: var(--accent); }
+.annbar .dsto label { display: grid; gap: 2px; font-size: 12px; margin-top: 6px; } .annbar .dsto select { width: 100%; }
+/* панель инструмента 3D на телефоне внизу: голос и «во весь экран» её не закрывают */
+.kapp.k-3d:has(.ftool) :is(#micBtn, #docFull, #kFull, #kSideX) { visibility: hidden; }
+/* Лист взрыв-схемы */
+.sc-body.xpl { grid-template-columns: 162mm 98mm; gap: 5mm; align-items: start; } .xp-m { height: 98mm; } .xp-l, .xp-s { min-width: 0; } .xp-r { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin-top: 2mm; }
+.xpl figure { margin: 0; text-align: center; } .xpl figcaption { font-size: 10px; line-height: 1.2; color: #222; margin-top: .6mm; } .xpl .xp-m .sc-view, .xpl figure .sc-view { width: auto !important; height: 100% !important; max-width: 100%; margin: 0 auto; }
+.xp-r figure > .sc-view, .xp-r figure > div:first-child { height: 43mm !important; } .xp-t > .sc-view { height: 36mm !important; } .xp-s .xp-t { margin-bottom: 2mm; }
+.fexp > div { display: grid; gap: 8px; } .fexp > div label { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .fexp input[type=number] { width: 84px; }
+@media (max-width: 760px) { .fexp { position: static; } .sc-tools:has(.fexp) { position: relative; } .fhid.fexp > div { left: 8px; right: 8px; width: auto; max-width: none; } }
+.objpanel.ftool { background: var(--panel); } @media (min-width: 761px) { .objpanel.ftool { top: 190px; max-height: calc(100% - 330px); overflow: auto; } }

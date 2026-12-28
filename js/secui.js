@@ -181,6 +181,7 @@ export function bindInsets(root, { save: put, act }) {
   for (const el of root.querySelectorAll('.secin')) {
     const sh = el.closest('.sc-sheet'), id = el.dataset.sid;
     if (el.hasAttribute('data-auto')) auto(el, sh);
+    el.addEventListener('tight', () => act(id, 'tight', el));
     let g = null;
     el.onpointerdown = e => { if (e.target.closest('button')) return; e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId); const r = sh.getBoundingClientRect(), b = el.getBoundingClientRect(); g = { x: e.clientX, y: e.clientY, r, l: b.left - r.left, t: b.top - r.top, w: b.width, h: b.height, sz: !!e.target.closest('.secin-r') }; };
     el.onpointermove = e => { if (!g) return; const dx = e.clientX - g.x, dy = e.clientY - g.y, pc = (v, n) => +(v / n * 100).toFixed(2);
@@ -194,11 +195,12 @@ function auto(el, sh) {
   const S = sh.getBoundingClientRect(); if (!S.width) return;
   const R = [...sh.querySelectorAll('.sc-head, .sc-sub, .sc-tabs tr, .sc-tabs h2, .sc-tabs h3, .sc-tabs h4, .sc-tabs p, .sc-view:not(.secin *), .sc-front > *, .cutcard, .pd-draw, .sc-view svg g, .sc-foot, .secin:not([data-auto])')].filter(x => x !== el && !el.contains(x)).map(x => ({ r: x.getBoundingClientRect(), w: x.matches('.sc-view') ? 0.7 : x.matches('tr') ? 3 : 1 }));
   const r0 = el.querySelector('.sc-view'); let best = null;
-  for (const wp of [34, 29, 25, 21, 18, 16]) { const hp = (S.width * wp / 100 * (r0 ? r0.offsetHeight / Math.max(1, r0.offsetWidth) : 0.75) + 16) / S.height * 100, S0 = S.width * wp * S.height * hp / 1e4;
+  for (const wp of el.classList.contains('expin') ? [38, 34, 30, 26] : [34, 29, 25, 21, 18, 16]) { const hp = (S.width * wp / 100 * (r0 ? r0.offsetHeight / Math.max(1, r0.offsetWidth) : 0.75) + 16) / S.height * 100, S0 = S.width * wp * S.height * hp / 1e4;
   for (let y = 18; y + hp <= 98; y += 2) for (let x = 2; x + wp <= 98.1; x += 4) {
     const a = S.left + S.width * x / 100, b = S.top + S.height * y / 100, c = a + S.width * wp / 100, d = b + S.height * hp / 100; let v = 0;
     for (const { r, w } of R) v += w * Math.max(0, Math.min(c, r.right) - Math.max(a, r.left)) * Math.max(0, Math.min(d, r.bottom) - Math.max(b, r.top));
     v = v / S0 + (34 - wp) * 0.006 - (x + y) * 1e-4; if (!best || v < best.v) best = { v, x, y, wp };
   } }
+  if (best && el.classList.contains('expin') && best.v > 0.4) setTimeout(() => el.dispatchEvent(new CustomEvent('tight')));   // свободного места нет — спросим про отдельный лист
   if (best) { el.style.left = best.x + '%'; el.style.top = best.y + '%'; el.style.width = best.wp + '%'; }
 }

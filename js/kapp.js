@@ -89,6 +89,8 @@ const SIDE = [
   ['cross', '#bNav', I.cross, 'Виды', 'Крестик видов'],
   ['tour', '#bTour', I.tour, 'Прогулка', 'Экскурсия'],
   ['sec', '#bSec', I.sec, 'Сечение', 'Сечение модели'],
+  ['sel', '#bSel', SVG('<path d="M4 8V4h4M16 4h4v4M4 16v4h4"/><path d="m11 11 9 3.5-4 1.5-1.5 4z"/>'), 'Выделить', 'Выделить детали или блоки'],
+  ['led', '#bLed', SVG('<path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0c-.6.5-.9 1.1-1 1.800h-5c-.1-.7-.4-1.300-1-1.800z"/>'), 'Свет', 'Подсветка: яркость и температура'],
   ['chk', '#bCheck', I.chk, 'Анализ', 'Анализ модели'],
   ['tex', '#bTex', I.tex, 'Материалы', 'Материалы: картинка и направление рисунка'],
 ];
@@ -240,6 +242,9 @@ const PANELS = {
   chk: { on: () => visible($('#chkPanel')), off: () => click('#chkPanel [data-a="x"]') },
   sec: { on: () => visible($('#secPanel')), off: () => click('#secPanel [data-a="x"]') },
   tex: { on: () => visible($('#texPanel')), off: () => click('#texPanel [data-a="x"]') },
+  sel: { on: () => visible($('#selPanel')), off: () => click('#selPanel [data-a="x"]') },
+  led: { on: () => visible($('#ledPanel')), off: () => click('#ledPanel [data-a="x"]') },
+  shot: { on: () => visible($('#shotPanel')), off: () => click('#shotPanel [data-a="x"]') },
   dim: { on: () => visible($('#dimPanel')), off: () => click('#dimClose') },
   card: { on: () => visible($('#card')), off: () => click('#card .x') },
 };
@@ -275,7 +280,7 @@ const docTab = () => [...document.querySelectorAll('[id^="tab-"]')].find(t => !t
 const in3d = () => !!H.model && visible($('#tab-3d'));
 const inDocs = () => !!H.model && !in3d() && !visible($('#home'));
 
-let lastModel = null, lastTabs = '';
+let lastModel = null, lastTabs = '', wasDocs = false;
 function sync() {
   const m = H.model, d3 = in3d(), docs = inDocs(), works = !m && !!$('#mGrid'), home = !m;
   root.classList.toggle('k-3d', d3);
@@ -306,6 +311,7 @@ function sync() {
     $('#kInfo').innerHTML = `<span>Модель: </span><b>${esc(m.name || '')}</b> · ${plural(own.length, 'деталь', 'детали', 'деталей')}${blocks > 1 ? ' · ' + plural(blocks, 'блок', 'блока', 'блоков') : ''}`;
   }
   if (!m) $('#kPill').hidden = true;
+  if (docs !== wasDocs) { wasDocs = docs; dispatchEvent(new Event('kontur-screen')); }
   if (docs) syncDocs();
   if (d3) syncBar();
   if (works) decorateWorks();
@@ -327,7 +333,7 @@ function syncBar() {
 
 // Вкладки «Сметы и Деталей»: как на эскизе — Детали, Спецификация, Сборка, Чек-лист, Бирки (+ Смета у админа, раскрой и бланки).
 function syncDocs() {
-  const list = [['parts', 'Детали'], ['spec', 'Спецификация'], ['assembly', 'Сборка'], ['check', 'Чек-лист'], ['labels', 'Бирки'], ['cut', 'Раскрой'], ['detail', 'Деталировка']];
+  const list = [['parts', 'Детали'], ['spec', 'Спецификация'], ['assembly', 'Сборка'], ['check', 'Чек-лист'], ['labels', 'Бирки'], ['cut', 'Раскрой'], ['detail', 'Деталировка'], ['glass', 'Бланк стекла'], ['mirror', 'Бланк зеркал']];
   if (H.canSmeta()) list.splice(0, 0, ['smeta', 'Смета']);
   const key = list.map(x => x[0]).join() + '|' + H.tab;
   if (key !== lastTabs) {

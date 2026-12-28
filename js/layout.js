@@ -10,6 +10,9 @@ const ITEMS = [
   { key: 'works', sel: '#wbShow', name: 'Работы' },
   { key: 'nav', sel: '#navPad', name: 'Виды и навигация' },
   { key: 'leg', sel: '#canvas .matlegend', name: 'ЛДСП / МДФ / ХДФ' },
+  { key: 'side', sel: '.kapp.k-3d #kSide', name: 'Кнопки приложения' },
+  { key: 'mic', sel: '.kapp.k-3d #micBtn', name: 'Голос' },
+  { key: 'full', sel: '.kapp.k-3d #docFull', name: 'На весь экран' },
   { key: 'cube', sel: '#canvas canvas.viewcube', name: 'Куб видов' },
 ];
 
@@ -46,7 +49,8 @@ function place(el, p) {
 
 // Применить сохранённое расположение (зовём после создания 3D: легенда и куб появляются вместе с ним).
 export function applyLayout() {
-  const pos = editing ? editing.pos : saved;
+  const pos = editing ? editing.pos : saved, off = Array.isArray(pos.off) ? pos.off : [];
+  document.querySelectorAll('#kSide [data-k]').forEach(b => b.classList.toggle('lay-off', off.includes(b.dataset.k)));
   for (const it of ITEMS) {
     const el = document.querySelector(it.sel);
     if (el) place(el, pos[it.key]);
@@ -57,7 +61,7 @@ addEventListener('resize', () => applyLayout());
 function bar() {
   const b = document.createElement('div');
   b.className = 'laybar glass';
-  b.innerHTML = `<span>Перетащите панели и кнопки мышью</span>
+  b.innerHTML = `<span>${document.documentElement.classList.contains('kapp') ? 'Перетащите панели пальцем. Нажмите кнопку в колонке, чтобы скрыть её или вернуть' : 'Перетащите панели и кнопки мышью'}</span>
     <button class="btn grad" data-a="save" disabled>Сохранить расположение</button>
     <button class="btn ghost" data-a="reset" title="Вернуть всё на свои места">Сбросить</button>
     <button class="btn ghost" data-a="cancel">Отмена</button>`;
@@ -87,16 +91,23 @@ function onDown(e) {
   if (!it) return;
   e.preventDefault(); e.stopPropagation();
   const el = document.querySelector(it.sel), r = el.getBoundingClientRect();
-  const dx = e.clientX - r.left, dy = e.clientY - r.top;
+  const dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY; let moved = false;
+  const one = it.key === 'side' && [...el.querySelectorAll('[data-k]')].find(b => { const q = b.getBoundingClientRect(); return e.clientY >= q.top && e.clientY <= q.bottom; });
   el.classList.add('lay-drag');
   const move = ev => {
-    ev.preventDefault();
+    ev.preventDefault(); if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; moved = true;
     const p = { x: (ev.clientX - dx) / innerWidth, y: (ev.clientY - dy) / innerHeight };
     editing.pos = { ...editing.pos, [it.key]: p };
     place(el, p);
     editing.bar.querySelector('[data-a=save]').disabled = false;
   };
-  const up = () => { el.classList.remove('lay-drag'); removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); };
+  const up = () => {
+    if (!moved && one) {                                   // нажатие без сдвига: скрыть кнопку колонки или вернуть
+      const k = one.dataset.k, off = Array.isArray(editing.pos.off) ? editing.pos.off : [];
+      editing.pos = { ...editing.pos, off: off.includes(k) ? off.filter(v => v !== k) : [...off, k] };
+      applyLayout(); editing.bar.querySelector('[data-a=save]').disabled = false;
+    }
+    el.classList.remove('lay-drag'); removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); };
   addEventListener('pointermove', move, true); addEventListener('pointerup', up, true);
 }
 

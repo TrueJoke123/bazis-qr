@@ -16,6 +16,7 @@ import { cutSections } from './sections.js';
 import { convexHull } from './viewer.js';
 import { cleanSec, anyOn } from './section.js';
 import { bindFrames, bindDimDel } from './sheetframe.js';
+import { expInset, expBody, gapOf, GAPS } from './explode.js';
 import { secShot, secBody, secInset, secRatio, secName, sheetSection, bindInsets, boxH, secMode, SEC_MODES } from './secui.js';
 
 const rmm = v => String(Math.round(v || 0));
@@ -252,9 +253,9 @@ function dimsSvg(shot, vb) {
     const k = 4.2, A = [a[0] + o[0] * k, a[1] + o[1] * k], B = [b[0] + o[0] * k, b[1] + o[1] * k], e = 5;
     let g = Math.atan2(B[1] - A[1], B[0] - A[0]) * 180 / Math.PI; if (g > 90.1) g -= 180; if (g <= -89.9) g += 180;
     const L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, ux = (B[0] - A[0]) / L, uy = (B[1] - A[1]) / L, tk = p => `<line x1="${n(p[0] - (ux + o[0]) * 0.6)}" y1="${n(p[1] - (uy + o[1]) * 0.6)}" x2="${n(p[0] + (ux + o[0]) * 0.6)}" y2="${n(p[1] + (uy + o[1]) * 0.6)}" class="s"/>`;
-    const nx = Math.sin(g * Math.PI / 180), ny = -Math.cos(g * Math.PI / 180), up = nx * o[0] + ny * o[1] > 0, off = up ? 0.7 : 2.6;
+    const nx = Math.sin(g * Math.PI / 180), ny = -Math.cos(g * Math.PI / 180), up = nx * o[0] + ny * o[1] > 0, fz = shot.dfs || 2.5, off = up ? 0.7 : fz + 0.1;
     const x = (A[0] + B[0]) / 2 + o[0] * off, y = (A[1] + B[1]) / 2 + o[1] * off;
-    s += `<g class="dmg" data-o="${o[0]} ${o[1]}"><line class="s ext" x1="${n(a[0])}" y1="${n(a[1])}" x2="${n(a[0] + o[0] * e)}" y2="${n(a[1] + o[1] * e)}"/><line class="s ext" x1="${n(b[0])}" y1="${n(b[1])}" x2="${n(b[0] + o[0] * e)}" y2="${n(b[1] + o[1] * e)}"/><line class="dl" x1="${n(A[0])}" y1="${n(A[1])}" x2="${n(B[0])}" y2="${n(B[1])}"/>${tk(A)}${tk(B)}<text x="${n(x)}" y="${n(y)}" font-size="2.5" transform="rotate(${n(g)} ${n(x)} ${n(y)})">${t}</text></g>`;
+    s += `<g class="dmg" data-o="${o[0]} ${o[1]}"><line class="s ext" x1="${n(a[0])}" y1="${n(a[1])}" x2="${n(a[0] + o[0] * e)}" y2="${n(a[1] + o[1] * e)}"/><line class="s ext" x1="${n(b[0])}" y1="${n(b[1])}" x2="${n(b[0] + o[0] * e)}" y2="${n(b[1] + o[1] * e)}"/><line class="dl" x1="${n(A[0])}" y1="${n(A[1])}" x2="${n(B[0])}" y2="${n(B[1])}"/>${tk(A)}${tk(B)}<text x="${n(x)}" y="${n(y)}" font-size="${fz}" transform="rotate(${n(g)} ${n(x)} ${n(y)})">${t}</text></g>`;
   }
   return s ? `<svg class="vd" viewBox="${vb}" preserveAspectRatio="none">${s}</svg>` : '';
 }
@@ -314,6 +315,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   if (!per.dir || typeof per.dir !== 'object') per.dir = {};
   if (!Array.isArray(per.del)) per.del = [];
   if (!Array.isArray(per.secs)) per.secs = [];       // сечения: { id, key (блок, '' — вся модель) | all, after, at: 'in' | 'new', s, pos }
+  if (!Array.isArray(per.exps)) per.exps = [];       // взрыв-схемы: { id, key, after, at: 'in' | 'new', gap, pos }
   if (!Array.isArray(per.extra)) per.extra = [];     // пустые листы: { id, after, title }
   if (!Array.isArray(per.order)) per.order = [];     // свой порядок листов: id подряд (и удалённых, и выключенных сейчас)
   if (!per.hideF || typeof per.hideF !== 'object') per.hideF = {};   // скрытые выноски фурнитуры: лист → названия
@@ -414,7 +416,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     for (const d of list) groups.set(d.key, { block: rb(b), drawer: true, parts: new Set(d.parts), units: units.filter(u => unitKey.get(u) === d.key) });
   }
   let total = 1, pageOf = () => 0;                  // считаются после разбивки блоков на листы и удаления
-  const sheets = [];
+  const sheets = [], XT = new Map();                 // XT — таблицы и подписи блока для листа взрыв-схемы
   let cover = [];
   const date = new Date().toLocaleDateString('ru-RU');
   const labelB = b => b === '—' ? 'Детали вне блоков' : subName.get(b) || b;
@@ -577,6 +579,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
         ${edges.size ? `<h3>Кромка без свесов</h3>
         <table class="sct"><thead><tr><th>Кромка</th><th>Длина, м</th></tr></thead><tbody>${[...edges].map(([k, e]) => `<tr><td>${esc(k)}${e.sh ? ' · ' + e.sh + ' мм' : ''}</td><td>${f3(e.len)}</td></tr>`).join('')}
           <tr class="tot"><td>Итого</td><td>${f3(edgeTot)}</td></tr></tbody></table>` : ''}`;
+    XT.set('', { tab: tA + tB, sub: () => sub, title: model.name, qr: [[meta.url, '3D-модель']], lab: m => idx.get(m.block) || '', fl: null });
     // таблиц много — общий вид отдельным листом, сводная спецификация — на следующем (две колонки)
     const tall = (...n) => n.reduce((a, k) => a + (k ? k + 2.2 : 0), 0), long = tall(all.length, mats.size, linM.size) > 33 || tall(furnRows.length, edges.size && edges.size + 1) > 33;   // не входит в две колонки — на несколько листов
     const lines = all.length + mats.size + (linM.size ? linM.size + 3 : 0) + furnRows.length + edges.size + 14;
@@ -652,6 +655,8 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     const label = title, sub = () => `${sub0()} · Габарит (Ш x В x Г): ${gab(s[0], s[1], s[2])} · Количество: 1`;
     const showP = onP(key), showF = onF(key), hid = hidOf(key), fl = showF ? fall : null;
     const qr = [[meta.block ? meta.block(rb(b)) : '', 'Блок в 3D'], [meta.build ? meta.build(rb(b)) : '', '3D-сборка блока']];
+    XT.set(key, { tab: partTbl(rows) + glueTbl + furnTbl, sub, title: label, lab: m => labN(m.n), fl: m => (fm.get(m.key) || {}).pos || null, set: new Set(own.filter(p => key === b ? bk(p) === b : parts.includes(p))),
+      qr: [[meta.inblock ? meta.inblock(rb(b)) : '', 'Блок в изделии'], [meta.block ? meta.block(rb(b)) : '', 'Блок в 3D']] });
     const ed = edited(`${label} — общий вид`) || edited(label); if (!ed) delete per.soft[key];
     const softN = new Set((per.soft[key] || []).filter(n => hid.has(n))), soft = new Set(fall.filter(o => softN.has(o.nk)).map(o => o.pos));
     const isOld = edited(`${label} — общий вид`) || edited(label), vz = dzOf('v:' + key), vt = tzOf('v:' + key), tt = tzOf('t:' + key);   // масштаб чертежа и таблиц листа и таблиц его спецификации
@@ -809,7 +814,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
     built.splice(at < 0 ? built.length : at + 1, 0, bl);
   }
   // Сечения: отдельным листом или врезкой на листе с чертежом
-  const keyOf = sh => { if (sh.sec) return sh.sec.key; if (sh.rot != null && !/^tv:/.test(sh.rot)) return sh.rot; const t = /^[fgtrc]:/.test(sh.id) ? sh.id.slice(2) : null; return t == null ? '' : ['', ...keys].filter(k => t === k || (k && (t.startsWith(k + ':') || t.startsWith(k + '~')))).sort((a, b) => b.length - a.length)[0] || ''; };
+  const keyOf = sh => { if (sh.exp) return sh.exp.key || ''; if (sh.sec) return sh.sec.key; if (sh.rot != null && !/^tv:/.test(sh.rot)) return sh.rot; const t = /^[fgtrc]:/.test(sh.id) ? sh.id.slice(2) : null; return t == null ? '' : ['', ...keys].filter(k => t === k || (k && (t.startsWith(k + ':') || t.startsWith(k + '~')))).sort((a, b) => b.length - a.length)[0] || ''; };
   const secC = (key, s, ratio, z = 1, m = '') => { const k = ['sec', key, JSON.stringify(s), ratio.toFixed(3), z, secMode(m, cfg.mode)].join('|'); if (!shotC.has(k)) { let q = null; try { q = secShot(viewer, key, s, { ratio, z, m, opts: shotOpts }); } catch (e) { console.warn('section shot', e); } shotC.set(k, q); } return shotC.get(k); };
   if (viewer && viewer.section) for (const x of per.secs) {
     if (!x || !x.id || !x.s) continue; const S = cleanSec(x.s); if (!anyOn(S)) continue; const M = x.m || cfg.sm;
@@ -822,6 +827,28 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       const at = built.findIndex(sh => sh.id === g.after), sub1 = `${g.key ? `Блок: ${esc(labelB(g.key))} · ` : ''}Габарит (Ш x В x Г): ${gab(shot.size[0], shot.size[1], shot.size[2])}`;
       built.splice(at < 0 ? built.length : at + 1, 0, { id: g.id, title: T, dk: g.id, fb: sF, sec: { ...x, key: g.key, S, z, M, ratio: sR }, f: nn => `<section class="sheet sc-sheet">${head(nn, T, sub1, meta.url, '3D-модель')}<div class="sc-body solo">${secBody(shot, z, sF.on ? sF : null)}</div>${foot(nn)}</section>` });
     }
+  }
+  // Взрыв-схемы: врезкой на листе с основным видом или отдельным листом с видами, таблицами и двумя QR
+  const xMode = cfg.mode === 'line' || cfg.mode === 'xline' ? 'line' : 'color', xIso = { ...shotOpts, open: false, tip: false, noFac: false };
+  const xpOpts = { m: (key, gap) => [98 / 162, { ...xIso, mode: xMode, explode: gap, tight: [0.84, 0.86], view: k => { const v = shotOpts.view(k); return Array.isArray(v) || /^top[RL]$/.test(v) ? v : /L$/.test(v) ? 'topL' : 'topR'; } }],
+    i: (key, gap) => [0.8, { ...xpOpts.m(key, gap)[1], tight: [0.92, 0.92] }],
+    front: () => [0.84, { ...xIso, mode: 'line', dims: true, view: () => 'front', tight: [0.92, 0.92] }], top: () => [0.84, { ...xIso, mode: 'line', dims: true, view: () => 'top', tight: [0.92, 0.92] }], side: () => [0.84, { ...xIso, mode: 'line', dims: true, view: () => 'left', tight: [0.92, 0.92] }],
+    t: key => [36 / 98, { ...xIso, mode: 'line', hw: false, view: () => 'isoR', tight: [0.9, 0.9], hl: p => (XT.get(key) || { set: new Set() }).set.has(p) }] };
+  const xpShot = (what, key, gap, vec) => { const k = ['xp', what, key, what === 'm' || what === 'i' ? gap : ''].join('|'); if (!vec && shotC.has(k)) return shotC.get(k); let s = null;
+    try { const [ratio, o] = xpOpts[what](key, gap); s = viewer.shotIso([what === 't' ? '' : key], what === 'm' ? 1600 : 900, ratio, { ...o, ...(vec ? { vec } : {}) })[0]; if (s && s.url && what === 'm') s = widen(s, 98 / 162);
+      if (s && s.dims && s.dims.length) { const q = d => Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) / (parseFloat(d.t) || 1); s = { ...s, dfs: 5, dims: s.dims.slice().sort((x, y) => q(y) - q(x)).slice(0, 2) }; } } catch (e) { console.warn('explode shot', e); }
+    if (!vec) shotC.set(k, s); return s; };
+  const xpTag = (h, what) => h.replace('<img ', `<img data-xk="${what}" `);
+  if (viewer && viewer._explodeShot) for (const x of per.exps) {
+    if (!x || !x.id || !XT.has(x.key || '')) continue; const key = x.key || '', X = XT.get(key), gap = gapOf(x.gap), host = built.find(sh => sh.id === x.after);
+    const main = w => { const s = xpShot(w, key, gap); return xpTag(viewBox(s, X.lab, w === 'i' ? null : X.fl, false, { cf: cfg.cf, cs: csOf(key), uniq }), w); };
+    if (x.at === 'in' && host) { const f0 = host.f, v = main('i'); host.f = nn => f0(nn).replace(/<\/section>\s*$/, () => expInset(v, x.id, x.pos, gap) + '</section>'); continue; }
+    let T = `${X.title} — взрыв-схема`; for (let n = 2; built.some(sh => sh.title === T); n++) T = T.replace(/( \(\d+\))?$/, ` (${n})`);
+    const cols = flow(X.tab, { col: 98, full: key ? 104 : 146 }), hd = (nn, t) => head(nn, t, `${X.sub()} · Разнос деталей ${gap} мм`, X.qr);
+    const body = () => expBody({ main: main('m'), table: cols[0] || '', thumb: key && xpTag(viewBox(xpShot('t', key)), 't'), thumbCap: 'Место блока в изделии',
+      views: [['Вид спереди', 'front'], ['Вид сверху', 'top'], ['Вид сбоку', 'side']].map(([t, w]) => [t, xpTag(viewBox(xpShot(w, key)), w)]) });
+    const html = body(), id = 'x:' + x.id, at = built.findIndex(sh => sh.id === x.after);
+    built.splice(at < 0 ? built.length : at + 1, 0, { id, title: T, exp: x, f: nn => `<section class="sheet sc-sheet">${hd(nn, T)}${html}${foot(nn)}</section>` }, ...(cols.length > 1 ? specPages(joinCols(cols.slice(1)), id + ':t', `${T}, таблицы`, hd).map(p => ({ ...p, tk: undefined })) : []));
   }
   // Свой порядок листов: новый лист, которого в нём ещё нет, встаёт после своего обычного соседа.
   const order = [...new Set(per.order)];
@@ -865,6 +892,11 @@ export function renderAssembly(root, model, viewer, meta = {}) {
   // Размеры вида спереди
   const fvBox = sh => { const k = sh.fk, d = (per.fdel[k] || []).length;
     return `<details class="fhid fvs"><summary title="Какие размеры ставить на этом виде">↕ Размеры вида${d ? ` <b>· удалено ${d}</b>` : ''}</summary><div><label>Полки <select data-fv="m">${opts(FVM, fvOf(k, 'm'))}</select></label>${FVD.map(([q, t]) => `<label class="chk"><input type="checkbox" data-fv="${q}"${fvOf(k, q) ? ' checked' : ''}> ${t}</label>`).join('')}<span class="muted">Лишний размер: нажмите на него на листе и выберите «Удалить».</span>${d ? `<button type="button" data-fv="back">↺ Вернуть удалённые (${d})</button>` : ''}${per.fv[k] ? '<button type="button" data-fv="own">↺ Как в общих настройках</button>' : ''}</div></details>`; };
+  // «Взрыв схема»: куда поставить и на сколько раздвинуть
+  const expBox = sh => { const own = sh.exp || per.exps.find(x => x.at === 'in' && x.after === sh.id), g = gapOf(own && own.gap);
+    return `<details class="fhid fexp"><summary title="Блок в разобранном виде: детали раздвинуты, номера — как в таблице">💥 Взрыв схема</summary><div><label>Просвет между деталями, мм <input type="number" data-xg min="${GAPS[0]}" max="${GAPS[1]}" step="10" value="${g}"></label>
+      ${sh.exp ? '<button type="button" data-a="xset">Применить просвет</button>' : `<button type="button" data-a="xin">${own ? 'Обновить на этом чертеже' : 'Расположить на этом чертеже'}</button><button type="button" data-a="xnew">Вывести на следующий лист</button>`}
+      ${own && !sh.exp ? '<button type="button" data-a="xdel">Убрать с этого чертежа</button>' : ''}</div></details>`; };
   const canRot = !!(viewer && viewer.camera && viewer.controls && viewer.shotIso && meta.tab);
   shown.forEach((sh, i) => {
     out.push(`<div class="sc-tools noprint" data-i="${i}"><label class="muted shno" title="Впишите другой номер — лист переедет на это место">Лист <input type="number" min="1" max="${total}" value="${i + 1}" data-no aria-label="Номер листа"> из ${total}</label>
@@ -879,6 +911,7 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       ${sh.sec ? `<label class="muted">Вид сечения <select data-sm>${opts(SEC_MODES, secMode(sh.sec.M, cfg.mode))}</select></label>` : ''}${sh.fb ? frBox(sh) : ''}${sh.dk || sh.zk != null ? scBox('dz', sh) : ''}${sh.tk ? scBox('tz', sh) : ''}
       ${sh.render ? `<button type="button" data-a="photo" title="Открыть окно рендера; готовую картинку — кнопкой «В сборочный чертёж»">📷 ${rnd.url ? 'Новый рендер' : 'Сделать рендер'}</button>` : ''}
       ${viewer && viewer.section && canRot ? `<button type="button" data-a="sec" title="Разрезать этот блок или модель по X, Y, Z и поставить сечение на этот лист или на отдельный">✂ ${sh.sec ? 'Изменить сечение' : 'Сделать сечение'}</button>` : ''}
+      ${viewer && viewer._explodeShot && XT.has(keyOf(sh)) ? expBox(sh) : ''}
       ${sh.blank ? '<button type="button" data-a="ren" title="Название листа в шапке">✎ Название</button>' : ''}
       <button type="button" data-a="blank" title="Добавить пустой лист после этого: шапка, номер и QR — как у остальных">＋ Пустой лист</button>
       <button type="button" data-a="dxf" title="Сохранить этот лист файлом DXF для AutoCAD (мм, 1:1 к листу A4). 3D-вид — контурами деталей">⬇ DXF</button>
@@ -1086,7 +1119,10 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       scrollId = o.all ? (at === 'in' ? base : sh.id) : at === 'in' ? o.after : 's:' + o.id; reuse = shotC; again();
     } });
   }
-  bindInsets(root, { save: (id, pos) => { const x = per.secs.find(o => o.id === id); if (x) { x.pos = pos; save(mkey, per); } }, act: (id, a) => {
+  bindInsets(root, { save: (id, pos) => { const x = per.secs.find(o => o.id === id) || per.exps.find(o => o.id === id); if (x) { x.pos = pos; save(mkey, per); } }, act: (id, a, el) => {
+    const ex = per.exps.find(o => o.id === id);
+    if (ex && a === 'tight') { if (confirm('На этом листе мало свободного места — взрыв-схема закроет чертёж.\n\nВынести её на следующий лист?')) a = 'new'; else { ex.pos = [el.style.left, el.style.top, el.style.width].map(parseFloat); save(mkey, per); return; } }
+    if (ex) { if (a === 'new') { ex.at = 'new'; delete ex.pos; scrollId = 'x:' + ex.id; } else { if (!confirm('Убрать взрыв-схему с листа?')) return; per.exps = per.exps.filter(o => o !== ex); } reuse = shotC; again(); return; }
     const x = per.secs.find(o => o.id === id), sh = x && shown.find(q => q.id === x.after); if (!sh) return;
     if (a === 'ed') { secEdit(sh, x); return; } if (!confirm('Убрать сечение с листа?')) return; per.secs = per.secs.filter(o => o.id !== id); hold1 = { id: sh.id, top: toolsOf(shown.indexOf(sh)).getBoundingClientRect().top }; reuse = shotC; again(); } });
   if (openO) { const o = openO; openO = null; const i = shown.findIndex(sh => sh.id === o.id); showFo(i, o.key, o.y);
@@ -1117,6 +1153,17 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       const used = new Set(built.filter(o => o.id !== sh.id).map(o => o.title));
       x.title = t.trim() || x.title; if (used.has(x.title)) x.title += ' (2)'; again(); return;
     }
+    if (/^x(in|new|set|del)$/.test(b.dataset.a)) {
+      const g = gapOf((b.closest('.fexp').querySelector('[data-xg]') || {}).value), key = keyOf(sh), mine = sh.exp || per.exps.find(x => x.at === 'in' && x.after === sh.id);
+      if (b.dataset.a === 'xdel') per.exps = per.exps.filter(x => x !== mine);
+      else if (b.dataset.a === 'xnew') { const x = { id: Date.now().toString(36), key, after: sh.id, at: 'new', gap: g }; per.exps.push(x); scrollId = 'x:' + x.id; }
+      else if (mine) mine.gap = g; else { per.exps.push({ id: Date.now().toString(36), key, after: sh.id, at: 'in', gap: g }); }
+      reuse = shotC; again(); return;
+    }
+    if (b.dataset.a === 'del' && sh.exp) {
+      if (!confirm(`Удалить лист «${sh.title}»?`)) return;
+      per.exps = per.exps.filter(x => x.id !== sh.exp.id); reuse = shotC; again(); return;
+    }
     if (b.dataset.a === 'del' && sh.blank) {
       if (!confirm(`Удалить пустой лист «${sh.title}»?`)) return;
       per.extra = per.extra.filter(o => o.id !== sh.id); again(); return;
@@ -1145,7 +1192,8 @@ export function renderAssembly(root, model, viewer, meta = {}) {
       const tv = /^tv:(\d+)$/.exec(sh.rot), zx = tv ? tvF(+tv[1]).x || big(sh.kind, zOf(+tv[1])) : sh.sx || {}, s = viewer.shotIso([tv ? '' : sh.rot], 1400, zx.ratio || KIND[sh.kind || 'old'][0], { ...(tv ? tvOpts(+tv[1]) : shotOpts), ...KIND[sh.kind || 'old'][1], ...(zx.tight ? { tight: zx.tight } : {}), vec: mode })[0];
       if (s && s.vec) vec.set(img, s.vec);
     } else if (img && sh.sec) { const s = secShot(viewer, sh.sec.key, sh.sec.S, { ratio: sh.sec.ratio, z: sh.sec.z, m: sh.sec.M, opts: shotOpts, vec: mode }); if (s && s.vec) vec.set(img, s.vec); }
-    for (const e of sec.querySelectorAll('.secin')) { const x = per.secs.find(o => o.id === e.dataset.sid), s = x && secShot(viewer, x.key || '', x.s, { ratio: 0.8, m: x.m || cfg.sm, opts: shotOpts, vec: mode }); if (s && s.vec) vec.set(e.querySelector('img'), s.vec); }
+    for (const e of sec.querySelectorAll('img[data-xk]')) { const x = sh.exp || per.exps.find(o => o.id === (e.closest('.secin') || { dataset: {} }).dataset.sid), s = x && xpShot(e.dataset.xk, x.key || '', gapOf(x.gap), mode); if (s && s.vec) vec.set(e, s.vec); }
+    for (const e of sec.querySelectorAll('.secin:not(.expin)')) { const x = per.secs.find(o => o.id === e.dataset.sid), s = x && secShot(viewer, x.key || '', x.s, { ratio: 0.8, m: x.m || cfg.sm, opts: shotOpts, vec: mode }); if (s && s.vec) vec.set(e.querySelector('img'), s.vec); }
     return vec;
   }
   async function saveDxf(sh, sec, btn) {

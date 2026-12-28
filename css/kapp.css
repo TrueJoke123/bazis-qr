@@ -152,7 +152,7 @@
 .kapp #stylePop { position: fixed !important; left: 10px !important; right: 10px !important; top: auto !important; bottom: calc(10px + env(safe-area-inset-bottom)) !important;
   width: auto !important; max-height: 75vh; overflow: auto; z-index: 210; }
 .kapp .dlg .box, .kapp #dlgBox { max-width: calc(100vw - 20px); }
-.kapp.k-3d #navPad { left: 12px !important; right: auto !important; top: auto !important; bottom: calc(var(--kb) + 104px) !important; transform: none !important; }
+.kapp.k-3d #navPad:not(.lay-moved) { left: 12px !important; right: auto !important; top: auto !important; bottom: calc(var(--kb) + 104px) !important; transform: none !important; }
 .kapp.k-3d .viewcube, .kapp.k-3d [class*="vcube"] { top: 10px !important; }
 .kapp.k-docs #kPill { display: none; }
 
@@ -195,7 +195,7 @@
 .kapp.k-3d #canvas .matlegend { left: 12px; right: auto; top: auto; bottom: calc(var(--kb) + 46px); font-size: 13px; padding: 6px 11px; }
 .kapp.k-panel #kSide, .kapp.k-panel #canvas .matlegend, .kapp.k-panel #kInfo { display: none !important; }
 .kapp.k-full #kSide, .kapp.k-full #kBar, .kapp.k-full #kInfo, .kapp.k-full #canvas .matlegend { display: none !important; }
-.kapp.k-3d #objPanel, .kapp.k-3d #dimPanel, .kapp.k-3d #chkPanel, .kapp.k-3d #texPanel, .kapp.k-3d #secPanel, .kapp.k-3d #card { left: 8px !important; right: 8px !important; top: auto !important; width: auto !important; max-width: none;
+.kapp.k-3d #objPanel, .kapp.k-3d #dimPanel, .kapp.k-3d #chkPanel, .kapp.k-3d #texPanel, .kapp.k-3d #secPanel, .kapp.k-3d .ftool, .kapp.k-3d #card { left: 8px !important; right: 8px !important; top: auto !important; width: auto !important; max-width: none;
   bottom: calc(var(--kb) + 14px) !important; max-height: min(58vh, calc(100vh - var(--kt) - var(--kb) - 110px)) !important; overflow: auto; box-sizing: border-box; }
 .kapp.k-3d.k-more .view3d .dock { bottom: calc(var(--kb) + 14px); max-width: none; box-sizing: border-box; max-height: min(62vh, calc(100vh - var(--kt) - var(--kb) - 30px)); padding: 8px; align-content: flex-start; }
 .kapp.k-3d .dock #bMore { display: none !important; }
@@ -210,7 +210,7 @@
 .kapp.k-3d .dock .grp > .gbtn { justify-content: flex-start; min-height: 42px; }
 .kapp.k-3d .dock .grp .pop { position: static; transform: none; min-width: 0; width: 100%; box-sizing: border-box; box-shadow: none; animation: none; }
 .kapp.k-3d .bnpop { position: fixed !important; left: 8px !important; right: 8px !important; top: auto !important; bottom: calc(var(--kb) + 14px) !important; transform: none !important; max-height: 58vh; overflow: auto; z-index: 59; }
-.kapp.k-3d #navPad { bottom: calc(var(--kb) + 46px) !important; left: auto !important; right: 8px !important; }
+.kapp.k-3d #navPad:not(.lay-moved) { bottom: calc(var(--kb) + 46px) !important; left: auto !important; right: 8px !important; }
 /* сканер */
 .kscan { position: fixed; inset: 0; z-index: 400; background: #000; color: #fff; }
 .kscan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -267,3 +267,4 @@
 .kapp.k-docs .annbar .anntools > button { flex: 1 1 auto; padding: 8px 9px; font-size: 13px; text-align: center; white-space: nowrap; }
 .kapp.k-docs .annbar .annpal { flex: 1 1 100%; grid-template-columns: repeat(8, 1fr); order: 1; } .kapp.k-docs .annbar .annc { width: 30px; height: 30px; aspect-ratio: auto; justify-self: center; }
 .kapp.k-docs .annbar .annsz { flex: 1 1 100%; order: 2; } .kapp.k-docs .annbar .annhint { flex: 1 1 100%; order: 3; max-height: 32px; overflow: auto; margin: 0; }
+.kapp.k-docs .annbar .anndst { flex: 1 1 100%; } .kapp.k-docs .annbar .anntools .dstl { grid-template-columns: repeat(3, 1fr); }

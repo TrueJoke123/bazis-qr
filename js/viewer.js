@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { matColor, rL, hardware } from './model.js';
+import { explodeOffsets } from './explode.js';
+import { cladLayers, cladGeo, cladMesh } from './clad.js';
 import { hwPlaced } from './hwset.js';
 import { libUrl } from './texlib.js';
 import { ViewCube } from './viewcube.js';
@@ -37,11 +39,19 @@ function matCategory(p) {
 
 // Подсветка (эмуляция LED). У панели светится ТОЛЬКО паз с именем «Подсветка…» или «LED»;
 // криволинейки, выемки и выборки — нет. Покупной светильник (лента, профиль) — по своему имени.
-const LED_RE = /подсвет|(^|[^a-z])led(?![a-z])/i;
+const LED_RE = /подсвет|рассеив|(^|[^a-z])led(?![a-z])/i, DIF_RE = /рассеив/i;
+// Деталь-рассеиватель (по имени, материалу или изделию, в котором она лежит) светится целиком
+const isDif = p => DIF_RE.test(p.name || '') || DIF_RE.test(p.mat || '') || DIF_RE.test(p.des || '') || DIF_RE.test(String(p.path || '').split(' / ').pop());
+// Цвет света по температуре, K (приближение для чёрного тела)
+function kelvin(k) {
+  const t = k / 100, c = x => Math.max(0, Math.min(255, x)) / 255;
+  return new THREE.Color().setRGB(t <= 66 ? 1 : c(329.7 * Math.pow(t - 60, -0.1332)), c(t <= 66 ? 99.47 * Math.log(t) - 161.12 : 288.12 * Math.pow(t - 60, -0.0755)), t >= 66 ? 1 : t <= 19 ? 0 : c(138.52 * Math.log(t - 10) - 305.04), THREE.SRGBColorSpace);
+}
 const LED_COLOR = 0xffe4a8; // тёплый белый
 const isGoods = p => !!p.buy || p.k === 'x';
 const ledCuts = p => (Array.isArray(p.cuts) ? p.cuts.filter(c => LED_RE.test(c)).length : 0);
 function isLed(p) {
+  if (isDif(p)) return true;
   if (!isGoods(p)) return ledCuts(p) > 0;
   return !!p.led || LED_RE.test(p.name || '') || LED_RE.test(p.mat || '') || LED_RE.test(p.des || '');
 }
@@ -249,7 +259,7 @@ export class Viewer {
         // Гнутая панель выходит за свою толщину — текстура идёт по изгибу.
         let z0 = Infinity, z1 = -Infinity;
         for (let i = 2; i < p.mesh.v.length; i += 3) { const z = p.mesh.v[i]; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-        ({ geo, edges } = surface(p.mesh.v, p.mesh.f, p.k === 'p' && z1 - z0 > Math.abs(p.t || 0) + 1));
+        ({ geo, edges } = surface(p.mesh.v, p.mesh.f, p.k === 'p' && !(p.plast && p.plast.length) && z1 - z0 > Math.abs(p.t || 0) + 1));
         geoCache.set(p.mesh, { geo, edges });
       } else {
         const shape = new THREE.Shape(p.outer.map(q => new THREE.Vector2(q[0], q[1])));
@@ -307,6 +317,12 @@ export class Viewer {
       this.root.add(outer);
       mesh.userData.item = { part: p, obj: outer, mesh, lines, base: map ? '#ffffff' : col, flat: col, map, baseOp: glass ? glassOp : 1, cat: matCategory(p), led: isLed(p), geo0: geo };
       this.items.push(mesh.userData.item);
+      if (!p.buy) for (const l of cladLayers(p)) {           // облицовка пласти — своей текстурой
+        const ci = mats[l.m], cm = texOf(ci), gr = l.o || p.grain, tall = ((ci && (ci.th || ci.ph)) || 0) >= ((ci && (ci.tw || ci.pw)) || 0), cg = cladGeo(geo, l, !!cm && (gr === 1 ? tall : gr === 2 ? !tall : false)); if (!cg) continue;
+        const pc = v => v > 0 ? Math.min(1, v > 1 ? v / 100 : v) : 0, gl = Math.max(pc(ci && ci.shine), pc(ci && ci.mir)), mr = /зеркал/i.test(l.m), tr = pc(ci && ci.tr);
+        const o = cladMesh(mesh.userData.item, cg, { map: cm, col: (ci && ci.c) || matColor(l.m), r: mr ? 0.05 : 0.8 - 0.55 * gl, m: mr ? 1 : 0, e: mr ? 2 : 0.4 + 0.5 * gl, op: tr > 0 ? Math.max(0.04, 1 - tr) : 1 });
+        g.add(o); (mesh.userData.item.clads || (mesh.userData.item.clads = [])).push(o);
+      }
     }
     // Фурнитура без своей геометрии — полупрозрачный габарит.
     const withGeo = new Set(this.model.parts.filter(p => p.buy).map(p => p.fi));
@@ -1300,7 +1316,13 @@ export class Viewer {
     for (const p of parts) { if (hide) this.hidden.add(p); else this.hidden.delete(p); }
     this.applyVisibility();
   }
-  showAll() { this.hidden.clear(); this.applyVisibility(); }
+  showAll() { this.hidden.clear(); this.onlyBox = null; this.applyVisibility(); }
+  // Оставить только эти детали; фурнитура-«кубики» вне их габарита тоже прячется.
+  showOnly(parts) {
+    const keep = new Set(parts), b = new THREE.Box3();
+    for (const it of this.items) if (keep.has(it.part)) b.union(it.box); else this.hidden.add(it.part);
+    this.onlyBox = b.isEmpty() ? null : b.expandByScalar(5); this.applyVisibility();
+  }
 
   // Цвета сцены из текущей темы сайта (светлая/тёмная).
   updateTheme() {
@@ -1346,8 +1368,15 @@ export class Viewer {
   // #10: светится только паз, а не вся деталь целиком.
   buildGlowStrips() {
     this.glowStrips = [];
+    const dif = this.items.some(i => i.led && isDif(i.part));
     for (const it of this.items.filter(i => i.led)) {
       const geo0 = it.mesh.geometry;
+      if (isDif(it.part)) {                                  // рассеиватель: светится вся его форма, в том числе гнутая
+        const m = new THREE.Mesh(geo0, new THREE.MeshBasicMaterial({ color: LED_COLOR, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+        m.visible = false; m.renderOrder = 6; it.mesh.add(m); it.glowBar = m; this.glowStrips.push(m);
+        continue;
+      }
+      if (dif && isGoods(it.part)) continue;                 // профиль при рассеивателе сам не светится
       if (!geo0.boundingBox) geo0.computeBoundingBox();
       // Панель с пазом подсветки: светятся сами грани паза (дно и стенки) по всей длине.
       const groove = isGoods(it.part) ? null : grooveGeometry(geo0, ledCuts(it.part));
@@ -1377,18 +1406,32 @@ export class Viewer {
     const leds = this.items.filter(it => it.glowBar);
     if (!this.glowLights) { this.glowLights = new THREE.Group(); this.scene.add(this.glowLights); }
     if (on && !this.glowLights.children.length && leds.length) {
-      for (const it of leds) {
-        const size = it.box.getSize(new THREE.Vector3()), d = Math.max(size.x, size.y, size.z, 50);
-        // мягкий свет на соседние детали — от самого паза, слабый, чтобы не «горела» вся панель
-        const pl = new THREE.PointLight(LED_COLOR, 0, d * 1.2, 1.4);
-        it.glowBar.updateWorldMatrix(true, false); new THREE.Box3().setFromObject(it.glowBar).getCenter(pl.position);
-        this.glowLights.add(pl);
+      // мягкий свет на соседние детали — от самого паза, слабый; у длинных полос несколько точек, всего не больше 14
+      const L = leds.map(it => { it.glowBar.updateWorldMatrix(true, false); const b = new THREE.Box3().setFromObject(it.glowBar); return { b, s: b.getSize(new THREE.Vector3()) }; });
+      for (const x of L) x.d = Math.max(x.s.x, x.s.y, x.s.z, 50);
+      L.sort((p, q) => q.d - p.d);
+      let left = 14;
+      for (const [i, x] of L.entries()) {
+        const n = Math.min(3, Math.max(1, Math.round(x.d / 700)), left - (L.length - 1 - i) > 1 ? left - (L.length - 1 - i) : 1); if (left <= 0) break;
+        for (let k = 0; k < n; k++, left--) {
+          const pl = new THREE.PointLight(LED_COLOR, 0, Math.max(x.d / n, 250) * 1.2, 1.4), ax = x.d === x.s.x ? 'x' : x.d === x.s.y ? 'y' : 'z';
+          x.b.getCenter(pl.position); pl.position[ax] = x.b.min[ax] + x.s[ax] * (k + 0.5) / n; this.glowLights.add(pl);
+        }
       }
     }
-    if (this.glowLights) for (const pl of this.glowLights.children) pl.intensity = on ? Math.max(60, pl.distance * 0.3) : 0;
+    this._glowPaint();
     this.applyVisibility();        // покажет/спрячет полоски-пазы и обновит рендер
     return leds.length;
   }
+
+  // Вид света: яркость 0,1–2 и температура, K (js/ledpanel.js)
+  setGlowLook(b, k) { this.glowLook = { b, c: kelvin(k) }; this._glowPaint(); this.render(); }
+  _glowPaint() {
+    const g = this.glowLook || { b: 1, c: new THREE.Color(LED_COLOR) };
+    for (const m of this.glowStrips || []) m.material.color.copy(g.c).multiplyScalar(0.45 + 0.55 * Math.min(1, g.b));
+    if (this.glowLights) for (const pl of this.glowLights.children) { pl.color.copy(g.c); pl.intensity = this.glow ? Math.max(60, pl.distance * 0.3) * g.b : 0; }
+  }
+  hasLed() { return !!(this.items && this.items.some(i => i.led)); }
 
   // ---------------------------------------------------------------- авторазмеры
   // Пунктирная образмерка (выносные + размерные линии дашем, подписи-спрайты в мм):
@@ -2872,10 +2915,15 @@ export class Viewer {
         this._shotFast = hw;
         fm.shot(fastIds, m === 'color' || m === 'half' ? null : hot);
       }
+      if (opts.hl) for (const it of this.items) {          // миниатюра изделия: нужный блок — цветом
+        if (it.part.buy || !opts.hl(it.part)) continue;
+        const mt = it.mesh.material; mt.color.set(0xff8a1e); mt.emissive.set(0xff8a1e); mt.emissiveIntensity = 0.55; mt.opacity = 1; mt.depthWrite = true; it.lines.material.color.set(0x7a3500);
+      }
+      if (opts.explode) this._explodeShot(opts.explode, own, !b && opts.blockOf);
       if (!grp || (!grp.drawer && !grp.sub)) box.min.y = this._legFloor(box, b || undefined);   // высота — от пола, с ножками
       // Кадр — с фурнитурой листа (опоры, петли сбоку): иначе она и её выноски уходят за рамку. Очень далёкую не считаем — деталь стала бы мелкой
-      const vbox = box.clone();
-      if (opts.fitHw && b) {
+      const vbox = opts.explode ? this._xp.box.clone() : box.clone();
+      if (opts.fitHw && b && !opts.explode) {
         const lim = box.getSize(new THREE.Vector3()).length() * 0.6, far = box.clone().expandByScalar(lim), P3 = new THREE.Vector3();
         for (const it of this.items) if (it.part.buy && it.obj.visible && it.box && !it.box.isEmpty() && far.containsBox(it.box)) vbox.union(it.box);
         if (hw) for (const u of mine) if (far.containsPoint(P3.set(...u.p))) vbox.expandByPoint(P3);
@@ -2899,13 +2947,13 @@ export class Viewer {
         this.section.set(null);
       }
       const marks = [];
-      if (b) for (const it of own) marks.push({ n: it.part.n, ...pr(it.box.getCenter(new THREE.Vector3())) });
+      if (b) for (const it of opts.explode ? own.filter(x => !this._xp.tiny.has(x)) : own) marks.push({ n: it.part.n, ...pr(it.box.getCenter(new THREE.Vector3())) });
       else {
         const bx = new Map();
         for (const it of own) { const k = opts.blockOf ? opts.blockOf(it.part) : it.part.block || '—'; if (!bx.has(k)) bx.set(k, new THREE.Box3()); bx.get(k).union(it.box); }
         for (const [k, bb] of bx) marks.push({ block: k, ...pr(bb.getCenter(new THREE.Vector3())) });
       }
-      const fmarks = b && hw ? mine.map(u => ({ key: u.name, ...pr(new THREE.Vector3(...u.p)) })) : [];
+      const fmarks = opts.explode ? (b && hw ? mine.flatMap(u => { const o = this._xp.fi.get(u.fi) || (u.hf || []).map(i => this._xp.fi.get(i)).find(Boolean); return o ? [{ key: u.name, ...pr(new THREE.Vector3(...u.p).add(o)) }] : []; }) : []) : b && hw ? mine.map(u => ({ key: u.name, ...pr(new THREE.Vector3(...u.p)) })) : [];
       const s = box.getSize(new THREE.Vector3()), xy = v => { const q = pr(v); return [q.x, q.y * ratio]; };
       // знаки открывания и «От нажатия»: только фасады, повёрнутые к зрителю
       const ops = [], shown = new Set(own), Q = new THREE.Vector3();
@@ -2925,7 +2973,7 @@ export class Viewer {
           const [p, q] = ax.filter(a => a !== k); let best = null;
           for (const a of ['min', 'max']) for (const c of ['min', 'max']) {
             const v = new THREE.Vector3(); v[p] = box[a][p]; v[q] = box[c][q];
-            v[k] = box.min[k]; const A = xy(v); v[k] = box.max[k]; const E = xy(v), mx = (A[0] + E[0]) / 2, my = (A[1] + E[1]) / 2, w = i === 1 ? -mx : my;
+            v[k] = box.min[k]; const A = xy(v); v[k] = box.max[k]; const E = xy(v), mx = (A[0] + E[0]) / 2, my = (A[1] + E[1]) / 2, w = i === 1 || Math.abs(E[0] - A[0]) < Math.abs(E[1] - A[1]) * 0.1 ? -mx : my;
             if (!best || w > best.w + 1e-6) best = { w, a: A, b: E, m: [mx, my] };
           }
           const L = Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1]); if (L < 4) return;
@@ -2935,8 +2983,9 @@ export class Viewer {
       }
       return { block: b, url, marks, fmarks, size: [s.x, s.y, s.z], ratio, vec, ops, dims, cut: cutI, ext: this._extOf(vbox), hull: this._hullOf(this.items.filter(it => it.obj.visible && it.box && !it.box.isEmpty()).map(it => it.box).concat(this.furnBoxes.visible ? this.furnBoxes.children.filter(g => g.visible).map(g => new THREE.Box3().setFromObject(g)) : []), ratio) };
     };
+    const one1 = b => { try { return one(b); } finally { this._explodeBack(); } };
     return this._withShotCanvas(size, () => {
-      try { return blocks.map(one); } finally {
+      try { return blocks.map(one1); } finally {
         this.hideFacades = keep.hf; this.showFurn = keep.sf; this.dark = keep.dark; this.realistic = keep.real; this.buildState = keep.bs; this.glow = glow;
         if (pod) pod.visible = podV; if (this.grid) this.grid.visible = gr;
         for (const g of this.furnBoxes.children) g.visible = true;
@@ -2944,6 +2993,32 @@ export class Viewer {
       }
     }, ratio);
   }
+  // Взрыв-схема для снимка: детали расходятся с просветом gap (js/explode.js), вся модель — целыми блоками.
+  // Заметная фурнитура едет с ближайшей деталью, мелкий крепёж не рисуется — он в таблице.
+  _explodeShot(gap, own, blockOf) {
+    const G = new Map(), V3 = (a) => new THREE.Vector3(...a), all = new THREE.Box3(), xp = this._xp = { keep: [], fi: new Map(), box: all };
+    const tiny = new Set(), z0 = new THREE.Vector3();    // мелочь, выгруженная деталями (крючки, заглушки), — едет с соседней деталью и без выноски
+    if (!blockOf) { for (const it of own) { it.box.getSize(z0); if (Math.max(z0.x, z0.y, z0.z) < 60) tiny.add(it); } if (tiny.size === own.length) tiny.clear(); }
+    xp.tiny = tiny;
+    for (const it of own) { if (tiny.has(it)) continue; const k = blockOf ? blockOf(it.part) : it; if (!G.has(k)) G.set(k, { l: [], b: new THREE.Box3() }); const g = G.get(k); g.l.push(it); g.b.union(it.box); }
+    const gs = [...G.values()], offs = explodeOffsets(gs.map(g => [...g.b.min.toArray(), ...g.b.max.toArray()]), gap), near = [];
+    const put = (it, o) => { xp.keep.push([it, it.box, it.bOff]); it.box = it.box.clone().translate(o); it.bOff = o; this.placeItem(it); it.obj.updateMatrixWorld(true); all.union(it.box); };
+    gs.forEach((g, i) => { const o = V3(offs[i]); for (const it of g.l) near.push([it.box, o]); for (const it of g.l) put(it, o); });
+    const s = new THREE.Vector3(), c = new THREE.Vector3();
+    for (const it of this.items) {
+      if (!(it.part.buy || tiny.has(it)) || !it.obj.visible || !it.box || it.box.isEmpty()) continue;
+      it.box.getSize(s); if (it.part.buy && Math.max(s.x, s.y, s.z) < 40) { it.obj.visible = false; continue; }
+      it.box.getCenter(c); let o = null, d = Infinity; for (const [b, q] of near) { const e = b.distanceToPoint(c); if (e < d) { d = e; o = q; } }
+      if (!o) continue; if (it.part.fi != null) xp.fi.set(it.part.fi, o); put(it, o);
+    }
+    if (!blockOf) { const fs = this.facadeSet(); if (own.some(it => !fs.has(it) && !fs.has(it.part) && !tiny.has(it))) for (const it of own) if (fs.has(it) || fs.has(it.part)) { const mt = it.mesh.material; mt.transparent = true; mt.opacity = 0.12; mt.depthWrite = false; } }
+    this.furnBoxes.visible = false; if (this.fast) this.fast.shot(new Set(), null);
+  }
+  _explodeBack() {
+    if (!this._xp) return;
+    for (const [it, b, o] of this._xp.keep.reverse()) { it.box = b; it.bOff = o; this.placeItem(it); it.obj.updateMatrixWorld(true); } this._xp = null;
+  }
+
   // Контурные линии видимых деталей текущего кадра — отрезками в долях кадра (0…100 по x и y).
   // all — все линии (как в «Прозрачном»); иначе только видимые: кадр рисуется ещё раз, каждая деталь
   // своим цветом-номером, и точка линии видна, если рядом на кадре — пиксели её же детали.
@@ -2956,7 +3031,7 @@ export class Viewer {
       const rt = new THREE.WebGLRenderTarget(W, H), keep = items.map(it => [it, it.mesh.material, it.lines.visible]);
       const vs = '#include <clipping_planes_pars_vertex>\nvoid main() { vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;\n#include <clipping_planes_vertex>\n}';
       const fs = 'uniform vec3 c;\n#include <clipping_planes_pars_fragment>\nvoid main() {\n#include <clipping_planes_fragment>\ngl_FragColor = vec4(c, 1.0); }';
-      const hide = [this.furnBoxes, this.fastMesh, this.section.g].filter(Boolean).map(o => [o, o.visible]);
+      const hide = [this.furnBoxes, this.fastMesh, this.section.g, ...items.flatMap(it => it.clads || [])].filter(Boolean).map(o => [o, o.visible]);
       try {
         items.forEach((it, i) => {
           const id = i + 1;
@@ -3029,6 +3104,30 @@ export class Viewer {
       this.render();
     }
     return url;
+  }
+
+  // Снимок части вида: a — { x, y, w, h } в долях окна (null — весь вид), long — длинная сторона картинки, px.
+  // Область рисуется сразу в нужном размере, а не вырезается из готовой картинки.
+  shotArea(a, long = 3840, { clear = false, type = 'image/png' } = {}) {
+    const r = this.renderer, cam = this.camera, old = new THREE.Vector2(); r.getSize(old);
+    const vw = this.el.clientWidth || old.x, vh = this.el.clientHeight || old.y, c = a || { x: 0, y: 0, w: 1, h: 1 }, ar = vw * c.w / (vh * c.h);
+    const top = Math.min(long, r.capabilities.maxTextureSize, r.getContext().getParameter(r.getContext().MAX_RENDERBUFFER_SIZE));
+    const W = Math.max(1, Math.round(ar >= 1 ? top : top * ar)), H = Math.max(1, Math.round(ar >= 1 ? top / ar : top)), FW = W / c.w, FH = H / c.h;
+    const pr = r.getPixelRatio(), asp = cam.aspect, bg = this.scene.background, vo = cam.view && cam.view.enabled ? { ...cam.view } : null;
+    let url;
+    try {
+      r.setPixelRatio(1); r.setSize(W, H, false); if (!cam.isOrthographicCamera) cam.aspect = vw / vh;
+      cam.setViewOffset(FW, FH, FW * c.x, FH * c.y, W, H);
+      if (this._rx) this._rxSize(W, H);
+      this._applyBg(true); if (clear) this.scene.background = null;
+      this.render(); url = r.domElement.toDataURL(type, 0.94);
+    } finally {
+      if (vo) cam.setViewOffset(vo.fullWidth, vo.fullHeight, vo.offsetX, vo.offsetY, vo.width, vo.height); else cam.clearViewOffset();
+      this._applyBg(); this.scene.background = bg;
+      r.setSize(old.x, old.y, false); r.setPixelRatio(pr); if (this._rx) this._rxSize(old.x, old.y);
+      cam.aspect = asp; cam.updateProjectionMatrix(); this.render();
+    }
+    return { url, w: W, h: H };
   }
 
   // Общая обвязка: временно переключает буфер рендера на нужный размер и восстанавливает состояние.
@@ -3486,6 +3585,7 @@ export class Viewer {
       const cm = bs || sel ? 'color' : this.colorMode;
       if (cm === 'half') { op *= 0.38; lineOp = Math.max(lineOp, it.dim ? 0.08 : 0.75); }
       if (cm === 'edges' || cm === 'wire') lineOp = it.dim ? 0.12 : 1;
+      if (it.clads) for (const o of it.clads) o.visible = cm !== 'wire';
       mt.visible = cm !== 'wire';                             // «Каркас»: грани не рисуются, но деталь выбирается щелчком
       mt.opacity = op; mt.depthWrite = mt.opacity === 1;
       const flat = cm === 'edges';
@@ -3524,7 +3624,7 @@ export class Viewer {
       }
     }
     this.furnBoxes.visible = this.buildState ? true : this.showFurn && !this.block;
-    for (const g of this.furnBoxes.children) g.visible = !this.buildState || /done|cur/.test(this.buildState.get(g) || '');
+    for (const g of this.furnBoxes.children) g.visible = this.buildState ? /done|cur/.test(this.buildState.get(g) || '') : !this.onlyBox || this.onlyBox.containsPoint(g.position);
     if (this.fast) this.fast.dirty = true;
     this._namesVis();
     this.render();
@@ -3564,7 +3664,7 @@ export class Viewer {
     cv.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
     // Двойной щелчок по двери или ящику — открыть / закрыть.
     cv.addEventListener('dblclick', e => {
-      if (this.measuring) return;
+      if (this.measuring || this.pickHook) return;
       clearTimeout(wait); wait = 0;
       const r = cv.getBoundingClientRect();
       v.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
@@ -3582,6 +3682,7 @@ export class Viewer {
       // По двери или ящику карточку показываем чуть позже: вдруг это двойное нажатие — тогда только анимация.
       clearTimeout(wait); wait = 0;
       const part = at(e), it = part && this.items.find(x => x.part === part);
+      if (this.pickHook) { this.pickHook(part); return; }
       if (!it || !it.mover) { fired = null; this.onPick(part); return; }
       if (fired && e.timeStamp - fired.t < 700 && fired.part === part) return;    // второе нажатие медленной пары — решит dblclick
       const prev = this.selected ? this.selected.part : null, t = e.timeStamp;

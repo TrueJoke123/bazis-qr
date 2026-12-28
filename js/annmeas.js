@@ -116,27 +116,53 @@ export function startMeasure({ root, sheets, vec, add, end }) {
     cur = pick(sheet, x, y, R0); dot.hidden = false; dot.className = cur.snap; dot.style.left = cur.x + '%'; dot.style.top = cur.y + '%';
     if (A) { svg.innerHTML = ln(A.x, A.y, cur.x, cur.y); const v = val(A, cur, 'a'); lab.hidden = v == null; lab.textContent = String(v).replace('.', ','); lab.style.left = cur.x + '%'; lab.style.top = cur.y + '%'; } else { svg.innerHTML = ''; lab.hidden = true; }
   };
-  const back = () => { if (B) B = null; else if (A) A = null; else return stop(); say(STEP[A ? 1 : 0]); if (ov) { ov.remove(); ov = null; } };
+  // Лупа: круглое окно над курсором (или пальцем) — тот же лист крупнее, в середине точка, куда встанет размер
+  const D = 164, Z = 4, lp = document.createElement('div'); lp.className = 'annloupe noprint'; lp.hidden = true; root.append(lp); let ls = null;
+  const loupe = (sheet, x, y, touch) => {
+    if (B || !sheet || !cur) { lp.hidden = true; return; }
+    const R = sheet.getBoundingClientRect();
+    if (ls !== sheet || lp.dataset.w !== String(Math.round(R.width))) {
+      ls = sheet; lp.dataset.w = Math.round(R.width); const c = sheet.cloneNode(true); c.querySelectorAll('.annmeas').forEach(n => n.remove()); c.setAttribute('aria-hidden', 'true');
+      const w = sheet.offsetWidth || R.width; c.style.cssText = `position:absolute;left:0;top:0;margin:0;width:${w}px;height:${sheet.offsetHeight}px;max-width:none;transform-origin:0 0;animation:none`; c.dataset.k = R.width / w;
+      lp.innerHTML = '<svg viewBox="0 0 100 100"><path d="M50 30V44M50 56V70M30 50H44M56 50H70"/><circle cx="50" cy="50" r="6"/></svg>'; lp.prepend(c);
+    }
+    const c = lp.firstChild, s = Z * +c.dataset.k, up = y - 26 - D >= 4 || touch;
+    c.style.transform = `translate(${(D / 2 - 3 - cur.x / 100 * R.width * Z).toFixed(1)}px, ${(D / 2 - 3 - cur.y / 100 * R.height * Z).toFixed(1)}px) scale(${s})`;
+    lp.style.transform = `translate(${Math.min(Math.max(x - D / 2, 4), innerWidth - D - 4).toFixed(1)}px, ${Math.max(4, up ? y - (touch ? 46 : 26) - D : y + 26).toFixed(1)}px)`;
+    lp.classList.toggle('snap', !!cur.snap); lp.hidden = false;
+  };
+  const back = () => { if (B) B = null; else if (A) A = null; else return stop(); lp.hidden = true; say(STEP[A ? 1 : 0]); if (ov) { ov.remove(); ov = null; } };
   const own = e => { const t = e.target.closest ? e.target : null, s = t && t.closest('.sc-sheet'); return s && sheets.includes(s) && !t.closest('[contenteditable], button, a, input, select') ? s : null; };
   const click = (s, x, y, R0) => {
     if (A && s !== A.s) { A = B = null; }                   // другой лист — начинаем заново
-    show(s, x, y, R0);
+    show(s, x, y, R0); lp.hidden = true;
     if (!A) A = { ...cur, s }; else if (!B) { if (Math.hypot(cur.x - A.x, cur.y - A.y) < 0.15) return; B = { ...cur, s }; }
     else { const g = place(s, x, y); A = B = null; if (ov) { ov.remove(); ov = null; } say(STEP[0]); if (g.v == null) stop(); add(s, { ...g, v: undefined, s: g.v == null ? null : String(g.v).replace('.', ',') }); return; }
     say(STEP[B ? 2 : 1]);
   };
+  let hold = 0, aim = null, skip = 0;
   const H = {
-    pointermove: e => { const s = own(e); if (!s || e.pointerType === 'touch') { if (ov && !A) { ov.remove(); ov = null; } return; } if (A && s !== A.s) return; show(s, e.clientX, e.clientY, 14); },
-    pointerdown: e => { const s = own(e); if (!s || e.button) return; down = [e.clientX, e.clientY, e.pointerType]; e.stopPropagation(); if (e.pointerType === 'mouse') e.preventDefault(); },
-    click: e => { const s = own(e); if (!s) return; e.stopPropagation(); e.preventDefault(); if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12) return; click(s, e.clientX, e.clientY, down && down[2] === 'touch' ? 26 : 14); },
+    pointermove: e => {
+      const s = own(e); if (hold && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 10) { clearTimeout(hold); hold = 0; }
+      if (aim) { if (!A || aim === A.s) { show(aim, e.clientX, e.clientY, 16); loupe(aim, e.clientX, e.clientY, true); } return; }
+      if (e.pointerType !== 'touch' && !s) lp.hidden = true;
+      if (!s || e.pointerType === 'touch') { if (ov && !A) { ov.remove(); ov = null; } return; } if (A && s !== A.s) { lp.hidden = true; return; } show(s, e.clientX, e.clientY, 14); loupe(s, e.clientX, e.clientY); },
+    pointerdown: e => { const s = own(e); if (!s || e.button) return; down = [e.clientX, e.clientY, e.pointerType]; e.stopPropagation(); if (e.pointerType === 'mouse') e.preventDefault();
+      // палец: задержали — появляется лупа, ведём, отпустили — точка поставлена. Короткое нажатие ставит точку сразу.
+      else { clearTimeout(hold); const x = e.clientX, y = e.clientY; hold = setTimeout(() => { hold = 0; if (!live || A && s !== A.s) return; aim = s; if (navigator.vibrate) navigator.vibrate(12); show(s, x, y, 16); loupe(s, x, y, true); }, 260); } },
+    pointerup: e => { clearTimeout(hold); hold = 0; if (!aim) return; const s = aim; aim = null; lp.hidden = true; e.stopPropagation(); skip = Date.now(); click(s, e.clientX, e.clientY, 16); },
+    pointercancel: () => { clearTimeout(hold); hold = 0; aim = null; lp.hidden = true; },
+    touchmove: e => { if (aim && e.cancelable) { e.preventDefault(); e.stopPropagation(); } },
+    contextmenu: e => { if (aim || own(e) && down && down[2] === 'touch') e.preventDefault(); },
+    click: e => { const s = own(e); if (!s) return; e.stopPropagation(); e.preventDefault(); if (Date.now() - skip < 500) return; if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12) return; click(s, e.clientX, e.clientY, down && down[2] === 'touch' ? 26 : 14); },
     dblclick: e => { if (own(e)) { e.stopPropagation(); e.preventDefault(); } },
     touchstart: e => { if (own(e) && e.touches.length === 1) e.stopPropagation(); },
     keydown: e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); back(); } },
-    resize: () => cache.clear(), scroll: () => {}
+    resize: () => { cache.clear(); ls = null; }, scroll: () => { if (!aim) lp.hidden = true; }
   };
   for (const k in H) addEventListener(k, H[k], { capture: true, passive: k === 'touchstart' });
   const ro = window.ResizeObserver && new ResizeObserver(() => { if (!root.isConnected) stop(); }); if (ro) ro.observe(root);
-  function stop() { if (!live) return; live = false; for (const k in H) removeEventListener(k, H[k], true); if (ro) ro.disconnect(); if (ov) ov.remove(); tip.remove(); root.classList.remove('ann-meas'); end(); }
+  function stop() { if (!live) return; live = false; for (const k in H) removeEventListener(k, H[k], true); if (ro) ro.disconnect(); if (ov) ov.remove(); clearTimeout(hold); lp.remove(); tip.remove(); root.classList.remove('ann-meas'); end(); }
   tip.querySelector('button').onclick = stop;
   return { stop };
 }
