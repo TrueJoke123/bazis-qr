@@ -919,7 +919,7 @@ function coopEdit() {
 // ---------------------------------------------------------------- «Скачать программы»: добавляют админы, скачивают все (schema7.sql)
 const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
 // Приложение для Android (исходник — «Desktop\\Клод\\Проекты\\KONTUR Android», файл кладёт его build.py).
-const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.3</span><span class="sp"></span></div>
+const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.4</span><span class="sp"></span></div>
   <p>Приложение для телефона: «Мои работы», 3D, смета и детали в мобильном виде; загрузка файлов моделей прямо с телефона (.json KONTUR, .dae, .obj, .glb), «Открыть с помощью» из Telegram и WhatsApp, сохранение PDF в «Загрузки». После скачивания откройте файл и разрешите установку из этого источника.</p>
   <div class="sacts"><a class="btn sm grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать .apk</span></a><span class="sp"></span></div></div>`;
 // Новогоднее оформление: кнопка на главной и выключатель в «Оформлении» — одна настройка (bqr-ny); вне сезона кнопки нет
@@ -4415,7 +4415,7 @@ if (KAPP) {
     showTab, loadWorks: async () => { if (!me) return false; await worksBar({ owner: me.id, id: params.get('id') || '' }, 1); return !!$('#wbList').children.length; }, saveAnyFile, fileDialog, devicesDialog, toast, store, dialog, closeDialog, isAdmin, canSmeta, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
   })).catch(e => console.warn('kapp', e));
 }
-initVoice({ app: KAPP, get viewer() { return model && viewer; }, get tab() { return current; }, get me() { return me; }, get client() { return CLIENT; }, canSmeta, showTab, setFull, isFull, setTheme, setFac: k => facSet(k), openBtn, dialog, closeDialog, toast });
+initVoice({ app: KAPP, update: () => import('./kapp.js').then(m => m.checkUpdate(true)), get viewer() { return model && viewer; }, get tab() { return current; }, get me() { return me; }, get client() { return CLIENT; }, canSmeta, showTab, setFull, isFull, setTheme, setFac: k => facSet(k), openBtn, dialog, closeDialog, toast });
 { const h = document.querySelector('header.top'); if (h && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--hdr', Math.round(h.offsetHeight) + 'px')).observe(h); }   // шапка бывает в два ряда — кнопки листов ниже неё
 (async function init() {
   await refreshMe();

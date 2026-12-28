@@ -1,10 +1,12 @@
 // Голосовое управление: кнопка «Микрофон» → одна фраза → действие. Распознаёт сам браузер (Chrome, Edge, Safari)
-// или телефон (мост KonturAndroid.listen в приложении 1.0.2+). Удалять и отправлять голосом намеренно нельзя.
+// или телефон (мост KonturAndroid.listen в приложении 1.0.2+). Huawei без службы речи Google — строка команды: в неё диктуют микрофоном клавиатуры. Удалять и отправлять голосом намеренно нельзя.
 const $ = s => document.querySelector(s);
 const KA = () => window.KonturAndroid;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M9 21h6"/></svg>';
 const inApp = /KONTURApp/.test(navigator.userAgent), native = () => !!(KA() && KA().canListen);
+// Huawei: по User-Agent (Build/HUAWEI…) или по марке от приложения 1.0.4+. Только там голос заменяет строка команды
+const huawei = () => { if (/huawei/i.test(navigator.userAgent)) return true; try { return /huawei/i.test(KA().brand()); } catch { return false; } };
 export const canVoice = () => inApp || (!!SR && isSecureContext);
 
 export const norm = t => ' ' + String(t || '').toLowerCase().replace(/ё/g, 'е').replace(/три\s*(дэ|де|д)(?![а-я])|3\s*(д|d)(?![а-яa-z])/g, '3d').replace(/[^а-яa-z0-9 -]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
@@ -65,9 +67,18 @@ export function initVoice(H) {
   // на сайте — в шапке рядом с меню, в приложении — над нижней панелью справа (в его шапке места нет)
   if (H.app) { btn.className = 'noprint'; document.body.append(btn); } else $('#menuBtn').before(btn);
   const box = document.createElement('div'); box.id = 'voiceBox'; box.className = 'glass noprint'; box.hidden = true; box.setAttribute('role', 'status'); box.setAttribute('aria-live', 'polite'); document.body.append(box);
-  let rec = null, live = false, timer = 0, done = false;
+  let rec = null, live = false, timer = 0, done = false, mute = 0, asked = false;
+  const NOSR = 'bqr-voice-type', mem = v => { try { if (v === undefined) return localStorage.getItem(NOSR) === '1'; if (v) localStorage.setItem(NOSR, '1'); else localStorage.removeItem(NOSR); } catch { /* ok */ } return false; };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const show = (big, small = '', ms = 0) => { clearTimeout(timer); box.innerHTML = `<span class="vb-m">${MIC}</span><span class="vb-t"><b>${esc(big)}</b><small>${esc(small)}</small></span><button type="button" data-v="help">Команды</button><button type="button" data-v="x" aria-label="Закрыть">✕</button>`; box.classList.toggle('live', live); box.hidden = false; if (ms) timer = setTimeout(() => { box.hidden = true; }, ms); };
+  // Строка команды: продиктовать микрофоном на клавиатуре или напечатать
+  const type = why => {
+    clearTimeout(timer); box.classList.remove('live');
+    box.innerHTML = `<form class="vb-f"><small>${esc(why)}</small><input type="text" enterkeyhint="go" autocomplete="off" maxlength="120" placeholder="Например: открой фасады" aria-label="Команда"><div><button type="submit" class="go">Выполнить</button><button type="button" data-v="help">Команды</button><button type="button" data-v="mic">${MIC}Ещё раз</button><button type="button" data-v="x" aria-label="Закрыть">✕</button></div></form>`;
+    box.hidden = false; const f = box.firstChild, i = f.querySelector('input'); i.focus();
+    f.onsubmit = e => { e.preventDefault(); const t = i.value.trim(); if (!t) return i.focus(); i.blur(); run(t); };
+  };
+  const SAY = 'Нажмите микрофон на клавиатуре и скажите команду. Можно и напечатать.';
   const help = () => { box.hidden = true; H.dialog(`<h2>Голосовые команды</h2><p class="muted">Нажмите на микрофон и скажите одну команду обычными словами. Нажать на команду ниже — выполнить её.</p>${HELP.map(([h, l]) => `<h3>${h}</h3><div class="vh">${l.map(x => `<button type="button" class="btn sm ghost">${x}</button>`).join('')}</div>`).join('')}<p class="muted small">Удалять и отправлять голосом нельзя. Речь распознаёт браузер или телефон (обычно через интернет), сайт её не записывает.</p>`, b => b.querySelectorAll('.vh button').forEach(x => x.onclick = () => { H.closeDialog(); run(x.textContent); })); };
   const ready = s => { const b = $(s); return b && !b.hidden && !b.disabled ? b : null; };
   function act(c) {                                        // '' — получилось, иначе причина
@@ -106,23 +117,24 @@ export function initVoice(H) {
     const say = c.do === 'find' ? 'Ищу: ' + c.arg.raw : c.say; let bad = ''; try { bad = act(c); } catch (e) { console.warn('voice', e); bad = 'Не получилось'; }
     show(bad || '✓ ' + say, '«' + text + '»', bad ? 5000 : 2600);
   }
-  const ERR = { mic: 'Разрешите микрофон: настройки телефона → Приложения → KONTUR → Разрешения', 'not-allowed': 'Разрешите микрофон для сайта в настройках браузера', 'service-not-allowed': 'Распознавание речи выключено в этом браузере', 'audio-capture': 'Микрофон не найден', network: 'Для распознавания нужен интернет', 'no-speech': 'Ничего не услышал. Нажмите микрофон ещё раз', app: 'На телефоне нет распознавания речи. Установите или включите приложение Google' };
-  const end = () => { live = false; rec = null; btn.classList.remove('on'); box.classList.remove('live'); };
-  const heard = (text, final) => { if (done) return; if (final) { done = true; end(); run(text); } else show(text || 'Слушаю…', 'Говорите команду'); };
-  const fail = k => { if (done) return; done = true; end(); if (k === 'aborted') { box.hidden = true; return; } show(ERR[k] || 'Не получилось распознать речь', '', 6000); };
+  const ERR = { mic: 'Разрешите микрофон: настройки телефона → Приложения → KONTUR → Разрешения', 'not-allowed': 'Разрешите микрофон для сайта в настройках браузера', 'service-not-allowed': 'Распознавание речи выключено в этом браузере', 'audio-capture': 'Микрофон не найден', network: 'Для распознавания нужен интернет', 'no-speech': 'Ничего не услышал. Нажмите микрофон ещё раз', app: 'На телефоне нет распознавания речи. Установите или включите приложение Google', lang: 'Служба речи телефона не знает русский язык', busy: 'Микрофон занят другим приложением' };
+  const end = () => { clearTimeout(mute); live = false; rec = null; btn.classList.remove('on'); box.classList.remove('live'); };
+  const heard = (text, final) => { if (done) return; clearTimeout(mute); if (final) { done = true; end(); mem(false); run(text); } else show(text || 'Слушаю…', 'Говорите команду'); };
+  const fail = k => { if (done) return; done = true; end(); if (k === 'aborted') { box.hidden = true; return; } if (inApp && huawei() && !/^(mic|network|no-speech|busy)$/.test(k)) { if (k === 'app' || k === 'lang') mem(true); return type(({ app: 'В телефоне нет службы распознавания речи', lang: ERR.lang }[k] || 'Служба речи телефона не ответила') + '. ' + SAY); } show(ERR[k] || 'Не получилось распознать речь', '', 6000); };
   window.konturVoice = (type, text) => { if (!live) return; if (type === 'part') heard(text, false); else if (type === 'final') heard(text, true); else fail(text); };
   function stop() { if (!live) return; if (native()) { try { KA().stopListen(); } catch { /* */ } fail('aborted'); } else if (rec) { const r = rec; fail('aborted'); try { r.abort(); } catch { /* */ } } }
-  function start() {
-    if (inApp && !native()) return H.toast('Голосовое управление есть в новой версии приложения: «Профиль → Проверить обновление»', 5000);
+  function start(again) {
+    if (inApp && !native()) { if (!huawei()) return H.toast('Голосовое управление есть в новой версии приложения: «Профиль → Проверить обновление»', 5000); if (asked || !H.update) return type('В вашей версии приложения голоса нет, обновите её: «Профиль → Проверить обновление». ' + SAY); asked = true; return H.update(); }
+    if (inApp && huawei() && !again && mem()) return type(SAY);
     done = false; live = true; btn.classList.add('on'); show('Слушаю…', 'Например: «открой фасады», «вид спереди», «найди кухню»');
-    if (native()) { try { KA().listen(); } catch { fail('app'); } return; }
+    if (native()) { mute = setTimeout(() => { if (!live || document.hidden) return; try { KA().stopListen(); } catch { /* */ } fail('other'); }, 20000); try { KA().listen(); } catch { fail('app'); } return; }
     const r = rec = new SR(); r.lang = 'ru-RU'; r.interimResults = true; r.maxAlternatives = 3; r.continuous = false; let last = '';
     r.onresult = e => { if (rec !== r) return; const x = e.results[e.results.length - 1], alt = [...x].map(a => a.transcript.trim()); last = alt[0] || last; heard(x.isFinal ? alt.find(a => parse(a)) || alt[0] : alt[0], x.isFinal); };
     r.onerror = e => { if (rec === r) fail(e.error); }; r.onend = () => { if (rec === r) { if (last) heard(last, true); else fail('no-speech'); } };
     try { r.start(); } catch { fail('service-not-allowed'); }
   }
   btn.onclick = () => live ? stop() : start();
-  box.onclick = e => { const k = e.target.closest('[data-v]'); if (!k) return; stop(); box.hidden = true; if (k.dataset.v === 'help') help(); };
+  box.onclick = e => { const k = e.target.closest('[data-v]'); if (!k) return; stop(); box.hidden = true; if (k.dataset.v === 'mic') return start(true); if (k.dataset.v === 'help') help(); };
   addEventListener('keydown', e => { if (e.key === 'Escape' && live) { e.stopPropagation(); stop(); } }, true);
   document.addEventListener('visibilitychange', () => { if (document.hidden && !native()) stop(); });
 }
