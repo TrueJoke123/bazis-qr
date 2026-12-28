@@ -1,6 +1,6 @@
 /* Мобильный вид Android-приложения KONTUR (js/kapp.js). Всё под .kapp — на обычный сайт не влияет.
    Цвета, шрифт, неон — переменные из app.css (тема и неон меняются в «Профиль → Оформление»). */
-#kTop, #kTabs, #kSide, #kInfo, #kBar, #kFoot, #kNav, .pchk { display: none; }
+#kTop, #kTabs, #kSide, #kFree, #kInfo, #kBar, #kFoot, #kNav, .pchk { display: none; }
 .kapp { --kt: calc(58px + env(safe-area-inset-top)); --kb: calc(70px + env(safe-area-inset-bottom)); --kacc: var(--neon); }
 .kapp[data-neon="off"] { --kacc: var(--accent); }
 .kapp header.top, .kapp #tabs, .kapp #tabMenu, .kapp .wabtn, .kapp #wabtn, .kapp #tgbtn, .kapp #maxbtn { display: none !important; }
@@ -40,6 +40,10 @@
 .kapp .kside button { width: 54px; height: 50px; padding: 0; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer;
   background: var(--glass); border: 1px solid var(--glass-line); color: var(--ink); backdrop-filter: blur(10px); box-shadow: var(--shadow); }
 .kapp .kside button svg { width: 24px; height: 24px; }
+/* кнопки колонки, переставленные по одной, и кнопка под пальцем (js/layout.js) */
+.kapp.k-3d #kFree { display: block; position: fixed; inset: 0; z-index: 57; pointer-events: none; } .kapp #kFree button { position: absolute; pointer-events: auto; }
+.kapp .kside button { touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } .kapp .kside button.lay-from { opacity: .25; }
+.kapp .lay-ghost { position: fixed; inset: 0; z-index: 90; pointer-events: none; } .kapp .lay-ghost button { position: absolute; transform: scale(1.12); border-color: var(--kacc); }
 .kapp .kside button[hidden] { display: none; }
 /* кнопок до десяти: на невысоком экране ниже и плотнее, на совсем низком столбик листается */
 @media (max-height: 640px) { .kapp.k-3d #kSide { max-height: calc(100vh - var(--kt) - var(--kb) - 74px); overflow-y: auto; scrollbar-width: none; } }
@@ -193,8 +197,8 @@
 .kapp .toast { z-index: 260; }
 /* 3D */
 .kapp.k-3d #canvas .matlegend { left: 12px; right: auto; top: auto; bottom: calc(var(--kb) + 46px); font-size: 13px; padding: 6px 11px; }
-.kapp.k-panel #kSide, .kapp.k-panel #canvas .matlegend, .kapp.k-panel #kInfo { display: none !important; }
-.kapp.k-full #kSide, .kapp.k-full #kBar, .kapp.k-full #kInfo, .kapp.k-full #canvas .matlegend { display: none !important; }
+.kapp.k-panel #kSide, .kapp.k-panel #kFree, .kapp.k-panel #canvas .matlegend, .kapp.k-panel #kInfo { display: none !important; }
+.kapp.k-full #kSide, .kapp.k-full #kFree, .kapp.k-full #kBar, .kapp.k-full #kInfo, .kapp.k-full #canvas .matlegend { display: none !important; }
 .kapp.k-3d #objPanel, .kapp.k-3d #dimPanel, .kapp.k-3d #chkPanel, .kapp.k-3d #texPanel, .kapp.k-3d #secPanel, .kapp.k-3d .ftool, .kapp.k-3d #card { left: 8px !important; right: 8px !important; top: auto !important; width: auto !important; max-width: none;
   bottom: calc(var(--kb) + 14px) !important; max-height: min(58vh, calc(100vh - var(--kt) - var(--kb) - 110px)) !important; overflow: auto; box-sizing: border-box; }
 .kapp.k-3d.k-more .view3d .dock { bottom: calc(var(--kb) + 14px); max-width: none; box-sizing: border-box; max-height: min(62vh, calc(100vh - var(--kt) - var(--kb) - 30px)); padding: 8px; align-content: flex-start; }

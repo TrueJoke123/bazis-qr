@@ -6,6 +6,7 @@ import * as api from './backend.js';
 import { getLang, setLang, LANGS } from './i18n.js';
 import { redrawTicker } from './ticker.js';
 import { openScanner } from './qrscan.js';
+import { initSideDrag } from './layout.js';
 const $ = s => document.querySelector(s);
 const root = document.documentElement;
 const SVG = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
@@ -80,7 +81,6 @@ export function start(hooks) {
 // Левый столбик в 3D: ключ, кнопка сайта, значок, подпись, полное название
 const SIDE = [
   ['open', '#bOpen', I.door, 'Открыть', 'Открыть двери и ящики'],
-  ['ruler', '#bRuler', I.ruler, 'Линейка', 'Линейка'],
   ['fac', '#bFacadeTop', I.fac, 'Фасады', 'Скрыть фасады'],
   ['names', '#bNames', I.names, 'Блоки', 'Наименование блоков'],
   ['pos', '#bPos', I.pos, 'Позиции', 'Номера позиций деталей'],
@@ -139,11 +139,12 @@ function build() {
   const side = document.createElement('div'); side.id = 'kSide'; side.className = 'kside';
   side.innerHTML = SIDE.map(([k, sel, ic, n, full]) => `<button data-k="${k}" data-for="${sel.slice(1)}" aria-label="${full}">${ic}<i>${n}</i></button>`).join('');
   document.body.appendChild(side);
-  side.onclick = e => {
+  const free = document.createElement('div'); free.id = 'kFree'; free.className = 'kside'; document.body.appendChild(free);   // кнопки, переставленные по одной (js/layout.js)
+  initSideDrag(side, free);
+  side.onclick = free.onclick = e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
     const k = b.dataset.k, s = SIDE.find(x => x[0] === k);
     click(s[1]);
-    if (k === 'ruler') H.toast(H.viewer && H.viewer.measuring ? 'Линейка: нажмите две точки на модели' : 'Линейка выключена');
     syncBar();
   };
 
@@ -325,9 +326,9 @@ function syncBar() {
   set('more', root.classList.contains('k-more'));
   { const b = document.querySelector('#kBar [data-b="render"]'), t = $('#bRender'); if (b) b.classList.toggle('koff', !t || t.hidden); }
   for (const [k, sel] of SIDE) {               // кнопка сайта скрыта (например, у клиента) — нет её и здесь
-    const b = document.querySelector(`#kSide [data-k="${k}"]`), t = $(sel); if (!b) continue;
+    const b = document.querySelector(`.kside [data-k="${k}"]`), t = $(sel); if (!b) continue;
     b.hidden = !t || t.hidden;
-    b.classList.toggle('on', k === 'ruler' ? !!(H.viewer && H.viewer.measuring) : !!t && t.classList.contains('on'));
+    b.classList.toggle('on', !!t && t.classList.contains('on'));
   }
 }
 

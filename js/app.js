@@ -2656,7 +2656,7 @@ function popMenu(btn, title, items, act) {
   let pop = document.querySelector(`.bnpop[data-for="${btn.id}"]`); if (pop) pop.remove();
   pop = document.createElement('div'); pop.className = 'bnpop pmenu glass'; pop.dataset.for = btn.id; pop.hidden = true; pop.setAttribute('role', 'menu'); document.body.appendChild(pop);
   const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', key, true); };
-  const out = e => { if (!pop.contains(e.target) && !btn.contains(e.target) && !e.target.closest(`#kSide [data-for="${btn.id}"]`)) close(); };
+  const out = e => { if (!pop.contains(e.target) && !btn.contains(e.target) && !e.target.closest(`.kside [data-for="${btn.id}"]`)) close(); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); btn.focus(); } };
   const draw = () => { pop.innerHTML = `<b>${title}</b>` + items().filter(Boolean).map(([k, t, on, n]) => `<button type="button" role="menuitemcheckbox" aria-checked="${!!on}" data-k="${k}" class="${on ? 'on' : ''}${k ? '' : ' back'}"${n ? '' : ' disabled title="В этой модели таких нет"'}><span>${t}</span>${on ? '<i>✓</i>' : ''}</button>`).join(''); };
   btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-expanded', 'false');

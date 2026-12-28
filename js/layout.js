@@ -50,7 +50,8 @@ function place(el, p) {
 // Применить сохранённое расположение (зовём после создания 3D: легенда и куб появляются вместе с ним).
 export function applyLayout() {
   const pos = editing ? editing.pos : saved, off = Array.isArray(pos.off) ? pos.off : [];
-  document.querySelectorAll('#kSide [data-k]').forEach(b => b.classList.toggle('lay-off', off.includes(b.dataset.k)));
+  document.querySelectorAll('.kside [data-k]').forEach(b => b.classList.toggle('lay-off', off.includes(b.dataset.k)));
+  placeSide(pos);
   for (const it of ITEMS) {
     const el = document.querySelector(it.sel);
     if (el) place(el, pos[it.key]);
@@ -58,10 +59,88 @@ export function applyLayout() {
 }
 addEventListener('resize', () => applyLayout());
 
+// Кнопки левой колонки приложения по одной: pos.one[ключ] = место на экране (доли свободного поля между шапкой и нижней
+// панелью), pos.ord — свой порядок в колонке. Переставленные лежат в #kFree, остальные — в #kSide.
+let sideKeys = [];
+const field = r => {                                        // где кнопке можно стоять
+  const a = document.querySelector('#kTop'), b = document.querySelector('#kBar'), t = a && a.getBoundingClientRect(), n = b && b.getBoundingClientRect();
+  const y0 = (t && t.height ? t.bottom : 0) + 4, y1 = (n && n.height ? n.top : innerHeight) - 4;
+  return { x0: 4, y0, w: Math.max(1, innerWidth - 8 - r.width), h: Math.max(1, y1 - y0 - r.height) };
+};
+function placeSide(pos) {
+  const side = document.querySelector('#kSide'), free = document.querySelector('#kFree'); if (!side || !free) return;
+  const one = pos.one || {}, ord = Array.isArray(pos.ord) ? pos.ord : [], keys = [...ord.filter(k => sideKeys.includes(k)), ...sideKeys.filter(k => !ord.includes(k))];
+  let prev = null;
+  for (const k of keys) {
+    const b = document.querySelector(`.kside [data-k="${k}"]`), p = one[k]; if (!b) continue;
+    if (p) {
+      if (b.parentElement !== free) free.append(b);
+      const r = { width: b.offsetWidth || 54, height: b.offsetHeight || 46 }, f = field(r);
+      b.style.left = f.x0 + clamp(p.x, 0, 1) * f.w + 'px'; b.style.top = f.y0 + clamp(p.y, 0, 1) * f.h + 'px';
+    } else {
+      b.style.left = b.style.top = '';
+      const next = prev ? prev.nextElementSibling : side.firstElementChild;
+      if (next !== b) side.insertBefore(b, next);
+      prev = b;
+    }
+  }
+}
+// Подержать палец на кнопке и тянуть: в любое место экрана — останется там, обратно на колонку — встанет в неё между соседями.
+export function initSideDrag(side, free) {
+  sideKeys = [...side.querySelectorAll('[data-k]')].map(b => b.dataset.k);
+  let d = null, skip = 0;
+  const drop = ok => {
+    if (!d) return; const c = d; d = null; clearTimeout(c.t);
+    removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', cancel, true);
+    if (!c.ghost) return;
+    skip = Date.now() + 400; const g = c.ghost.getBoundingClientRect(); c.box.remove(); c.b.classList.remove('lay-from');
+    if (!ok || !c.moved) return;
+    const k = c.b.dataset.k, one = { ...(saved.one || {}) }, s = side.getBoundingClientRect(), cx = g.left + g.width / 2, cy = g.top + g.height / 2;
+    let ord = saved.ord;
+    if (s.height && cx > s.left - 6 && cx < s.right + 6 && cy > s.top - g.height && cy < s.bottom + g.height) {
+      delete one[k];
+      const rest = [...side.querySelectorAll('[data-k]')].filter(b => b !== c.b), at = rest.find(b => { const q = b.getBoundingClientRect(); return q.height && cy < q.top + q.height / 2; });
+      const list = rest.map(b => b.dataset.k); list.splice(at ? rest.indexOf(at) : list.length, 0, k);
+      ord = [...list, ...sideKeys.filter(v => !list.includes(v))];
+    } else { const f = field(g); one[k] = { x: clamp((g.left - f.x0) / f.w, 0, 1), y: clamp((g.top - f.y0) / f.h, 0, 1) }; }
+    saved = { ...saved, one, ...(ord ? { ord } : {}) }; save(saved); applyLayout();
+  };
+  const put = e => { const f = field(d.r); d.ghost.style.left = clamp(e.clientX - d.dx, f.x0, f.x0 + f.w) + 'px'; d.ghost.style.top = clamp(e.clientY - d.dy, f.y0, f.y0 + f.h) + 'px'; };
+  const move = e => {
+    if (!d || e.pointerId !== d.id) return;
+    const far = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+    if (!d.ghost) { if (far > 10) drop(false); return; }      // повёл раньше срока — это прокрутка колонки
+    e.preventDefault(); if (far > 6) d.moved = true; if (d.moved) put(e);
+  };
+  const up = e => { if (d && e.pointerId === d.id) drop(true); }, cancel = e => { if (d && e.pointerId === d.id) drop(false); };
+  const down = e => {
+    const b = e.target.closest('[data-k]'); if (!b || editing || e.button > 0) return;
+    if (d) return drop(false);                                // второй палец — отмена
+    const r = b.getBoundingClientRect();
+    d = { b, r, id: e.pointerId, x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, ghost: null, moved: false };
+    d.t = setTimeout(() => {
+      if (!d) return;
+      const box = document.createElement('div'); box.className = 'kside lay-ghost'; const g = b.cloneNode(true); box.append(g); document.body.append(box);
+      Object.assign(g.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      g.removeAttribute('data-k'); g.removeAttribute('data-for'); d.ghost = g; d.box = box; b.classList.add('lay-from');
+      try { if (navigator.vibrate) navigator.vibrate(15); } catch { /* нет вибрации */ }
+    }, 420);
+    addEventListener('pointermove', move, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', cancel, true);
+  };
+  for (const el of [side, free]) {
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('touchmove', e => { if (d && d.ghost) e.preventDefault(); }, { passive: false });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('click', e => { if (Date.now() < skip) { e.preventDefault(); e.stopPropagation(); } }, true);
+  }
+  applyLayout();
+  if (window.ResizeObserver) new ResizeObserver(() => { if (free.offsetWidth) placeSide(editing ? editing.pos : saved); }).observe(free);   // колонка снова показана: места — по нынешним панелям
+}
+
 function bar() {
   const b = document.createElement('div');
   b.className = 'laybar glass';
-  b.innerHTML = `<span>${document.documentElement.classList.contains('kapp') ? 'Перетащите панели пальцем. Нажмите кнопку в колонке, чтобы скрыть её или вернуть' : 'Перетащите панели и кнопки мышью'}</span>
+  b.innerHTML = `<span>${document.documentElement.classList.contains('kapp') ? 'Перетащите панели пальцем. Нажмите кнопку в колонке, чтобы скрыть её или вернуть. Одну кнопку можно переставить и без этого режима: подержите на ней палец и тяните' : 'Перетащите панели и кнопки мышью'}</span>
     <button class="btn grad" data-a="save" disabled>Сохранить расположение</button>
     <button class="btn ghost" data-a="reset" title="Вернуть всё на свои места">Сбросить</button>
     <button class="btn ghost" data-a="cancel">Отмена</button>`;
@@ -82,6 +161,13 @@ function toastLay(t) {
 // Во время расстановки клики по кнопкам не срабатывают — их можно только тянуть.
 function swallow(e) {
   if (!editing || e.target.closest('.laybar')) return;
+  const f = e.target.closest('#kFree [data-k]');            // отдельно стоящая кнопка: нажатие скрывает её или возвращает
+  if (f) {
+    e.preventDefault(); e.stopPropagation(); if (e.type !== 'click') return;
+    const k = f.dataset.k, off = Array.isArray(editing.pos.off) ? editing.pos.off : [];
+    editing.pos = { ...editing.pos, off: off.includes(k) ? off.filter(v => v !== k) : [...off, k] };
+    applyLayout(); editing.bar.querySelector('[data-a=save]').disabled = false; return;
+  }
   if (ITEMS.some(it => { const el = document.querySelector(it.sel); return el && el.contains(e.target); })) { e.preventDefault(); e.stopPropagation(); }
 }
 

@@ -15,16 +15,15 @@ function turn(v) {
 }
 // Кнопка: в листах — на самом листе, в документах приложения — справа от «Итого», иначе — поверх страницы
 function place() {
-  const st = on && pagerStage(), foot = !on && H.classList.contains('k-docs') && document.querySelector('#kFoot'), mic = document.querySelector('#micBtn');
+  const st = on && pagerStage(), foot = !on && H.classList.contains('k-docs') && document.querySelector('#kFoot');
   const to = st || foot || document.body;
   if (btn.parentElement !== to) { if (foot) foot.insertBefore(btn, foot.querySelector('#kOpen3d')); else to.append(btn); }
-  if (mic && H.classList.contains('kapp') && mic.parentElement !== (st || document.body)) (st || document.body).append(mic);
 }
 function pages() {                                        // какой документ открыт сейчас: листы могут перерисоваться или смениться
   if (!on) { closePager(); turn(false); place(); return; }
   const tab = [...document.querySelectorAll('.page')].find(t => !t.hidden && t.offsetParent !== null && t.querySelector('.sc-sheet'));
   if (pagerLive() && pagerTab() === tab) return;
-  document.body.append(btn); const mic = document.querySelector('#micBtn'); if (mic && H.classList.contains('kapp')) document.body.append(mic);
+  document.body.append(btn);
   closePager();
   const ok = !!tab && phone.matches && openPager(tab); turn(ok); place();
 }
@@ -44,6 +43,7 @@ function paint() {
 }
 function set(v, back) {
   if (on === v) return; on = v;
+  { const m = v && document.querySelector('#tab-3d').hidden && document.querySelector('#micBtn.on'); if (m) m.click(); }   // документ на весь экран — без голоса
   H.classList.toggle('docfull', v); paint(); sys(v);
   clearInterval(timer); if (v) timer = setInterval(pages, 400); pages();
   if (v) history.pushState({ ...(history.state || {}), kFull: 1 }, '');
