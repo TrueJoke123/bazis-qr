@@ -28,6 +28,7 @@ import { startTour, MODEL_STEPS, HOME_STEPS } from './tour.js';
 import { drillSheet, hasDrill } from './drill.js';
 import * as TK from './ticker.js';
 import * as NY from './newyear.js';
+import * as MEB from './mebelbg.js';
 import { renderCutting, openPacked, planOf } from './cutting.js';
 import { cutListPage } from './cutlist.js';
 import { hingePage } from './hinge.js';
@@ -41,6 +42,7 @@ import { pdfPage } from './pdfmerge.js';
 import { roomPage } from './room.js';
 try { TK.startTicker(); } catch (e) { console.warn('ticker', e); }
 try { NY.startNy(); } catch (e) { console.warn('newyear', e); }
+try { MEB.startMebel(); } catch (e) { console.warn('mebel', e); }
 watchDownloads((...a) => api.rpcRaw(...a));                                            // отчёт «Сервисы»: скачивание программ
 // Приложение (PWA, п.1): сервис-воркер и кнопка «Установить приложение», когда браузер это разрешает
 // (Chrome, Edge, Яндекс на Android, Windows, Mac). Установленное приложение открывается без строки адреса.
@@ -1816,6 +1818,7 @@ function syncStylePop() {
   pop.querySelectorAll('#stUi button').forEach(b => b.classList.toggle('on', b.dataset.v === d.dataset.ui));
   $('#stNeon').classList.toggle('on', d.dataset.neon === 'on');
   $('#stNyRow').hidden = !NY.nySeason(); $('#stNy').classList.toggle('on', NY.nyOn());
+  $('#stMeb').classList.toggle('on', MEB.mebelOn()); $('#stMebP').value = MEB.mebelPow(); $('#stMebR').hidden = !MEB.mebelOn();
   $('#stNeon span').textContent = t === 'dark' ? 'В тёмной теме' : 'В светлой теме';
   const cur = getComputedStyle(d).getPropertyValue('--neon').trim().toLowerCase();
   pop.querySelectorAll('#stPal button').forEach(b => b.classList.toggle('on', b.dataset.c === cur));
@@ -1875,6 +1878,8 @@ function initTheme() {
     $('#stTheme').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); };
     $('#stUi').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) { LS.set('bqr-ui', b.dataset.v); applyStyle(); } };
     $('#stNy').onclick = () => { NY.setNy(!NY.nyOn()); syncStylePop(); };
+    $('#stMeb').onclick = () => { MEB.setMebel(!MEB.mebelOn()); syncStylePop(); };
+    $('#stMebP').oninput = e => MEB.setMebelPow(+e.target.value);
     $('#stNeon').onclick = () => { const t = effectiveTheme(); LS.set('bqr-neon-' + t, neonOn(t) ? '0' : '1'); applyStyle(); };
     // Свой выбор цвета — главный: запоминаем на устройстве и (если вошли) в аккаунте, чтобы на всех страницах был один стиль.
     let saveT = 0;
@@ -4298,6 +4303,7 @@ function brandDialog() {
       <div class="neonpal" id="nPal">${NEONS.map(c => `<button type="button" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
         <input type="color" id="nCustom" title="Свой цвет" value="${esc(neon)}"></div>
       <div class="neonprev" id="nPrev">${esc(me.brand_name || 'KONTUR')}</div>
+      <label class="chk"><input type="checkbox" id="brMeb"${MEB.mebelOn() ? ' checked' : ''}> Фон с мебелью на страницах</label>
       <div class="err"></div>
       <button class="btn grad big" type="submit"><span class="btxt">Сохранить</span></button>
     </form>`, box => {
@@ -4307,6 +4313,7 @@ function brandDialog() {
       try { logo = await shrinkLogo(file); prev.innerHTML = `<img src="${logo}" alt="">`; } catch (x) { err.textContent = x.message; }
     };
     box.querySelector('#lDel').onclick = () => { logo = ''; prev.innerHTML = '<i>нет логотипа</i>'; };
+    box.querySelector('#brMeb').onchange = e => { MEB.setMebel(e.target.checked); syncStylePop(); };      // действует сразу, без «Сохранить»
     const pal = box.querySelector('#nPal'), nPrev = box.querySelector('#nPrev'), nCustom = box.querySelector('#nCustom');
     const pick = c => {
       neon = c; nPrev.style.setProperty('--neon', c); nCustom.value = c;
