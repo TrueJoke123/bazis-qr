@@ -50,6 +50,7 @@ const I = {
   tex: SVG('<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 3.5c-1.5 5 2 8 0 17M12.5 3.5c-1.5 5 2 8 0 17M17 3.5c-1.5 5 2 8 0 17"/>'),
   tour: SVG('<circle cx="13" cy="4.5" r="2"/><path d="m9 21 2.5-6 3 2.5V21M11.5 15l1-6-4 2v3M12.5 9l2.5 3 3 .5"/>'),
   photo: SVG('<path d="M4 8h3.5L9 5.5h6L16.5 8H20a1.5 1.5 0 0 1 1.5 1.500V18a1.5 1.5 0 0 1-1.5 1.500H4A1.5 1.5 0 0 1 2.5 18V9.500A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.3" r="3.6"/>'),
+  mic: SVG('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>'),
   door: SVG('<path d="M5 3h10v18H5z"/><path d="m15 5 4 1.500v11L15 19"/><path d="M12 11v2"/>'),
   up: SVG('<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>'),
 };
@@ -71,11 +72,25 @@ export function start(hooks) {
   // Экскурсии сайта показывают на кнопки, которых в мобильном виде нет — в приложении их не запускаем.
   try { localStorage.setItem('kontur-tour-home', '1'); localStorage.setItem('kontur-tour-model', '1'); } catch { /* ok */ }
   build();
+  noStickyHover();
   setInterval(sync, 300);
   sync();
   androidBridge();
   pageDots();
   setTimeout(() => checkUpdate(false), 4000);
+}
+
+// На сенсорном экране :hover «залипает» на нажатой кнопке, пока не коснёшься другого места, — в приложении такие правила снимаем
+function noStickyHover() {
+  if (!matchMedia('(hover: none)').matches) return;
+  const walk = box => { for (let i = box.cssRules.length - 1; i >= 0; i--) {
+    const r = box.cssRules[i];
+    if (r.selectorText && r.selectorText.includes(':hover')) {
+      const keep = r.selectorText.includes('(') ? '' : r.selectorText.split(',').filter(x => !x.includes(':hover')).join(',');
+      if (keep) r.selectorText = keep; else if (!/:(focus|active)/.test(r.selectorText)) box.deleteRule(i);
+    } else if (r.cssRules && r.cssRules.length) walk(r);
+  } };
+  for (const s of document.styleSheets) { try { walk(s); } catch { /* чужая таблица */ } }
 }
 
 // Левый столбик в 3D: ключ, кнопка сайта, значок, подпись, полное название
@@ -154,8 +169,8 @@ function build() {
   const bar = document.createElement('nav'); bar.id = 'kBar'; bar.className = 'kbar';
   bar.innerHTML = `<button data-b="works">${I.folder}<span>Работы</span></button>
     <button data-b="dims">${I.dims}<span>Размеры</span></button>
-    <button data-b="render" class="khome">${I.photo}<span>Рендер</span></button>
-    <button data-b="obj">${I.layers}<span>Объекты</span></button>
+    <button data-b="mic" class="khome" aria-label="Голосовое управление">${I.mic}<span>Голос</span></button>
+    <button data-b="render">${I.photo}<span>Рендер</span></button>
     <button data-b="more">${I.more}<span>Ещё</span></button>`;
   document.body.appendChild(bar);
   bar.onclick = e => {
@@ -173,7 +188,7 @@ function build() {
     }
     if (k === 'dims') click('#bDimPanel');
     if (k === 'render') click('#bRender');
-    if (k === 'obj') click('#bObj');
+    if (k === 'mic') { click('#micBtn'); syncBar(); }
     if (k === 'xray') sheet(`<h3>Вид изделия</h3>${[...document.querySelectorAll('#modeSeg button')].map(x => `<button data-m="${x.dataset.mode}" class="${x.classList.contains('on') ? 'on' : ''}">${x.querySelector('svg').outerHTML}<span>${x.querySelector('.tx').textContent}</span></button>`).join('')}`, box => {
       box.onclick = q => { const z = q.target.closest('[data-m]'); if (z) { closeSheet(); click(`#modeSeg [data-mode="${z.dataset.m}"]`); } };
     });
@@ -187,6 +202,11 @@ function build() {
   foot.innerHTML = `<div><small id="kTot1"></small><b id="kTot2"></b></div><button class="kgo" id="kOpen3d">${I.cube}<span>Открыть 3D</span></button>`;
   document.body.appendChild(foot);
   $('#kOpen3d').onclick = () => H.showTab('3d');
+
+  // «Мои работы» и «Управление»: язычок по центру над нижней панелью, из него выезжает микрофон
+  const vt = document.createElement('button'); vt.id = 'kVoice'; vt.type = 'button'; vt.className = 'kvtab'; vt.innerHTML = SVG('<path d="m6 15 6-6 6 6"/>');
+  const vset = on => { root.classList.toggle('k-vopen', on); vt.setAttribute('aria-expanded', on); vt.setAttribute('aria-label', on ? 'Спрятать микрофон' : 'Голосовое управление'); };
+  document.body.appendChild(vt); vset(false); vt.onclick = () => vset(!root.classList.contains('k-vopen'));
 
   const nav = document.createElement('nav'); nav.id = 'kNav'; nav.className = 'knav';
   nav.innerHTML = `<a data-n="bell" href="#">${I.bell}<i class="kbdg" id="kBdg" hidden></i><span>Уведомления</span></a>
@@ -288,6 +308,7 @@ function sync() {
   root.classList.toggle('k-docs', docs);
   root.classList.toggle('k-home', home);
   root.classList.toggle('k-works', works);
+  root.classList.toggle('k-vtab', works || (home && new URLSearchParams(location.search).get('admin') === '1'));
   if (d3) onePanel(); else { root.classList.remove('k-more', 'k-panel', 'k-full', 'k-wks'); wasOpen = []; }
   $('#kSmeta').hidden = !d3 || H.client;   // ссылка для клиента — только 3D
   $('#kStyle').hidden = !d3;
@@ -321,7 +342,7 @@ function sync() {
 function syncBar() {
   const dm = $('#bDims');
   const set = (k, on) => { const b = document.querySelector(`#kBar [data-b="${k}"]`); if (b) b.classList.toggle('on', !!on); };
-  set('works', root.classList.contains('k-wks')); set('obj', PANELS.obj.on());
+  set('works', root.classList.contains('k-wks')); { const m = $('#micBtn'); set('mic', m && m.classList.contains('on')); }
   set('dims', PANELS.dim.on() || (dm && dm.classList.contains('on')));
   set('more', root.classList.contains('k-more'));
   { const b = document.querySelector('#kBar [data-b="render"]'), t = $('#bRender'); if (b) b.classList.toggle('koff', !t || t.hidden); }

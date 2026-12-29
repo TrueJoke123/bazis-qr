@@ -12,6 +12,7 @@ import { renderSmeta } from './smeta.js';
 import { docFull, setFull, isFull } from './docfull.js';
 import { foldersBar, folderPage } from './folders.js';
 import { initVoice } from './voice.js';
+import { GRID_STEPS, gridStep, saveGridStep } from './grid3d.js';
 import { hwTotals, hwBar, hwBind, HW_TITLES } from './hwset.js';
 import { USE, useModel, useNote, useAll, setUseAll, offText, offList } from './useflags.js';
 import { openSelect } from './seltool.js';
@@ -2668,6 +2669,23 @@ function popMenu(btn, title, items, act) {
   };
   pop.onclick = e => { const b = e.target.closest('button[data-k]'); if (!b || b.disabled) return; act(b.dataset.k); draw(); setTimeout(close, 160); };
 }
+// «Сетка»: нажатие включает и открывает выбор шага, повторное — выключает
+function gridButton() {
+  const btn = $('#bGrid'); { const old = document.querySelector('.bnpop[data-for="bGrid"]'); if (old) old.remove(); }
+  const pop = document.createElement('div'); pop.className = 'bnpop glass'; pop.dataset.for = 'bGrid'; pop.hidden = true; document.body.appendChild(pop);
+  const out = e => { if (!pop.contains(e.target) && !btn.contains(e.target)) close(); };
+  const close = () => { pop.hidden = true; document.removeEventListener('pointerdown', out, true); };
+  const set = v => { viewer.setGridStep(saveGridStep(v)); draw(); };
+  const draw = () => { const s = gridStep(); pop.innerHTML = `<b>Размер клетки, мм</b><div class="gr-s">${GRID_STEPS.map(x => `<button type="button" class="btn sm${x === s ? ' grad' : ''}" data-s="${x}">${x}</button>`).join('')}</div><label><span>Свой</span><input type="number" inputmode="numeric" min="10" max="10000" step="10" value="${s}" aria-label="Свой размер клетки, мм"></label>`; };
+  pop.onclick = e => { const b = e.target.closest('[data-s]'); if (b) set(b.dataset.s); };
+  pop.onchange = e => { if (e.target.type === 'number') set(e.target.value); };
+  btn.onclick = () => {
+    const on = btn.classList.toggle('on'); viewer.setGrid(on); if (!on) return close();
+    draw(); pop.hidden = false; const r = btn.getBoundingClientRect(), w = pop.offsetWidth;
+    pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; pop.style.bottom = Math.max(8, Math.min(innerHeight - pop.offsetHeight - 8, innerHeight - r.top + 10)) + 'px';
+    document.addEventListener('pointerdown', out, true);
+  };
+}
 let facSet = () => {};                                      // «Скрыть фасады» для голосовых команд
 // Кнопка «Открыть»: анимация из Базиса и заданная вручную на сайте.
 function openBtn() {
@@ -2924,7 +2942,7 @@ async function openModel(id, opts = {}) {
   setMode(savedMode === 'mats' ? 'xray' : ['edges', 'wire', 'half', 'xray'].includes(savedMode) ? savedMode : 'color');
   $('#bShadow').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setShadows(e.currentTarget.classList.contains('on')); };
   { const r = $('#bRaw'); if (r) { r.classList.toggle('on', LS.get('bqr-raw') === '1'); r.onclick = () => { LS.set('bqr-raw', LS.get('bqr-raw') === '1' ? '0' : '1'); location.reload(); }; } }
-  $('#bGrid').onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setGrid(e.currentTarget.classList.contains('on')); };
+  gridButton();
   // Подиум по умолчанию выключен; выбор пользователя запоминаем на этом устройстве.
   { const bp = $('#bPodium'); if (bp) {
     const on = LS.get('bqr-podium') === '1';

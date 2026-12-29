@@ -39,7 +39,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
   for (const x of parts) { if (!byMat.has(x.p.mat)) byMat.set(x.p.mat, []); byMat.get(x.p.mat).push(x); }
   const names = [...byMat.keys()].sort((a, b) => byMat.get(b).length - byMat.get(a).length);
   let mat = null, scope = '', sel = null, mine = [], multi = null, src = 'loc', LIB = null, libErr = false, grp = '', find = '', eye = null;   // multi — выбранные детали (Set) в режиме «Выбрать несколько»
-  const box = document.createElement('div'); box.id = 'texPanel'; box.className = 'objpanel glass tex'; host.appendChild(box);
+  const box = document.createElement('div'); box.id = 'texPanel'; box.className = 'objpanel glass tex'; document.body.appendChild(box);   // поверх всех окон и кнопок
   box.innerHTML = '<div class="oph"><button class="btn ghost icon" data-a="back" title="Все материалы" hidden>‹</button><b>Материалы</b><span class="sp"></span><button class="btn ghost icon" data-a="x" title="Закрыть">✕</button></div><div class="tex-b"></div><input type="file" accept="image/*" multiple hidden>';
   const body = box.querySelector('.tex-b'), file = box.querySelector('input[type=file]'), back = box.querySelector('[data-a=back]');
   const info = m => (model.mats || {})[m] || {};
@@ -141,7 +141,8 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     if (used.length) { for (const k of used) { delete S.r[k].t; delete S.r[k].w; } commit(); }
     edit();
   };
-  const close = () => { endMany(); box.remove(); onClose(); };
+  const close = () => { ro.disconnect(); endMany(); box.remove(); onClose(); };
+  const ro = new ResizeObserver(() => { if (!host.clientWidth) close(); else box.style.setProperty('--ct', Math.max(8, Math.round(host.getBoundingClientRect().top) + 14) + 'px'); }); ro.observe(host);   // ушли из 3D — окно закрывается
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.a === 'x') close(); else if (d.a === 'back') list(); else if (d.m) open(names[+d.m]);

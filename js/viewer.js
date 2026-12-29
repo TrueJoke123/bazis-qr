@@ -1,5 +1,7 @@
 // 3D-просмотр модели (three.js).
 import * as THREE from 'three';
+import { isFacade, isFacadeHead } from './facname.js';
+import { makeGrid, gridStep } from './grid3d.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { matColor, rL, hardware } from './model.js';
@@ -553,7 +555,7 @@ export class Viewer {
     for (let i = 0; i < loose.length; i++) for (let j = i + 1; j < loose.length; j++) if (grown[i].intersectsBox(grown[j])) par[root(i)] = root(j);
     loose.forEach((it, i) => { const k = 'g' + root(i); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); });
 
-    const isFacadeName = it => /^ф[\s.-]|фасад/i.test(it.part.name || '');
+    const isFacadeName = it => /^ф[\s.-]/i.test(it.part.name || '') || isFacade(it.part.name);
     const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
     // Сторона «наружу» у фасада: корпус (боковины/дно/полки/щиты) лежит с ВНУТРЕННЕЙ стороны.
     // В выгрузке блоки часто сгруппированы по типу (все «Фасад» в одном блоке), поэтому центр
@@ -750,7 +752,7 @@ export class Viewer {
       if (inBox.length) doorCand.push({ it, cups: inBox });
       // Петель в выгрузке нет, но деталь названа фасадом/дверью — тоже дверь (сторона петель — по «Л/П» в названии или краю блока).
       // «ПН» — накладная панель (декор сбоку, радиусный торец): не дверь.
-      else if (/фасад|двер|^ф[\s.-]/i.test(nm) && !/ящик|яшик|ящ\.|выдв/i.test(nm) && !structRe.test(nm) && !/(^|[\s.-])ПН([\s.-]|$)/.test(nm)) {
+      else if ((isFacade(nm) || /^ф[\s.-]/i.test(nm)) && !/ящик|яшик|ящ\.|выдв|купе|раздвиж/i.test(nm) && (isFacadeHead(nm) || !structRe.test(nm)) && !/(^|[\s.-])ПН([\s.-]|$)/.test(nm)) {
         const sz = it.box.getSize(new THREE.Vector3());
         if (sz.y > 150 && Math.max(sz.x, sz.z) > 150) doorCand.push({ it, cups: [], byName: true });
       }
@@ -823,7 +825,7 @@ export class Viewer {
       if (used.has(it)) continue;
       const nm = it.part.name || '', path = it.part.path || '';
       const inBox = cups.filter(c => it.box.distanceToPoint(c) < 2);
-      if (!inBox.length && !(/фасад|двер|крышк/i.test(nm) && /двер|крышк|откид/i.test(path + ' ' + nm))) continue;
+      if (!inBox.length && !((isFacade(nm) || /крышк/i.test(nm)) && /двер|крышк|откид/i.test(path + ' ' + nm))) continue;
       if (structRe.test(nm) && !inBox.length) continue;
       const b = it.box, sz = b.getSize(new THREE.Vector3());
       if (sz.x < 150 || sz.z < 150 || sz.y > 60) continue;
@@ -1089,7 +1091,7 @@ export class Viewer {
     const own = this.items.find(i => i.part === part), m = own && own.mover, it = this._frontRoot(own);
     if (!it || part.buy || it.cat === 'room' || !part.m || !it.box || (m && (m.bazis || m.type !== 'door'))) return null;
     const f = this._frontFrame(it);
-    const front = !!m || (Math.min(part.L || 0, part.W || 0) >= 60 && (this.facadeSet().has(part) || /фасад|двер|^ф[\s.-]/i.test(part.name || '')));
+    const front = !!m || (Math.min(part.L || 0, part.W || 0) >= 60 && (this.facadeSet().has(part) || isFacade(part.name) || /^ф[\s.-]/i.test(part.name || '')));
     let side = f.side, deg = 60;
     if (m) {
       deg = Math.round(THREE.MathUtils.radToDeg(Math.abs(m.angle)));
@@ -1362,6 +1364,7 @@ export class Viewer {
     this.sun.castShadow = on; if (this.ground) this.ground.visible = on;
     this.renderer.shadowMap.needsUpdate = true; this.render();
   }
+  setGridStep(v) { if (this.grid) this.grid.setStep(v); this.render(); }
   setGrid(on) { if (this.grid) this.grid.visible = on; this.render(); }
 
   // Тонкая светящаяся полоска-«паз» внутри LED-детали (строится один раз, следует за деталью).
@@ -1497,8 +1500,7 @@ export class Viewer {
     if (this._facades) return this._facades;
     const set = new Set();
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
-    const nameRe = /фасад|двер/i;
-    for (const it of this.items) { const p = it.part; if (p && !p.buy && nameRe.test(p.name || '')) set.add(p); }
+    for (const it of this.items) { const p = it.part; if (p && !p.buy && it.cat !== 'room' && isFacade(p.name)) set.add(p); }
     for (const m of this.movers || []) {
       if (m.type === 'door') { for (const it of m.items) set.add(it.part); }
       else if (m.type === 'drawer') {
@@ -3207,10 +3209,8 @@ export class Viewer {
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(span * 6, span * 6), new THREE.ShadowMaterial({ opacity: 0.26 }));
     this.ground.rotation.x = -Math.PI / 2; this.ground.position.set(c.x, y0, c.z);
     this.ground.receiveShadow = true; this.ground.visible = false; this.scene.add(this.ground);
-    const div = Math.max(6, Math.round(span * 3 / 300));
-    this.grid = new THREE.GridHelper(span * 3, div, 0x8a94a6, 0xb9c0cc);
-    this.grid.position.set(c.x, y0, c.z); this.grid.visible = false;
-    this.grid.material.transparent = true; this.grid.material.opacity = 0.4; this.scene.add(this.grid);
+    this.grid = makeGrid(Math.max(span * 1.9, 1500), gridStep());
+    this.grid.position.set(c.x, y0 + size.y * 0.0005, c.z); this.grid.visible = false; this.scene.add(this.grid);
     this._gridTheme();
     this._buildPodium(bb, y0);
   }
@@ -3259,8 +3259,8 @@ export class Viewer {
   _gridTheme() {
     const g = this.grid; if (!g) return;
     const st = this.styleColors();
-    g.material.vertexColors = false; g.material.color.set(st.neon ? st.line : (this.dark ? 0x6b6762 : 0x9c8f80));
-    g.material.opacity = st.neon ? 0.75 : 0.45; g.material.toneMapped = false; g.material.needsUpdate = true;
+    g.material.color.set(st.neon ? st.line : (this.dark ? 0x6b6762 : 0x9c8f80));
+    g.material.opacity = st.neon ? 0.85 : 0.75; g.material.toneMapped = false; g.material.needsUpdate = true;
   }
   setPodium(on) { this.podiumOn = on; this._podiumTheme(); this.render(); }
 

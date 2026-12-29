@@ -11,7 +11,6 @@ const ITEMS = [
   { key: 'nav', sel: '#navPad', name: 'Виды и навигация' },
   { key: 'leg', sel: '#canvas .matlegend', name: 'ЛДСП / МДФ / ХДФ' },
   { key: 'side', sel: '.kapp.k-3d #kSide', name: 'Кнопки приложения' },
-  { key: 'mic', sel: '.kapp.k-3d #micBtn', name: 'Голос' },
   { key: 'full', sel: '.kapp.k-3d #docFull', name: 'На весь экран' },
   { key: 'cube', sel: '#canvas canvas.viewcube', name: 'Куб видов' },
 ];

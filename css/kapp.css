@@ -272,3 +272,24 @@
 .kapp.k-docs .annbar .annpal { flex: 1 1 100%; grid-template-columns: repeat(8, 1fr); order: 1; } .kapp.k-docs .annbar .annc { width: 30px; height: 30px; aspect-ratio: auto; justify-self: center; }
 .kapp.k-docs .annbar .annsz { flex: 1 1 100%; order: 2; } .kapp.k-docs .annbar .annhint { flex: 1 1 100%; order: 3; max-height: 32px; overflow: auto; margin: 0; }
 .kapp.k-docs .annbar .anndst { flex: 1 1 100%; } .kapp.k-docs .annbar .anntools .dstl { grid-template-columns: repeat(3, 1fr); }
+
+/* Голос: в 3D — в центре нижней панели, в документах нет, в «Моих работах» и «Управлении» — под язычком */
+.kapp.k-3d:not(.docfull) #micBtn, .kapp.k-docs #micBtn { display: none; }
+.kapp .kbar button[data-b="mic"].on { color: #fff; background: #dc2626; border-color: #dc2626; }
+.kvtab { display: none; }
+.kapp.k-vtab #kVoice { display: grid; place-items: center; position: fixed; z-index: 58; left: 50%; margin-left: -34px; bottom: calc(var(--kb) - 1px); width: 68px; height: 32px; padding: 3px 0 0; align-items: start !important; border-radius: 14px 14px 0 0;
+  border: 1px solid var(--glass-line); border-bottom: 0; background: var(--glass); color: var(--kacc); backdrop-filter: blur(14px); transform: none; }
+#kVoice::after { content: ''; position: absolute; inset: -14px -10px 0; }
+#kVoice svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.kapp.k-vopen #kVoice svg { transform: rotate(180deg); }
+.kapp.k-vtab #micBtn { right: auto; left: 50%; margin-left: -30px; bottom: calc(var(--kb) + 42px); z-index: 58; transition: transform .22s var(--ease), opacity .18s, visibility .22s; }
+.kapp.k-vtab:not(.k-vopen) #micBtn { transform: translateY(46px) scale(.4); opacity: 0; visibility: hidden; }
+
+/* Нажатие без серых прямоугольников, выделения текста и рамок */
+.kapp, .kapp * { -webkit-tap-highlight-color: transparent; }
+.kapp :is(button, a, summary, label, [role="button"]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.kapp :is(button, a, summary, [role="button"], [tabindex]):focus:not(:focus-visible) { outline: none; }
+
+/* «Материалы» — поверх всех окон и кнопок, как «Анализ» */
+.kapp.k-3d #texPanel { z-index: 92; bottom: calc(8px + env(safe-area-inset-bottom)) !important; }
+.kapp.k-3d:has(#texPanel) #card { z-index: 91; }

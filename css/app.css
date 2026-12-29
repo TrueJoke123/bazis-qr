@@ -2207,7 +2207,10 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .tex-f { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; font-size: 13px; } .tex-f span { flex: none; } .tex-f select, .tex-f input { flex: 1; min-width: 0; padding: 7px 8px; font-size: 13px; background: color-mix(in srgb, var(--ink) 8%, var(--panel)); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; } .tex-f select option { background: var(--panel); color: var(--ink); }
 .tex-b input[type=range] { width: 100%; accent-color: var(--accent); } .tex-b details { margin-top: 8px; } .tex-b summary { cursor: pointer; font-size: 13px; margin-bottom: 6px; }
 .tex-b > .tex-many { width: 100%; margin: 6px 0; } .tex-c { display: flex; flex-wrap: wrap; gap: 5px; max-height: 96px; overflow: auto; margin: 6px 0 8px; } .tex-c button { padding: 5px 9px; font-size: 12px; font-weight: 400; border-radius: 14px; border: 1px solid #ff7a00; background: color-mix(in srgb, #ff7a00 16%, transparent); color: var(--ink); }
-@media (max-width: 760px) { .objpanel.tex { width: auto; max-height: 52%; } }
+@media (max-width: 760px) { .objpanel.tex { width: auto; max-height: 52vh; } }
+/* «Материалы» — поверх всех окон и кнопок */
+.objpanel.tex { position: fixed; z-index: 48; background: var(--panel); } @media (min-width: 761px) { .objpanel.tex { top: var(--ct, 70px); max-height: calc(100vh - var(--ct, 70px) - 14px); } }
+.bnpop .gr-s { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .bnpop .gr-s button { padding: 8px 2px; } .bnpop input[type=number] { width: 90px; padding: 7px 8px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
 /* анализ — поверх всех окон и кнопок (ниже только всплывающих окон .modal); карточку, открытую из списка, видно над ним */
 .objpanel.chk { position: fixed; z-index: 48; top: var(--ct, 70px); max-height: calc(100vh - var(--ct, 70px) - 14px); background: var(--panel); }
 body:has(> #chkPanel) .card { z-index: 49; }
