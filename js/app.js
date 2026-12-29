@@ -363,7 +363,7 @@ function accDialog() {
         box.querySelector('#devBtn').onclick = () => devicesDialog();
         api.mySessions().then(l => { const e = box.querySelector('#devN'); if (e && l.length) e.textContent = l.length; }).catch(() => {});
         box.querySelector('#pwBtn').onclick = () => passwordDialog();
-        box.querySelector('#logout').onclick = async () => { try { await api.signOut(); } catch {} await clearThumbs(); me = null; closeDialog(); updateAcc(); location.href = './'; };
+        box.querySelector('#logout').onclick = async () => { try { const N = window.KonturAndroid, k = N && N.pushStop && N.pushStop(); if (k) await api.pushForget(k); } catch { /* ok */ } try { await api.signOut(); } catch {} await clearThumbs(); me = null; closeDialog(); updateAcc(); location.href = './'; };
       });
   } else {
     dialog(`<h2 class="authttl" data-in="Вход в KONTUR" data-up="Регистрация в KONTUR">Вход в KONTUR</h2>${authForm()}
@@ -920,7 +920,7 @@ function coopEdit() {
 // ---------------------------------------------------------------- «Скачать программы»: добавляют админы, скачивают все (schema7.sql)
 const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
 // Приложение для Android (исходник — «Desktop\\Клод\\Проекты\\KONTUR Android», файл кладёт его build.py).
-const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.4</span><span class="sp"></span></div>
+const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.5</span><span class="sp"></span></div>
   <p>Приложение для телефона: «Мои работы», 3D, смета и детали в мобильном виде; загрузка файлов моделей прямо с телефона (.json KONTUR, .dae, .obj, .glb), «Открыть с помощью» из Telegram и WhatsApp, сохранение PDF в «Загрузки». После скачивания откройте файл и разрешите установку из этого источника.</p>
   <div class="sacts"><a class="btn sm grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать .apk</span></a><span class="sp"></span></div></div>`;
 // Новогоднее оформление: кнопка на главной и выключатель в «Оформлении» — одна настройка (bqr-ny); вне сезона кнопки нет
@@ -3995,6 +3995,7 @@ async function openShared(code, full) {
   }
   MB = await readBrand(sh.review); rememberBrand(sh);
   await openModel(code, { data: sh.data, share: code });
+  if (me) api.watchModel(code);        // вошедший узнает о правках этой модели
   setupReview(sh.review, false, null);
   applyBrand(sh);
   // Клиент по ссылке видит цвет неона мастера, если сам свой не выбирал.
@@ -4090,13 +4091,13 @@ async function sendReply(x, txt) {
   return api.sendSupport({ name: who, contact: '', body: 'Ответ на сообщение поддержки «' + String(x.body || '').slice(0, 120) + '»: ' + txt, page: location.href });
 }
 function bellDialog() {
-  const icon = k => k === 'note' ? '💬' : k === 'support' ? '🛟' : /^order/.test(k) ? '🧩' : /^coins/.test(k) ? '🪙' : '✉️';
+  const icon = k => k === 'note' ? '💬' : k === 'edit' ? '✏️' : k === 'support' ? '🛟' : /^order/.test(k) ? '🧩' : /^coins/.test(k) ? '🪙' : '✉️';
   const adm = me && me.role === 'admin';
   const del = x => adm ? `<button type="button" class="nfdel" data-del="${x.id}" title="${x.kind === 'note' && x.ref ? 'Удалить комментарий (и из модели)' : 'Удалить уведомление'}">🗑</button>` : '';
   const list = () => notifs.length ? `<div class="notifs">${notifs.map(x => `<div role="button" tabindex="0" class="nf${x.read ? '' : ' new'}" data-id="${x.id}">
       <span class="ni">${icon(x.kind)}</span><span class="nt"><b>${esc(x.title)}</b>${x.body ? `<small>${esc(x.body)}</small>` : ''}<i>${fmtWhen(x.created_at)}</i>${canReply(x) ? `<button type="button" class="nfre" data-re="${x.id}">↩ Ответить</button>` : ''}</span>${del(x)}</div>`).join('')}</div>
       ${adm && notifs.length > 1 ? '<p style="text-align:right;margin:8px 0 0"><button type="button" class="btn ghost" id="nfClear">Удалить все уведомления</button></p>' : ''}`
-    : '<p class="muted">Пока ничего нет. Здесь появятся заметки к вашим моделям и ответы поддержки.</p>';
+    : '<p class="muted">Пока ничего нет. Здесь появятся правки и заметки к моделям и ответы поддержки.</p>';
   dialog(`<h2>Уведомления</h2><div id="nfList">${list()}</div>`, box => {
     const redraw = () => { box.querySelector('#nfList').innerHTML = list(); refreshBellCount(); };
     box.onclick = async e => {
@@ -4146,6 +4147,7 @@ function bellDialog() {
       const it = e.target.closest('.nf'); if (!it) return;
       const x = notifs.find(n => String(n.id) === it.dataset.id); if (!x) return;
       if (x.kind === 'note' && x.model) location.href = './?id=' + x.model + '&notes=1';
+      else if (x.kind === 'edit' && /^\?(id|s)=/.test(x.url || '')) location.href = './' + x.url;
       else if (x.kind === 'support') location.href = './?admin=1&support=1';
       else if (x.kind === 'order' && adm) location.href = './?scripts=1&t=orders';
       else if (x.kind === 'order-reply') location.href = './?scripts=1';
@@ -4452,6 +4454,11 @@ initVoice({ app: KAPP, update: () => import('./kapp.js').then(m => m.checkUpdate
   const recov = params.get('reset') || api.recovery.link || api.recovery.error;
   if (!(params.get('s') && params.get('f') !== '1') && !recov && !params.get('pf') && !params.get('fd') && !params.get('skp')) setTimeout(() => whatsNew(false), 1200);
   if (infoMissing() && !params.get('s') && !recov && !params.get('pf') && !params.get('fd')) setTimeout(infoDialog, 1800);
+  // нажали уведомление на телефоне: оно прочитано; ?bell=1 — сразу открыть список
+  { const nf = params.get('nf'), bell = params.get('bell') === '1';
+    if (me && /^\d+$/.test(nf || '')) api.markNotificationsRead([+nf]).then(refreshBell).catch(() => {});
+    if (me && bell) refreshBell().then(bellDialog);
+    if (nf || bell) { const u = new URL(location.href); u.searchParams.delete('nf'); u.searchParams.delete('bell'); history.replaceState(history.state, '', u); } }
   refreshBell(); refreshAdmBadge(); setInterval(() => { if (!document.hidden) refreshBell(); }, 60000);
   // Цвет из аккаунта — только если на этом устройстве свой ещё не выбран (иначе он перекрашивал выбор из «Оформление»).
   if (me && ownNeon(me.brand_neon) && !LS.get('bqr-neon')) setNeon(me.brand_neon, true);

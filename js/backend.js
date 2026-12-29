@@ -503,6 +503,10 @@ export async function deleteNotifications(ids) {
   const { error } = await sb.from('notifications').delete().in('id', ids);
   if (error) throw new Error(error.message);
 }
+// Уведомления на телефон (backend/schema24.sql): ключ телефона и «кто следит за моделью по ссылке»
+export async function pushRegister() { const { data, error } = await sb.rpc('push_register'); if (error) throw new Error(error.message); return data; }
+export async function pushForget(key) { try { await sb.rpc('push_forget', { p_key: key }); } catch { /* ключ забудется сам */ } }
+export async function watchModel(code) { try { await sb.rpc('watch_model', { p_code: code }); } catch { /* не критично */ } }
 export async function markNotificationsRead(ids) {
   if (!ids || !ids.length) return;
   const { error } = await sb.from('notifications').update({ read: true }).in('id', ids);

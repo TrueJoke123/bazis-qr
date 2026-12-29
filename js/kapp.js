@@ -3,6 +3,7 @@
 // Сайт не перестраивается: этот модуль добавляет свои панели и нажимает существующие кнопки сайта,
 // цвета и шрифт — переменные из css/app.css (тема, неон). Стили — css/kapp.css (всё под .kapp).
 import * as api from './backend.js';
+import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
 import { getLang, setLang, LANGS } from './i18n.js';
 import { redrawTicker } from './ticker.js';
 import { openScanner } from './qrscan.js';
@@ -77,7 +78,8 @@ export function start(hooks) {
   sync();
   androidBridge();
   pageDots();
-  setTimeout(() => checkUpdate(false), 4000);
+  setTimeout(() => checkUpdate(new URLSearchParams(location.search).get('upd') === '1'), 4000);
+  pushStart();
 }
 
 // На сенсорном экране :hover «залипает» на нажатой кнопке, пока не коснёшься другого места, — в приложении такие правила снимаем
@@ -477,6 +479,7 @@ function profile() {
     <button data-p="acc">${I.user}<span>${me ? 'Аккаунт: имя, логотип, выход' : 'Войти или зарегистрироваться'}</span></button>
     ${me ? `<button data-p="dev">${I.refresh}<span>Устройства, где выполнен вход</span></button>` : ''}
     <button data-p="b3d">${I.doc}<span>Как загрузить модель из Базиса</span></button>
+    ${NATIVE && NATIVE.pushInfo ? `<button data-p="push">${I.bell}<span>Уведомления на телефоне</span></button>` : ''}
     ${NATIVE ? `<button data-p="upd">${I.refresh}<span>Проверить обновление приложения</span></button>` : ''}
     ${NATIVE ? `<p class="muted kver">Приложение KONTUR ${esc(NATIVE.version ? NATIVE.version() : '')}</p>` : ''}`, box => {
     box.onclick = e => {
@@ -489,7 +492,39 @@ function profile() {
       if (k === 'b3d') b3dHelp();
       if (k === 'b3dup') pickB3d();
       if (k === 'upd') checkUpdate(true);
+      if (k === 'push') pushSheet();
     };
+  });
+}
+// Уведомления на телефон: приложение само спрашивает сервер раз в ~15 минут (Push.java, backend/schema24.sql).
+const PUSH = [['edit', 'Правки моделей', 'моих и тех, что мне открыли по ссылке'], ['note', 'Заметки к моделям', ''], ['support', 'Ответы поддержки', ''], ['other', 'Заказы и другие служебные', ''], ['upd', 'Новая версия приложения', '']];
+const pushInfo = () => { try { return JSON.parse(NATIVE.pushInfo()) || {}; } catch { return {}; } };
+async function pushKey() {
+  const me = H.me, p = pushInfo(); if (!me || (p.key && p.user === me.id)) return;
+  if (p.key) { const old = NATIVE.pushStop(); if (old) await api.pushForget(old); }
+  NATIVE.pushStart(me.id, SUPABASE_URL, SUPABASE_KEY, await api.pushRegister());
+}
+async function pushStart() {
+  if (!NATIVE || !NATIVE.pushInfo) return;
+  for (let i = 0; i < 20 && !H.me; i++) await new Promise(r => setTimeout(r, 1000));
+  if (!H.me) return;
+  try { await pushKey(); } catch { return; }          // сервер ещё не готов — попробуем в следующий раз
+  const p = pushInfo(); if (p.allowed || p.asked || LS.get('bqr-push-no', false) || H.model || $('#kSheet')) return;
+  sheet(`<h3>Уведомления на телефон</h3><p>Сообщим о правках и заметках к моделям, ответах поддержки и новой версии приложения.</p>
+    <button data-u="on">${I.bell}<span>Включить</span></button><button data-u="no">${I.back}<span>Не нужно</span></button>`, box => {
+    box.onclick = e => { const b = e.target.closest('[data-u]'); if (!b) return; closeSheet(); if (b.dataset.u === 'on') NATIVE.pushAsk(); else LS.set('bqr-push-no', true); };
+  });
+}
+function pushSheet() {
+  const p = pushInfo(), off = new Set(String(p.off || '').split(',').filter(Boolean));
+  sheet(`<h3>Уведомления на телефоне</h3>
+    ${p.allowed ? '' : `<button data-a="ask">${I.bell}<span>Телефон не разрешает уведомления. Разрешить</span></button>`}
+    ${H.me ? '' : '<p class="muted">Войдите в аккаунт, чтобы узнавать о правках и ответах.</p>'}
+    ${PUSH.map(([k, t, d]) => `<label class="kpush"><span>${t}${d ? `<small>${d}</small>` : ''}</span><input type="checkbox" data-g="${k}"${off.has(k) ? '' : ' checked'}></label>`).join('')}
+    <p class="muted">Приходят не сразу: телефон проверяет новое примерно раз в 15 минут, во сне реже.</p>
+    ${p.free ? '' : `<button data-a="bat">${I.doc}<span>Не приходят? Настройки приложения</span></button><p class="muted">Разрешите работу в фоне: «Батарея» → «Без ограничений». На Huawei: «Настройки → Батарея → Запуск приложений» → KONTUR → вручную, включите всё.</p>`}`, box => {
+    box.onchange = e => { const g = e.target.dataset.g; if (!g) return; if (e.target.checked) off.delete(g); else off.add(g); NATIVE.pushOff([...off].join(',')); };
+    box.onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; closeSheet(); if (b.dataset.a === 'ask') NATIVE.pushAsk(); else NATIVE.pushBattery(); };
   });
 }
 function b3dHelp() {
