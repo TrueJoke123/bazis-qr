@@ -7,6 +7,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { matColor, rL, hardware } from './model.js';
 import { explodeOffsets } from './explode.js';
 import { cladLayers, cladGeo, cladMesh } from './clad.js';
+import { edgeGeos, edgeTurn, edgeHint } from './edge.js';
 import { hwPlaced } from './hwset.js';
 import { libUrl } from './texlib.js';
 import { ViewCube } from './viewcube.js';
@@ -326,6 +327,11 @@ export class Viewer {
         const pc = v => v > 0 ? Math.min(1, v > 1 ? v / 100 : v) : 0, gl = Math.max(pc(ci && ci.shine), pc(ci && ci.mir)), mr = /зеркал/i.test(l.m), tr = pc(ci && ci.tr);
         const o = cladMesh(mesh.userData.item, cg, { map: cm, col: (ci && ci.c) || matColor(l.m), r: mr ? 0.05 : 0.8 - 0.55 * gl, m: mr ? 1 : 0, e: mr ? 2 : 0.4 + 0.5 * gl, op: tr > 0 ? Math.max(0.04, 1 - tr) : 1, name: l.m });
         g.add(o); (mesh.userData.item.clads || (mesh.userData.item.clads = [])).push(o);
+      }
+      if (!p.buy && (p.butts || []).length) for (const [m, e] of edgeGeos(p, geo)) {   // кромка: полоса на торце (js/edge.js)
+        const ci = mats[m], cm = texOf(ci), c = (ci && ci.c) || edgeHint(m), it = mesh.userData.item, sm = it.mesh.material, own = !!(cm || c);
+        const o = cladMesh(it, e.geo, { name: m, edge: true, map: null, col: '#fff', r: 0.6, m: 0, e: 0.4, op: 1 }); o.userData.edge = { t: e.t, w: e.w, own, info: ci, map: cm, col: c, r: own ? 0.55 : sm.roughness, m: own ? 0 : sm.metalness };
+        g.add(o); (it.clads || (it.clads = [])).push(o); this._edgeLook(it, o, null, null);
       }
     }
     // Фурнитура без своей геометрии — полупрозрачный габарит.
@@ -1255,12 +1261,13 @@ export class Viewer {
   applyMats(st) {
     const R = (st && st.r) || {}, T = (st && st.t) || {}, mats = this.model.mats || {}, one = new Map(); this._matSt = st || null;
     for (const k in R) if (k.startsWith('p:')) { const it = this._savedItem({ i: +k.slice(2), k: R[k].k || '' }); if (it) one.set(it, R[k]); }
+    const clads = it => { for (const o of it.clads || []) if (o.userData.edge) this._edgeLook(it, o, R['m:' + o.userData.look.name], T); else { const f = finLook((R['m:' + o.userData.look.name] || {}).f, o.userData.look); this._finMat({ mesh: o }, f); o.userData.fin = f; o.material.roughness = f ? f.r : o.userData.look.r; o.material.metalness = f ? f.m : o.userData.look.m; } };   // кромка и облицовка меняются, даже если сама деталь прежняя
     const rotated = this._rotGeo || (this._rotGeo = new Map());
     for (const it of this.items) if (it._legs) hideLegs(it, 0);          // сетку меняем у целой стены, крылья спрячет applyVisibility
     for (const it of this.items) {
       const p = it.part, mesh = it.mesh, mt = mesh.material;
       const r = p.buy ? {} : { ...R['m:' + p.mat], ...R[`b:${p.block || ''}|${p.mat}`], ...one.get(it) };
-      if (!it.o0) { if (!r.t && !r.g && !r.q && !r.f) continue; it.o0 = { geo: mesh.geometry, map: it.map, base: it.base, flat: it.flat, op: it.baseOp, r: mt.roughness, m: mt.metalness, e: mt.envMapIntensity }; }
+      if (!it.o0) { if (!r.t && !r.g && !r.q && !r.f) { clads(it); continue; } it.o0 = { geo: mesh.geometry, map: it.map, base: it.base, flat: it.flat, op: it.baseOp, r: mt.roughness, m: mt.metalness, e: mt.envMapIntensity }; }
       const o = it.o0; let map = o.map, flat = o.flat, look = o, info = mats[p.mat];
       if (r.t && r.t[0] === '@') {
         const src = this.items.find(x => x.part.mat === r.t.slice(1) && !x.part.buy), so = src && (src.o0 || { map: src.map, flat: src.flat, op: src.baseOp, r: src.mesh.material.roughness, m: src.mesh.material.metalness, e: src.mesh.material.envMapIntensity });
@@ -1280,10 +1287,28 @@ export class Viewer {
       if (fin && fin.noMap) { map = null; const c = new THREE.Color(fin.tint === 'mirror' ? '#e8ecef' : flat); flat = '#' + (fin.tint === 'mirror' ? c.multiplyScalar(Math.min(1.1, 0.45 + fin.b / 90)) : c.lerp(new THREE.Color('#ffffff'), 0.6)).getHexString(); }
       mesh.geometry = geo; it.map = map; it.flat = flat; it.base = map ? '#ffffff' : flat; it.baseOp = fin ? fin.op : look.op; it.look = { r: fin ? fin.r : look.r, m: fin ? fin.m : look.m }; mt.envMapIntensity = look.e;
       this._finMat(it, fin); this._surface(it);
-      for (const o of it.clads || []) { const f = finLook((R['m:' + o.userData.look.name] || {}).f, o.userData.look); this._finMat({ mesh: o }, f); o.userData.fin = f; o.material.roughness = f ? f.r : o.userData.look.r; o.material.metalness = f ? f.m : o.userData.look.m; }
+      clads(it);
     }
     this.applyVisibility(); this.render();
   }
+  // Вид кромки: своя картинка → вид из Базиса → как у самой детали
+  _edgeLook(it, o, r, T) {
+    const E = o.userData.edge, L = o.userData.look, mats = this.model.mats || {}; r = r || {}; let info = E.info, map = E.map, col = E.col, rr = E.r, mm = E.m, own = E.own;
+    const src = r.t && r.t[0] === '@' ? this.items.find(x => x.part.mat === r.t.slice(1) && !x.part.buy) : null, x = r.t && T && T[r.t];
+    if (src) { const so = src.o0 || { map: src.map, flat: src.flat, r: src.mesh.material.roughness, m: src.mesh.material.metalness }; info = mats[r.t.slice(1)]; map = so.map; col = so.flat; rr = so.r; mm = so.m; own = true; }
+    else if (x && (x.l ? libUrl(x.l) : /^data:image\/(webp|jpeg|png);base64,/.test(x.u || ''))) { const w = Math.min(10000, Math.max(20, +r.w || 1000)); info = { tex: x.l ? libUrl(x.l) : x.u, tw: w, th: w * (x.a > 0 ? x.a : 1) }; map = this._texFor(r.t, info); col = /^#[0-9a-f]{6}$/i.test(x.c || '') ? x.c : '#cccccc'; rr = 0.6; mm = 0; own = true; }
+    if (!own) { info = mats[it.part.mat]; map = it.map; col = it.flat; rr = it.look ? it.look.r : E.r; mm = it.look ? it.look.m : E.m; }
+    const f = r.f ? finLook(r.f, { op: 1, r: rr, m: mm }) : own ? null : it.fin || null; if (f && r.f && f.noMap) map = null;
+    L.map = map; L.col = col; L.op = own ? 1 : it.baseOp; L.r = rr; L.m = mm;
+    const tall = ((info && (info.th || info.ph)) || 0) >= ((info && (info.tw || info.pw)) || 0); edgeTurn(o, !!map && tall !== !!r.q);
+    this._finMat({ mesh: o }, f); o.userData.fin = f; o.material.roughness = f ? f.r : rr; o.material.metalness = f ? f.m : mm;
+  }
+  // Кромки модели для «Материалов»: [{ m, t, w, n деталей }]
+  edgeList() {
+    const r = new Map(); for (const it of this.items) for (const o of it.clads || []) if (o.userData.edge) { const m = o.userData.look.name, x = r.get(m) || { m, t: o.userData.edge.t, w: o.userData.edge.w, n: 0 }; if (!(x.w > 0)) x.w = o.userData.edge.w; x.n++; r.set(m, x); }
+    return [...r.values()].sort((a, b) => b.n - a.n);
+  }
+  _edgeOf(m) { for (const it of this.items) for (const o of it.clads || []) if (o.userData.edge && o.userData.look.name === m) return o; return null; }
   // Яркость блика умеет только «физический» материал: ставим его тем деталям, которым она задана
   _finMat(it, fin) {
     let m = it.mesh.material; if (!fin && !m.isMeshPhysicalMaterial) return;
@@ -1291,7 +1316,7 @@ export class Viewer {
     m.specularIntensity = fin ? fin.spec : 1; m.ior = fin ? fin.ior : 1.5;
   }
   // Настройки поверхности для ползунков: f — заданные, cur — что на экране сейчас
-  finNow(mat, part) { const it = this.items.find(x => (part ? x.part === part : x.part.mat === mat && !x.part.buy)); if (!it) return finOf({ op: 1, m: 0, r: 0.8 }); const l = it.finLook0 || { op: it.baseOp, ...(it.look || { r: it.mesh.material.roughness, m: it.mesh.material.metalness }) }; return finOf(l); }
+  finNow(mat, part) { const it = this.items.find(x => (part ? x.part === part : x.part.mat === mat && !x.part.buy)); if (!it) { const o = this._edgeOf(mat); return finOf(o ? { op: o.userData.look.op, r: o.userData.look.r, m: o.userData.look.m } : { op: 1, m: 0, r: 0.8 }); } const l = it.finLook0 || { op: it.baseOp, ...(it.look || { r: it.mesh.material.roughness, m: it.mesh.material.metalness }) }; return finOf(l); }
   // Размер картинки меняют ползунком: одна текстура на картинку и размер, лишние не копим
   _texFor(id, info) {
     const C = this._ownTex || (this._ownTex = new Map()), key = id + '|' + info.tw; if (C.has(key)) return C.get(key);
@@ -1299,7 +1324,7 @@ export class Viewer {
     t.repeat.set(1 / info.tw, 1 / info.th); if (t.image) t.needsUpdate = true; C.set(key, t); return t;
   }
   matName(p) { const st = this._matSt; if (!st) return ''; const it = this.items.find(x => x.part === p), i = this.items.indexOf(it), r = { ...st.r['m:' + p.mat], ...st.r[`b:${p.block || ''}|${p.mat}`], ...st.r['p:' + i] }; return !r.t ? '' : r.t[0] === '@' ? r.t.slice(1) : (st.t[r.t] || {}).n || ''; }
-  flatOf(mat) { const it = this.items.find(x => x.part.mat === mat && !x.part.buy); return it ? (it.o0 || it).flat : ''; }
+  flatOf(mat) { const it = this.items.find(x => x.part.mat === mat && !x.part.buy); if (it) return (it.o0 || it).flat; const o = this._edgeOf(mat); return o ? o.userData.look.col : ''; }
   seeState() { return this.items.map((it, i) => it.see ? { i, k: it.part.name || '', v: it.see } : null).filter(Boolean); }
   applySee(list) {
     for (const s of Array.isArray(list) ? list : []) {

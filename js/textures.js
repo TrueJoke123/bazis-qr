@@ -40,6 +40,9 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
   const parts = viewer.items.map((it, i) => ({ p: it.part, i })).filter(x => !x.p.buy && x.p.mat), byMat = new Map();
   for (const x of parts) { if (!byMat.has(x.p.mat)) byMat.set(x.p.mat, []); byMat.get(x.p.mat).push(x); }
   const names = [...byMat.keys()].sort((a, b) => byMat.get(b).length - byMat.get(a).length);
+  // Кромка: меняется целиком по материалу, отдельных деталей и блоков у неё нет
+  const edges = viewer.edgeList().filter(x => !byMat.has(x.m)), edgeOf = m => edges.find(x => x.m === m), mm = v => String(Math.round(v * 10) / 10).replace('.', ',');
+  const edgeSize = x => mm(x.t) + (x.w > 0 ? ' × ' + mm(x.w) : '') + ' мм';
   let mat = null, scope = '', sel = null, mine = [], multi = null, src = 'loc', LIB = null, libErr = false, grp = '', find = '', eye = null;   // multi — выбранные детали (Set) в режиме «Выбрать несколько»
   const box = document.createElement('div'); box.id = 'texPanel'; box.className = 'objpanel glass tex'; document.body.appendChild(box);   // поверх всех окон и кнопок
   box.innerHTML = '<div class="oph"><button class="btn ghost icon" data-a="back" title="Все материалы" hidden>‹</button><b>Материалы</b><span class="sp"></span><button class="btn ghost icon" data-a="x" title="Закрыть">✕</button></div><div class="tex-b"></div><input type="file" accept="image/*" multiple hidden>';
@@ -71,6 +74,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     body.innerHTML = '<p class="hint">Выберите материал или нажмите на деталь в 3D.</p>' + manyBtn
       + names.map((m, i) => { const r = S.r['m:' + m] || {}, more = Object.keys(S.r).some(k => k[0] === 'b' ? k.endsWith('|' + m) : k[0] === 'p' && (byMat.get(m) || []).some(x => 'p:' + x.i === k));
         return `<button class="tex-m" data-m="${i}"><i style="${bg(r.t, m)}"></i><span><b>${esc(m)}</b><small>${byMat.get(m).length} дет.${r.t ? ' · ' + esc(tname(r.t)) : ''}${r.f ? ' · свой блеск' : ''}${more ? ' · есть отдельные детали' : ''}</small></span></button>`; }).join('')
+      + (edges.length ? '<h4>Кромка</h4>' + edges.map((x, i) => { const r = S.r['m:' + x.m] || {}; return `<button class="tex-m" data-edge="${i}"><i style="${bg(r.t, x.m)}"></i><span><b>${esc(x.m)}</b><small>${edgeSize(x)} · ${x.n} дет.${r.t ? ' · ' + esc(tname(r.t)) : ''}${r.f ? ' · свой блеск' : ''}</small></span></button>`; }).join('') : '')
       + (n ? '<button class="btn ghost" data-a="clear">Вернуть всё как в Базисе</button>' : '');
   };
   const edit = () => {
@@ -80,7 +84,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
       <div class="tex-d">${multi.size ? '<button data-a="none">Снять выбор</button>' : ''}<button data-a="back">Закончить выбор</button></div>` : '';
     if (multi && !multi.size) { body.innerHTML = chosen; return; }
     if (multi) mat = [...multi][0].p.mat;
-    const L = byMat.get(mat), R = eff(), own1 = multi ? [...multi].some(x => S.r['p:' + x.i]) : S.r[scope];
+    const ed = !multi && edgeOf(mat), L = ed ? [] : byMat.get(mat), R = eff(), own1 = multi ? [...multi].some(x => S.r['p:' + x.i]) : S.r[scope];
     const bl = [...new Set(L.map(x => x.p.block || ''))].filter(Boolean);
     const opt = (v, t) => `<option value="${esc(v)}" ${v === scope ? 'selected' : ''}>${esc(t)}</option>`;
     const own2 = Object.entries(S.t).filter(([, x]) => !x.l).map(([id, x]) => ({ id, ...x })), pics = [...mine, ...own2.filter(x => !mine.some(y => y.id === x.id))];
@@ -88,13 +92,13 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     const tile = (t, n, del) => `<div class="tex-t ${(R.t === null ? null : R.t || '') === t ? 'on' : ''}"><button data-t="${esc(t)}" title="${esc(n)}"><i style="${bg(t, mat)}"></i><span>${esc(n)}</span></button>${del ? `<button class="del" data-del="${esc(t)}" title="Удалить картинку" aria-label="Удалить картинку">✕</button>` : ''}</div>`;
     const dir = (g, t) => `<button data-g="${g}" class="${(R.g || 0) === g ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>${t}</button>`;
     body.innerHTML = `${multi ? chosen : `<h4>${esc(mat)}</h4>
-      <label class="tex-f"><span>Где менять</span><select data-s>${opt('m:' + mat, `Всё изделие (${L.length} дет.)`)}${sel ? opt('p:' + sel.i, 'Только деталь: ' + (sel.p.label || sel.p.name || '№ ' + sel.p.n)) : ''}${bl.map(b => opt(`b:${b}|${mat}`, 'Блок: ' + b)).join('')}</select></label>
+      ${ed ? `<p class="hint">Кромка ${edgeSize(ed)}, деталей: ${ed.n}. Меняется сразу на всех.</p>` : `<label class="tex-f"><span>Где менять</span><select data-s>${opt('m:' + mat, `Всё изделие (${L.length} дет.)`)}${sel ? opt('p:' + sel.i, 'Только деталь: ' + (sel.p.label || sel.p.name || '№ ' + sel.p.n)) : ''}${bl.map(b => opt(`b:${b}|${mat}`, 'Блок: ' + b)).join('')}</select></label>
       ${sel ? '' : '<p class="hint">Чтобы поменять одну деталь, нажмите на неё в 3D.</p>'}
-      ${manyBtn}`}
+      ${manyBtn}`}`}
       <h4>Картинка</h4><div class="tex-s" role="group" aria-label="Откуда взять картинку"><button data-src="loc" class="${src === 'loc' ? 'on' : ''}" aria-pressed="${src === 'loc'}">Локально</button><button data-src="lib" class="${src === 'lib' ? 'on' : ''}" aria-pressed="${src === 'lib'}">Библиотека</button></div>
       ${src === 'lib' ? libHtml(tile, pic) : `<div class="tex-g">${tile('', 'Как в Базисе')}<div class="tex-t add"><button data-a="add"><i>＋</i><span>Загрузить с компьютера</span></button></div>${pics.map(x => tile(x.id, x.n, true)).join('')}</div>`}
-      ${names.length > 1 || multi ? `<details ${R.t && R.t[0] === '@' ? 'open' : ''}><summary>Материалы этой модели</summary><div class="tex-g">${names.filter(m => multi || m !== mat).map(m => tile('@' + m, m)).join('')}</div></details>` : ''}
-      <h4>Направление рисунка</h4><div class="tex-d">${dir(2, '↕ Вертикально')}${dir(1, '↔ Горизонтально')}${dir(0, 'Как в Базисе')}<button data-a="rot" class="${R.q ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>⟳ Повернуть на 90°</button></div>
+      ${names.length > 1 || multi || ed ? `<details ${R.t && R.t[0] === '@' ? 'open' : ''}><summary>Материалы этой модели</summary><div class="tex-g">${names.filter(m => multi || m !== mat).map(m => tile('@' + m, m)).join('')}</div></details>` : ''}
+      <h4>Направление рисунка</h4><div class="tex-d">${ed ? '' : `${dir(2, '↕ Вертикально')}${dir(1, '↔ Горизонтально')}${dir(0, 'Как в Базисе')}`}<button data-a="rot" class="${R.q ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>⟳ ${ed ? 'Поперёк кромки' : 'Повернуть на 90°'}</button></div>
       ${hasMap ? '' : '<p class="hint">У этого материала нет картинки, только цвет. Добавьте картинку, тогда заработает и направление.</p>'}
       ${pic ? `<label class="tex-f"><span>Ширина картинки, мм</span><input type="number" min="20" max="10000" step="10" data-w value="${Math.round(R.w || 1000)}"></label><input type="range" min="50" max="4000" step="10" data-w value="${Math.round(R.w || 1000)}"><p class="hint tex-sz">Меньше число — мельче рисунок.</p>` : ''}
       <h4>Поверхность</h4><div class="fin">${finHtml(R.f, finCur())}</div>
@@ -149,7 +153,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
   const ro = new ResizeObserver(() => { if (!host.clientWidth) close(); else box.style.setProperty('--ct', Math.max(8, Math.round(host.getBoundingClientRect().top) + 14) + 'px'); }); ro.observe(host);   // ушли из 3D — окно закрывается
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-    if (d.a === 'x') close(); else if (d.a === 'back') list(); else if (d.m) open(names[+d.m]);
+    if (d.a === 'x') close(); else if (d.a === 'back') list(); else if (d.m) open(names[+d.m]); else if (d.edge) open(edges[+d.edge].m);
     else if (d.a === 'add') file.click(); else if (d.t != null) use(d.t);
     else if (d.src) { src = d.src; edit(); } else if (d.lib) useLib(d.lib); else if (d.gr != null) { grp = d.gr; find = ''; const q = body.querySelector('.tex-q'); if (q) q.value = ''; libDraw(); } else if (d.a === 'lib') { libErr = false; edit(); }
     else if (d.del) drop(d.del);

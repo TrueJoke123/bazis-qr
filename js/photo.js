@@ -230,8 +230,8 @@ export function buildScene(v, GradientEquirectTexture, cam, L, tone, spot, hd) {
   const scene = new THREE.Scene();
   v.scene.updateMatrixWorld(true);
   const box = new THREE.Box3();
-  const add = (src, mat) => {
-    const m = new THREE.Mesh(src.geometry, mat);
+  const add = (src, mat, geo) => {
+    const m = new THREE.Mesh(geo || src.geometry, mat);
     m.matrixAutoUpdate = false; m.matrix.copy(src.matrixWorld); m.matrixWorld.copy(src.matrixWorld);
     m.userData.src = src; scene.add(m);
     box.expandByObject(src);
@@ -257,6 +257,12 @@ export function buildScene(v, GradientEquirectTexture, cam, L, tone, spot, hd) {
     else if (it.cat === 'room') { mat.roughness = 0.9; }
     else { mat.roughness = 0.62; }
     add(it.mesh, mat);
+    if (!paint) for (const o of it.clads || []) {           // кромка и облицовка — отдельной тонкой поверхностью
+      if (!shown(o)) continue; const L = o.userData.look, f = o.userData.fin, m = mat.clone(); m.map = f && f.noMap ? null : L.map; m.color.set(m.map ? '#ffffff' : L.col);
+      if (f) { m.metalness = f.m; m.roughness = f.r; m.specularIntensity = f.spec; m.ior = f.ior; } else if (L.m > 0.6) { m.metalness = L.m; m.roughness = Math.min(L.r, 0.05); }
+      const g = o.geometry.clone(), P = g.attributes.position, N = g.attributes.normal; for (let i = 0; i < P.count; i++) P.setXYZ(i, P.getX(i) + N.getX(i) * 0.15, P.getY(i) + N.getY(i) * 0.15, P.getZ(i) + N.getZ(i) * 0.15);
+      add(o, m, g);
+    }
     // Подсветка (LED): если включена — светящаяся полоса.
     if (it.glowBar && shown(it.glowBar)) {
       add(it.glowBar, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: new THREE.Color(0xfff0dc).multiply(tone), emissiveIntensity: L.dark ? 16 : 12 }));

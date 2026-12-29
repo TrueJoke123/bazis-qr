@@ -42,7 +42,7 @@ export function cladGeo(geo, l, swap) {
 // Накладка поверх детали. Вид (рентген, подсветка, разрез, прозрачность) каждый кадр берёт у самой детали.
 export function cladMesh(it, geo, look) {
   const mt0 = new THREE.MeshStandardMaterial({ color: look.map ? '#ffffff' : look.col, map: look.map, roughness: look.r, metalness: look.m, envMapIntensity: look.e, transparent: true, opacity: 1, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 0 });
-  const o = new THREE.Mesh(geo, mt0), c = new THREE.Color(); o.receiveShadow = true; o.renderOrder = 1; o.raycast = () => {}; o.userData.clad = true; o.userData.look = look;
+  const o = new THREE.Mesh(geo, mt0), c = new THREE.Color(); o.receiveShadow = true; o.renderOrder = 1; o.raycast = () => {}; o.userData.clad = true; o.userData.host = it; o.userData.look = look;
   o.onBeforeRender = () => {
     const s = it.mesh.material, mt = o.material, fin = o.userData.fin; if (!s || !s.isMeshStandardMaterial) return;
     const own = s.map === it.map && s.color.equals(c.set(it.base)), flat = !own && !s.map && s.color.equals(c.set(it.flat)), map = own && !(fin && fin.noMap) ? look.map : null;

@@ -105,7 +105,7 @@ export class ClipScene {
     this.doors(s.doors, t);
     if (v.autoRoom) { V.position.copy(cam.position); V.quaternion.copy(cam.quaternion); v.controls.target.copy(p.c); V.updateMatrixWorld(true); v.updateRoomOcclusion(); }
     v.scene.updateMatrixWorld(true);
-    for (const m of this.parts) { const q = m.userData.src; let on = true; for (let o = q; o; o = o.parent) if (!o.visible) { on = false; break; } if (on && q.userData.item && this.hide.has(q.userData.item.part)) on = false; m.visible = on; if (on) { m.geometry = q.geometry; m.matrix.copy(q.matrixWorld); m.matrixWorld.copy(q.matrixWorld); } }
+    for (const m of this.parts) { const q = m.userData.src; let on = true; for (let o = q; o; o = o.parent) if (!o.visible) { on = false; break; } if (on && (q.userData.item || q.userData.host) && this.hide.has((q.userData.item || q.userData.host).part)) on = false; m.visible = on; if (on) { if (!q.userData.host) m.geometry = q.geometry; m.matrix.copy(q.matrixWorld); m.matrixWorld.copy(q.matrixWorld); } }
     if (v.autoRoom) { V.position.copy(keep[0]); V.quaternion.copy(keep[1]); v.controls.target.copy(keep[2]); V.updateMatrixWorld(true); v.updateRoomOcclusion(); }
     const r = this.r, D = this.span * 3, X = new THREE.Vector3(-this.dir.z, 0, this.dir.x).normalize(), Y = new THREE.Vector3().crossVectors(this.dir, X), n = passes;
     r.setRenderTarget(this.acc); r.clear(); this.addQ.u.t.value = this.rt.texture; this.addQ.u.k.value = 1 / n;
