@@ -2,8 +2,10 @@
 // Состояние: { t: { id: { u — data URL (или l — номер в «Библиотеке», js/texlib.js: картинка в модель не пишется), n — имя, a — высота/ширина, c — средний цвет } }, r: { ключ: { t, g, q, w } } }
 // Ключи: m:<материал> — всё изделие, b:<блок>|<материал> — один шкаф, p:<номер> — одна деталь (k — её имя).
 // t: id картинки, '@материал' — как у другого материала модели, '' — как в Базисе; g: 1 — горизонтально, 2 — вертикально, 0 — как в Базисе;
+// f: { o, m, s, b } — прозрачность, зеркальность, резкость и яркость блика (js/finish.js), null — как в Базисе;
 // q: 1 — повернуть ещё на 90°; w — ширина картинки в мм. Чего нет у детали, берётся у блока, потом у материала.
 import { libUrl, loadLib, findLib, watchThumbs } from './texlib.js';
+import { finHtml, finBind, okFin } from './finish.js';
 const load = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('картинка не открылась')); im.src = src; });
 const enc = (cv, q) => { const u = cv.toDataURL('image/webp', q); return u.startsWith('data:image/webp') ? u : cv.toDataURL('image/jpeg', q); };
 export async function shrink(src, max, q) {
@@ -47,14 +49,15 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
   const effOf = ({ p, i }) => ({ ...S.r['m:' + p.mat], ...S.r[`b:${p.block || ''}|${p.mat}`], ...S.r['p:' + i] });
   // У выбранных деталей всё может быть разным: t = null, g = -1 — ничего не отмечено
   const effMulti = () => { const a = [...multi].map(effOf), all = f => a.every(r => f(r) === f(a[0])), t = r => r.t || '', g = r => r.g || 0;
-    return { t: all(t) ? t(a[0]) : null, g: all(g) ? g(a[0]) : -1, q: a.every(r => r.q) ? 1 : 0, w: a[0].w }; };
+    return { f: a[0].f || null, t: all(t) ? t(a[0]) : null, g: all(g) ? g(a[0]) : -1, q: a.every(r => r.q) ? 1 : 0, w: a[0].w }; };
   const eff = () => { if (multi) return effMulti(); const [k, v] = [scope[0], S.r]; return { ...(v['m:' + mat] || {}), ...(k === 'b' ? v[scope] : k === 'p' ? { ...(sel && v[`b:${sel.p.block || ''}|${mat}`]), ...v[scope] } : {}) }; };
+  const finCur = () => viewer.finNow(mat, multi ? [...multi][0].p : sel && scope[0] === 'p' ? sel.p : null);
   const tname = t => !t ? 'как в Базисе' : t[0] === '@' ? t.slice(1) : (S.t[t] || {}).n || 'картинка';
   const commit = () => { for (const k in S.r) if (!Object.keys(S.r[k]).some(x => x !== 'k')) delete S.r[k]; viewer.applyMats(S); onChange(S); };
   const put = o => {
     if (multi) { for (const x of multi) Object.assign(S.r['p:' + x.i] || (S.r['p:' + x.i] = {}), o, { k: x.p.name || '' }); commit(); return; }
     const r = S.r[scope] || (S.r[scope] = {}); Object.assign(r, o);
-    if (scope[0] === 'm') for (const k of ['t', 'g', 'q']) if (!r[k]) delete r[k];
+    if (scope[0] === 'm') for (const k of ['t', 'g', 'q', 'f']) if (!r[k]) delete r[k];
     if (!r.t && scope[0] === 'm') delete r.w; if (scope[0] === 'p') r.k = sel.p.name || '';
     commit();
   };
@@ -67,7 +70,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     const n = Object.keys(S.r).length;
     body.innerHTML = '<p class="hint">Выберите материал или нажмите на деталь в 3D.</p>' + manyBtn
       + names.map((m, i) => { const r = S.r['m:' + m] || {}, more = Object.keys(S.r).some(k => k[0] === 'b' ? k.endsWith('|' + m) : k[0] === 'p' && (byMat.get(m) || []).some(x => 'p:' + x.i === k));
-        return `<button class="tex-m" data-m="${i}"><i style="${bg(r.t, m)}"></i><span><b>${esc(m)}</b><small>${byMat.get(m).length} дет.${r.t ? ' · ' + esc(tname(r.t)) : ''}${more ? ' · есть отдельные детали' : ''}</small></span></button>`; }).join('')
+        return `<button class="tex-m" data-m="${i}"><i style="${bg(r.t, m)}"></i><span><b>${esc(m)}</b><small>${byMat.get(m).length} дет.${r.t ? ' · ' + esc(tname(r.t)) : ''}${r.f ? ' · свой блеск' : ''}${more ? ' · есть отдельные детали' : ''}</small></span></button>`; }).join('')
       + (n ? '<button class="btn ghost" data-a="clear">Вернуть всё как в Базисе</button>' : '');
   };
   const edit = () => {
@@ -94,6 +97,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
       <h4>Направление рисунка</h4><div class="tex-d">${dir(2, '↕ Вертикально')}${dir(1, '↔ Горизонтально')}${dir(0, 'Как в Базисе')}<button data-a="rot" class="${R.q ? 'on' : ''}" ${hasMap ? '' : 'disabled'}>⟳ Повернуть на 90°</button></div>
       ${hasMap ? '' : '<p class="hint">У этого материала нет картинки, только цвет. Добавьте картинку, тогда заработает и направление.</p>'}
       ${pic ? `<label class="tex-f"><span>Ширина картинки, мм</span><input type="number" min="20" max="10000" step="10" data-w value="${Math.round(R.w || 1000)}"></label><input type="range" min="50" max="4000" step="10" data-w value="${Math.round(R.w || 1000)}"><p class="hint tex-sz">Меньше число — мельче рисунок.</p>` : ''}
+      <h4>Поверхность</h4><div class="fin">${finHtml(R.f, finCur())}</div>
       ${own1 ? '<button class="btn ghost" data-a="undo">Вернуть как было</button>' : ''}
       <p class="hint">${own ? 'Сохраняется в модели: клиент увидит это по ссылке.' : 'Сохраняется только в этом браузере.'} В спецификации, смете и раскрое остаётся материал из Базиса.</p>`;
     if (src === 'lib') libDraw();
@@ -163,6 +167,7 @@ export function openTextures({ host, model, viewer, esc, toast, state, own, part
     const x = mine.find(y => y.id === eff().t); if (x) { x.w = v; lib('readwrite', s => s.put(x)).catch(() => {}); }
   });
   box.addEventListener('change', e => { if (e.target === file) { addFiles(file.files).finally(() => { file.value = ''; }); } else if (e.target.dataset.s != null) { scope = e.target.value; edit(); } });
+  finBind(body, () => okFin(eff().f) || finCur(), (f, done) => { put({ f }); if (done) edit(); });
   box.addEventListener('dragover', e => e.preventDefault());
   box.addEventListener('drop', e => { e.preventDefault(); if (!mat || (multi && !multi.size)) { toast(multi ? 'Сначала выберите детали' : 'Сначала выберите материал'); return; } addFiles(e.dataTransfer.files); });
   const pick = p => { const x = parts.find(y => y.p === p); if (x && multi) { if (viewer.selected) viewer.select(null); if (!multi.delete(x)) multi.add(x); paint(); edit(); } else if (x) open(p.mat, x); else toast('У фурнитуры материал не меняется'); };

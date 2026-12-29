@@ -41,14 +41,14 @@ export function cladGeo(geo, l, swap) {
 
 // Накладка поверх детали. Вид (рентген, подсветка, разрез, прозрачность) каждый кадр берёт у самой детали.
 export function cladMesh(it, geo, look) {
-  const mt = new THREE.MeshStandardMaterial({ color: look.map ? '#ffffff' : look.col, map: look.map, roughness: look.r, metalness: look.m, envMapIntensity: look.e, transparent: true, opacity: 1, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 0 });
-  const o = new THREE.Mesh(geo, mt), c = new THREE.Color(); o.receiveShadow = true; o.renderOrder = 1; o.raycast = () => {}; o.userData.clad = true;
+  const mt0 = new THREE.MeshStandardMaterial({ color: look.map ? '#ffffff' : look.col, map: look.map, roughness: look.r, metalness: look.m, envMapIntensity: look.e, transparent: true, opacity: 1, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 0 });
+  const o = new THREE.Mesh(geo, mt0), c = new THREE.Color(); o.receiveShadow = true; o.renderOrder = 1; o.raycast = () => {}; o.userData.clad = true; o.userData.look = look;
   o.onBeforeRender = () => {
-    const s = it.mesh.material; if (!s || !s.isMeshStandardMaterial) return;
-    const own = s.map === it.map && s.color.equals(c.set(it.base)), flat = !own && !s.map && s.color.equals(c.set(it.flat)), map = own ? look.map : null;
+    const s = it.mesh.material, mt = o.material, fin = o.userData.fin; if (!s || !s.isMeshStandardMaterial) return;
+    const own = s.map === it.map && s.color.equals(c.set(it.base)), flat = !own && !s.map && s.color.equals(c.set(it.flat)), map = own && !(fin && fin.noMap) ? look.map : null;
     if (mt.map !== map) { mt.map = map; mt.needsUpdate = true; }
     if (own) mt.color.set(look.map ? '#ffffff' : look.col); else if (flat) mt.color.set(look.col); else mt.color.copy(s.color);
-    mt.opacity = s.opacity / (it.baseOp || 1) * (own ? look.op : 1); if (mt.opacity > 1) mt.opacity = 1; mt.depthWrite = s.depthWrite; mt.emissive.copy(s.emissive); mt.emissiveIntensity = s.emissiveIntensity;
+    mt.opacity = s.opacity / (it.baseOp || 1) * (own ? (fin ? fin.op : look.op) : 1); if (mt.opacity > 1) mt.opacity = 1; mt.depthWrite = s.depthWrite; mt.emissive.copy(s.emissive); mt.emissiveIntensity = s.emissiveIntensity;
     if (mt.clippingPlanes !== s.clippingPlanes) { mt.clippingPlanes = s.clippingPlanes; mt.clipIntersection = s.clipIntersection; mt.needsUpdate = true; }
   };
   return o;

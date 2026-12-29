@@ -197,7 +197,7 @@ export async function loadHdr(file) {
   hdrFile = { w: W, h: H, d };
 }
 // az — азимут «откуда смотрит камера»; угол 0 — свет карты слева от камеры. Строка 0 — верх карты.
-function hdrTexture(hd, az, tone) {
+export function hdrTexture(hd, az, tone) {
   const own = hd.m === 'file' && hdrFile, W = own ? own.w : 512, H = own ? own.h : 256, out = new Float32Array(W * H * 4);
   const rot = az + hd.r * Math.PI / 180, smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   // прямоугольник света: центр (азимут, высота) и половины размеров в радианах, мягкий край
@@ -243,8 +243,11 @@ export function buildScene(v, GradientEquirectTexture, cam, L, tone, spot, hd) {
     const mat = new THREE.MeshPhysicalMaterial({ color: s.color.clone(), map: s.map || null });
     const glass = s.opacity < 0.98;
     const hex = s.color.getHex();
-    const paint = roomPaint(it);
-    if (paint) { mat.color.copy(paint); mat.roughness = 0.9; }
+    const paint = roomPaint(it), fin = it.fin;
+    if (fin && !paint) {                                    // свои настройки поверхности (js/finish.js)
+      mat.metalness = fin.m; mat.roughness = fin.r; mat.specularIntensity = fin.spec; mat.ior = fin.ior;
+      if (fin.op < 0.98) { mat.transmission = 1 - fin.op; mat.ior = 1.5; mat.thickness = 4; mat.userData.op = fin.op; }
+    } else if (paint) { mat.color.copy(paint); mat.roughness = 0.9; }
     else if (!s.map && (hex === 0x00ff00 || (s.color.g > 0.9 && s.color.r < 0.2 && s.color.b < 0.2))) {   // «зелёная заглушка» Базиса → хром
       mat.color.set(0xd9dde2); mat.metalness = 1; mat.roughness = 0.14;
     } else if (it.part.buy && it.cat !== 'room') { mat.metalness = Math.max(s.metalness, 0.75); mat.roughness = Math.min(s.roughness, 0.3); }

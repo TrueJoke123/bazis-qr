@@ -48,7 +48,7 @@ export class ClipScene {
     if (key) this.scene.remove(key);
     for (const m of this.scene.children) if (m.isMesh && m !== floor) {
       const M = m.material; m.castShadow = m.receiveShadow = true; if (m.userData.src) this.parts.push(m);
-      if (M.transmission > 0) { M.opacity = Math.min(0.4, 1 - M.transmission + 0.08); M.transmission = 0; M.transparent = true; M.depthWrite = false; m.castShadow = false; }
+      if (M.transmission > 0) { M.opacity = M.userData.op || Math.min(0.4, 1 - M.transmission + 0.08); M.transmission = 0; M.transparent = true; M.depthWrite = false; m.castShadow = false; }
       if (M.emissiveIntensity > 4) M.emissiveIntensity = 3;
       M.side = THREE.DoubleSide; M.shadowSide = THREE.DoubleSide;
     }

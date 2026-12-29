@@ -16,7 +16,7 @@ import { GRID_STEPS, gridStep, saveGridStep } from './grid3d.js';
 import { hwTotals, hwBar, hwBind, HW_TITLES } from './hwset.js';
 import { USE, useModel, useNote, useAll, setUseAll, offText, offList } from './useflags.js';
 import { openSelect } from './seltool.js';
-import { openLed } from './ledpanel.js';
+import { openLed, ledSaved } from './ledpanel.js';
 import { openShot } from './shotdlg.js';
 import { dimStyle, dimStyleUi } from './dimstyle.js';
 import * as api from './backend.js';
@@ -225,7 +225,7 @@ async function refreshMe() {
   else cloudSet.stop();
   if (me) try { api.joinPresence(me); } catch { /* realtime недоступен */ }
   updateAcc();
-  { const br = $('#bRender'); if (br) br.hidden = !(viewer && viewer.setRender); }
+  { const br = $('#bRender'); if (br) br.hidden = !(viewer && viewer.setStudio); }
   smetaVisible();
   return me;
 }
@@ -2778,7 +2778,7 @@ async function openModel(id, opts = {}) {
   }
   // «Рендер» — для всех
   { const br = $('#bRender');
-    br.hidden = !viewer.setRender;
+    br.hidden = !viewer.setStudio;
     br.classList.remove('on');
     br.onclick = () => openPhotoRender();
   }
@@ -2957,6 +2957,16 @@ async function openModel(id, opts = {}) {
     const plain = () => { if (TEX) TEX.close(); partCard(null); bSel.closest('.dock').querySelectorAll('.grp.open').forEach(g => g.classList.remove('open')); };
     bSel.classList.remove('on'); bLed.classList.remove('on');
     bSel.onclick = () => run(bSel, onClose => { plain(); if (viewer.measuring) $('#bRuler').click(); return openSelect({ host, viewer, plural: (n, a, b, c) => { const m = n % 10, h = n % 100; return n + ' ' + (m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c); }, onVis: refreshTree, onClose }); });
+    // «Студия»: вид как на фото; у каждой открытой модели включают заново
+    const bSt = $('#bStudio'); bSt.hidden = !viewer.setStudio; bSt.classList.remove('on');
+    bSt.onclick = async () => {
+      const v = viewer, on = !v.studio; if (bSt.disabled) return; bSt.disabled = true;
+      try {
+        if (on && document.querySelector('#modeSeg button.on')?.dataset.mode !== 'color') setMode('color');
+        if (on && !v.glow && v.hasLed()) { const l = ledSaved((model && (model.supaId || model.id)) || ''); v.setGlowLook(l.b / 100, l.t); }
+        const now = await v.setStudio(on); if (v === viewer) bSt.classList.toggle('on', now);
+      } catch (e) { toast('«Студия» не включилась: ' + (e.message || e), 4000); } finally { bSt.disabled = false; }
+    };
     bLed.hidden = !(viewer.hasLed && viewer.hasLed());
     bLed.onclick = () => run(bLed, onClose => { plain(); return openLed({ host, viewer, id: (model && (model.supaId || model.id)) || '', onClose }); });
     bShot.onclick = () => { if (viewer.shotArea) run(bShot, onClose => { plain(); return openShot({ host, viewer, name: (model && model.name) || 'model', toast, onClose }); }); };
@@ -3883,10 +3893,10 @@ function dimsMoved() {
 // Картинки и направление материалов («Материалы», js/textures.js): владелец и админ — в модель, остальные — в свой браузер.
 let TEX = null;
 const texKey = () => 'bqr-tex:' + (model.id || model.name || '');
-const texState = () => { const inM = (REV.data && REV.data.mat) || null; if (REV.edit && REV.id) return REV.mat !== undefined ? REV.mat : inM; try { return JSON.parse(localStorage.getItem(texKey())) || inM; } catch { return inM; } };
+const texState = () => { const inM = (REV.data && REV.data.mat) || null; if (REV.edit && REV.id) return REV.mat !== undefined ? REV.mat : inM; if (REV.matL) return REV.matL; try { return JSON.parse(localStorage.getItem(texKey())) || inM; } catch { return inM; } };
 function applyTex() { const s = viewer && viewer.applyMats && texState(); if (s && s.r) { try { viewer.applyMats(s); } catch (e) { console.warn('mats', e); } } }
 function texChanged(S, M) {
-  const R0 = REV, own = R0.edit && R0.id, key = texKey(), v = { t: { ...S.t }, r: JSON.parse(JSON.stringify(S.r)) }; if (own) R0.mat = v;
+  const R0 = REV, own = R0.edit && R0.id, key = texKey(), v = { t: { ...S.t }, r: JSON.parse(JSON.stringify(S.r)) }; if (own) R0.mat = v; else R0.matL = v;
   clearTimeout(R0.t.mat);
   R0.t.mat = setTimeout(async () => {
     try {
@@ -4563,10 +4573,12 @@ async function openPhotoRender() {
       <label title="Фон картинки там, где нет изделия и комнаты"><span>Фон</span><select class="ph-bg">${opt(PS.BGS)}</select></label>
       <button class="ph-wb" type="button" title="Скрыть или показать каждую стену отдельно. Ещё проще — нажмите на стену на картинке" aria-expanded="false" hidden>Выбрать стены</button>
       <button class="ph-open" title="Открыть все фасады и выдвинуть ящики в выбранном окне. Один фасад или ящик — нажмите на него на картинке" hidden>Открыть фасады и ящики</button>
+      <button class="ph-mb" type="button" title="Прозрачность, зеркальность и блеск материалов. Те же настройки, что в «Материалах»" aria-expanded="false">Материалы</button>
       <button class="ph-take" title="Запомнить для выбранной сцены вид, который сейчас на экране">Взять вид с экрана</button>
       <label class="ph-dnl" title="После расчёта картинка автоматически очищается от зерна (шума)"><input type="checkbox" class="ph-dn"><span>Убирать шум</span></label>
     </div>
     <div class="ph-set ph-walls" hidden></div>
+    <div class="ph-set ph-mt" hidden></div>
     <div class="ph-set ph-adj" title="Меняет картинку сразу — и до рендера, и после. Считать заново не нужно">
       <label><span>Экспозиция</span><input type="range" class="ph-ae" min="-2" max="2" step="0.1"><b class="ph-aev"></b></label>
       <label><span>Контраст</span><input type="range" class="ph-ac" min="-100" max="100" step="5"><b class="ph-acv"></b></label>
@@ -4771,6 +4783,26 @@ async function openPhotoRender() {
     if (sc[cur].wl === 'none') { H.clear(); for (const x of rooms) H.add(x); sc[cur].wl = 'all'; keep(); }   // из «Скрыть все» — вернуть по одной
     if (H.has(p)) H.delete(p); else H.add(p); wallsDone(cur);
   };
+  // ---- поверхность материалов: те же настройки, что в «Материалах», на всё изделие
+  { const W = el('.ph-mt'), b = el('.ph-mb'), cnt = new Map(); let mat = '', TM = null, FN = null, wait = 0;
+    for (const it of v.items) if (!it.part.buy && it.part.mat && it.cat !== 'room') cnt.set(it.part.mat, (cnt.get(it.part.mat) || 0) + 1);
+    const names = [...cnt.keys()].sort((x, y) => cnt.get(y) - cnt.get(x)); mat = names[0]; b.hidden = CLIENT || !names.length || v !== viewer;
+    const cur = () => FN.okFin((((texState() || {}).r || {})['m:' + mat] || {}).f);
+    const draw = () => { W.innerHTML = `<label class="ph-ml"><span>Материал</span><select>${names.map(n => `<option ${n === mat ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label><div class="fin">${FN.finHtml(cur(), v.finNow(mat))}</div>`; };
+    const set = (f, done) => {
+      if (sig || v !== viewer) return; const s = texState() || {}, S = { t: { ...(s.t || {}) }, r: JSON.parse(JSON.stringify(s.r || {})) }, k = 'm:' + mat, r = S.r[k] || (S.r[k] = {});
+      if (f) r.f = f; else delete r.f; if (!Object.keys(r).length) delete S.r[k];
+      texChanged(S, TM);
+      if (!wait) wait = requestAnimationFrame(() => { wait = 0; v.applyMats(texState()); list().forEach(preview); if (urls.length || got.length) reset(); });
+      if (done) draw();
+    };
+    b.onclick = async () => {
+      if (W.hidden) { try { [TM, FN] = await Promise.all([import('./textures.js'), import('./finish.js')]); } catch { toast('Не загрузилось — проверьте интернет', 3000); return; }
+        if (!W.dataset.ok) { W.dataset.ok = 1; FN.finBind(W, () => cur() || v.finNow(mat), set); W.addEventListener('change', e => { if (e.target.tagName === 'SELECT') { mat = e.target.value; draw(); } }); }
+        if (TEX) TEX.close(); draw(); }
+      W.hidden = !W.hidden; b.classList.toggle('on', !W.hidden); b.setAttribute('aria-expanded', String(!W.hidden)); requestAnimationFrame(placeAll);
+    };
+  }
   // ---- «исходник»: пока держат палец или правую кнопку — картинка без обработки и коррекции
   const rawShow = (i, on) => {
     const c = cell(i), im = c && c.querySelector('.ph-pic .ph-img'); if (!im) return;

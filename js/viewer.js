@@ -21,6 +21,7 @@ import { dimStyle, endMark, ribbon, plate } from './dimstyle.js';
 import { faceLabels, faceMat, viewSide, sideFront, sideOut } from './dimface.js';
 import { PosCalls } from './poscalls.js';
 import { Section, AXES, cleanSec, anyOn } from './section.js';
+import { finLook, finOf } from './finish.js';
 
 // Раскраска по материалам (режим «Рентген»).
 const LEG_RE = /нож(к|ек)|опор|подпят|колес|колёс/i, TIP_RE = /tip-?\s?on|толкател|push|от нажатия/i;
@@ -105,7 +106,7 @@ export class Viewer {
     dl.castShadow = false; dl.shadow.mapSize.set(2048, 2048); dl.shadow.bias = -0.0008;
     this.scene.add(dl); this.scene.add(dl.target); this.sun = dl;
     const dl2 = new THREE.DirectionalLight(0xffffff, 0.5); dl2.position.set(-1, 0.4, -1); this.scene.add(dl2); this.fill = dl2;
-    this.realistic = false; this._rx = null;
+    this.realistic = false; this.studio = null;
 
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.items = [];
@@ -136,7 +137,7 @@ export class Viewer {
         if (!this._tour) this.camera.lookAt(this.controls.target);
       }
       if (dirty && this.dims && this.dimGroup && !this._shooting && viewSide(this)) this.rebuildDims();      // обошли изделие — размеры на видимую сторону
-      if (dirty) { if (this.autoRoom) this.updateRoomOcclusion(); this.render(); if (this.viewcube) this.viewcube.update(); }
+      if (dirty) { if (this.autoRoom) this.updateRoomOcclusion(); this._moving = true; this.render(); this._moving = false; if (this.viewcube) this.viewcube.update(); }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -196,6 +197,7 @@ export class Viewer {
       } else { o.quaternion.identity(); o.position.addScaledVector(m.dir, m.dist * m.k); }
     } else o.quaternion.identity();
     if (this.fast) this.fast.dirty = true;
+    if (this.studio) this.studio.moved();
   }
 
   // Движение внутри движения: своё, затем внешние — снаружи всё в координатах модели
@@ -322,7 +324,7 @@ export class Viewer {
       if (!p.buy) for (const l of cladLayers(p)) {           // облицовка пласти — своей текстурой
         const ci = mats[l.m], cm = texOf(ci), gr = l.o || p.grain, tall = ((ci && (ci.th || ci.ph)) || 0) >= ((ci && (ci.tw || ci.pw)) || 0), cg = cladGeo(geo, l, !!cm && (gr === 1 ? tall : gr === 2 ? !tall : false)); if (!cg) continue;
         const pc = v => v > 0 ? Math.min(1, v > 1 ? v / 100 : v) : 0, gl = Math.max(pc(ci && ci.shine), pc(ci && ci.mir)), mr = /зеркал/i.test(l.m), tr = pc(ci && ci.tr);
-        const o = cladMesh(mesh.userData.item, cg, { map: cm, col: (ci && ci.c) || matColor(l.m), r: mr ? 0.05 : 0.8 - 0.55 * gl, m: mr ? 1 : 0, e: mr ? 2 : 0.4 + 0.5 * gl, op: tr > 0 ? Math.max(0.04, 1 - tr) : 1 });
+        const o = cladMesh(mesh.userData.item, cg, { map: cm, col: (ci && ci.c) || matColor(l.m), r: mr ? 0.05 : 0.8 - 0.55 * gl, m: mr ? 1 : 0, e: mr ? 2 : 0.4 + 0.5 * gl, op: tr > 0 ? Math.max(0.04, 1 - tr) : 1, name: l.m });
         g.add(o); (mesh.userData.item.clads || (mesh.userData.item.clads = [])).push(o);
       }
     }
@@ -1258,7 +1260,7 @@ export class Viewer {
     for (const it of this.items) {
       const p = it.part, mesh = it.mesh, mt = mesh.material;
       const r = p.buy ? {} : { ...R['m:' + p.mat], ...R[`b:${p.block || ''}|${p.mat}`], ...one.get(it) };
-      if (!it.o0) { if (!r.t && !r.g && !r.q) continue; it.o0 = { geo: mesh.geometry, map: it.map, base: it.base, flat: it.flat, op: it.baseOp, r: mt.roughness, m: mt.metalness, e: mt.envMapIntensity }; }
+      if (!it.o0) { if (!r.t && !r.g && !r.q && !r.f) continue; it.o0 = { geo: mesh.geometry, map: it.map, base: it.base, flat: it.flat, op: it.baseOp, r: mt.roughness, m: mt.metalness, e: mt.envMapIntensity }; }
       const o = it.o0; let map = o.map, flat = o.flat, look = o, info = mats[p.mat];
       if (r.t && r.t[0] === '@') {
         const src = this.items.find(x => x.part.mat === r.t.slice(1) && !x.part.buy), so = src && (src.o0 || { map: src.map, flat: src.flat, op: src.baseOp, r: src.mesh.material.roughness, m: src.mesh.material.metalness, e: src.mesh.material.envMapIntensity });
@@ -1274,10 +1276,22 @@ export class Viewer {
         if (!rotated.has(geo)) { const c = geo.clone(), uv = c.attributes.uv; for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i), -u); } rotated.set(geo, c); }
         geo = rotated.get(geo);
       }
-      mesh.geometry = geo; it.map = map; it.flat = flat; it.base = map ? '#ffffff' : flat; it.baseOp = look.op; mt.roughness = look.r; mt.metalness = look.m; mt.envMapIntensity = look.e;
+      const fin = finLook(r.f, look); it.fin = fin; it.finLook0 = look;
+      if (fin && fin.noMap) { map = null; const c = new THREE.Color(fin.tint === 'mirror' ? '#e8ecef' : flat); flat = '#' + (fin.tint === 'mirror' ? c.multiplyScalar(Math.min(1.1, 0.45 + fin.b / 90)) : c.lerp(new THREE.Color('#ffffff'), 0.6)).getHexString(); }
+      mesh.geometry = geo; it.map = map; it.flat = flat; it.base = map ? '#ffffff' : flat; it.baseOp = fin ? fin.op : look.op; it.look = { r: fin ? fin.r : look.r, m: fin ? fin.m : look.m }; mt.envMapIntensity = look.e;
+      this._finMat(it, fin); this._surface(it);
+      for (const o of it.clads || []) { const f = finLook((R['m:' + o.userData.look.name] || {}).f, o.userData.look); this._finMat({ mesh: o }, f); o.userData.fin = f; o.material.roughness = f ? f.r : o.userData.look.r; o.material.metalness = f ? f.m : o.userData.look.m; }
     }
     this.applyVisibility(); this.render();
   }
+  // Яркость блика умеет только «физический» материал: ставим его тем деталям, которым она задана
+  _finMat(it, fin) {
+    let m = it.mesh.material; if (!fin && !m.isMeshPhysicalMaterial) return;
+    if (!m.isMeshPhysicalMaterial) { const n = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(n, m); n.defines = { STANDARD: '', PHYSICAL: '' }; n.clippingPlanes = m.clippingPlanes; n.visible = m.visible; it.mesh.material = n; m.dispose(); m = n; }
+    m.specularIntensity = fin ? fin.spec : 1; m.ior = fin ? fin.ior : 1.5;
+  }
+  // Настройки поверхности для ползунков: f — заданные, cur — что на экране сейчас
+  finNow(mat, part) { const it = this.items.find(x => (part ? x.part === part : x.part.mat === mat && !x.part.buy)); if (!it) return finOf({ op: 1, m: 0, r: 0.8 }); const l = it.finLook0 || { op: it.baseOp, ...(it.look || { r: it.mesh.material.roughness, m: it.mesh.material.metalness }) }; return finOf(l); }
   // Размер картинки меняют ползунком: одна текстура на картинку и размер, лишние не копим
   _texFor(id, info) {
     const C = this._ownTex || (this._ownTex = new Map()), key = id + '|' + info.tw; if (C.has(key)) return C.get(key);
@@ -1346,8 +1360,8 @@ export class Viewer {
     const transparent = !v || v === 'transparent';
     this.bgColor.set((transparent ? base : v) || '#eef1f4');
     this.dark = this.bgColor.getHSL({}).l < 0.5;
-    if (this.realistic) this.bgColor.set(this.dark ? 0x2a2e35 : 0xcfd3d9);
-    this.scene.background = (transparent && !this.realistic && !solid) ? null : this.bgColor;
+    if (this.studio && this.realistic) { this.bgColor.set(this.dark ? 0x3a3a3d : 0xe2dfda); this.scene.background = this.studio.backdrop(this.dark); return; }
+    this.scene.background = (transparent && !solid) ? null : this.bgColor;
   }
   // Цвет неона из темы (настройки бренда) — для кольца подиума.
   neonColor() {
@@ -1360,12 +1374,12 @@ export class Viewer {
   setMode(m) { this.colorMode = m; this.xray = m === 'xray'; this.applyVisibility(); }
 
   setShadows(on) {
-    this.shadows = on;
+    this.shadows = on; if (this.studio) return;               // в «Студии» тени всегда, выбор вступит в силу после неё
     this.sun.castShadow = on; if (this.ground) this.ground.visible = on;
     this.renderer.shadowMap.needsUpdate = true; this.render();
   }
   setGridStep(v) { if (this.grid) this.grid.setStep(v); this.render(); }
-  setGrid(on) { if (this.grid) this.grid.visible = on; this.render(); }
+  setGrid(on) { if (this.studio) this.studio.grid = on; if (this.grid) this.grid.visible = on; this.render(); }
 
   // Тонкая светящаяся полоска-«паз» внутри LED-детали (строится один раз, следует за деталью).
   // #10: светится только паз, а не вся деталь целиком.
@@ -1432,7 +1446,7 @@ export class Viewer {
   _glowPaint() {
     const g = this.glowLook || { b: 1, c: new THREE.Color(LED_COLOR) };
     for (const m of this.glowStrips || []) m.material.color.copy(g.c).multiplyScalar(0.45 + 0.55 * Math.min(1, g.b));
-    if (this.glowLights) for (const pl of this.glowLights.children) { pl.color.copy(g.c); pl.intensity = this.glow ? Math.max(60, pl.distance * 0.3) * g.b : 0; }
+    if (this.glowLights) for (const pl of this.glowLights.children) { pl.color.copy(g.c); pl.intensity = this.glow ? Math.max(60, pl.distance * 0.3) * g.b * (this.realistic ? 1.8 : 1) : 0; }
   }
   hasLed() { return !!(this.items && this.items.some(i => i.led)); }
 
@@ -2771,7 +2785,6 @@ export class Viewer {
     const size = new THREE.Vector2(); this.renderer.getSize(size);
     try {
       this._withShotCanvas(w, () => {
-        if (this._rx) this._rxSize(w, h);
         if (!room) { this.hidden = new Set([...this.hidden, ...this.items.filter(it => it.cat === 'room').map(it => it.part)]); this.applyVisibility(); }
         const box = this.visibleBox(), c = box.getCenter(new THREE.Vector3());
         for (const v of rest) {
@@ -2788,7 +2801,7 @@ export class Viewer {
           this.render(); grab(v);
         }
       }, 0.75);
-    } finally { if (this._rx) { this._rxSize(size.x, size.y); this.render(); } }
+    } finally { if (this.studio) { this.studio.size(size.x, size.y); this.render(); } }
     return out;
   }
   // По одному снимку на блок: вид спереди, фасады спрятаны (видно внутренности),
@@ -3094,14 +3107,14 @@ export class Viewer {
     const savedAspect = cam.aspect, savedPR = r.getPixelRatio();
     r.setPixelRatio(1);
     r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
-    if (this._rx) this._rxSize(W, H);
+    if (this.studio) this.studio.size(W, H);
     this._applyBg(true);
     this.render();
     let url;
     try { url = r.domElement.toDataURL('image/png'); } finally {
       this._applyBg();
       r.setSize(old.x, old.y, false); r.setPixelRatio(savedPR);
-      if (this._rx) this._rxSize(old.x, old.y);
+      if (this.studio) this.studio.size(old.x, old.y);
       cam.aspect = savedAspect; cam.updateProjectionMatrix();
       this.render();
     }
@@ -3120,13 +3133,13 @@ export class Viewer {
     try {
       r.setPixelRatio(1); r.setSize(W, H, false); if (!cam.isOrthographicCamera) cam.aspect = vw / vh;
       cam.setViewOffset(FW, FH, FW * c.x, FH * c.y, W, H);
-      if (this._rx) this._rxSize(W, H);
+      if (this.studio) this.studio.size(W, H);
       this._applyBg(true); if (clear) this.scene.background = null;
       this.render(); url = r.domElement.toDataURL(type, 0.94);
     } finally {
       if (vo) cam.setViewOffset(vo.fullWidth, vo.fullHeight, vo.offsetX, vo.offsetY, vo.width, vo.height); else cam.clearViewOffset();
       this._applyBg(); this.scene.background = bg;
-      r.setSize(old.x, old.y, false); r.setPixelRatio(pr); if (this._rx) this._rxSize(old.x, old.y);
+      r.setSize(old.x, old.y, false); r.setPixelRatio(pr); if (this.studio) this.studio.size(old.x, old.y);
       cam.aspect = asp; cam.updateProjectionMatrix(); this.render();
     }
     return { url, w: W, h: H };
@@ -3178,6 +3191,7 @@ export class Viewer {
     if (this.explode) { this.explode = 0; for (const it of this.items) this.placeItem(it); }
     const W = Math.round(size), H = Math.round(size * ratio);
     r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+    const st = this.studio && this.studio.pause() ? this.studio : null;   // чертежи и документы — в обычном свете
     this._applyBg(true);
     let res;
     try { res = fn(); } finally {
@@ -3191,7 +3205,7 @@ export class Viewer {
       cam.position.copy(save.pos); this.controls.target.copy(save.tgt); this.controls.update();
       if (save.dims) this.setDims(true);
       if (cut0) this.section.put(cut0);
-      this._shooting = false; if (namesG) this._namesVis();
+      this._shooting = false; if (st) st.resume(); if (namesG) this._namesVis();
       this.render();
     }
     return res;
@@ -3268,11 +3282,10 @@ export class Viewer {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
-    if (this._rx) this._rxSize(w, h);
+    if (this.studio) this.studio.size(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.render();
   }
-  _rxSize(w, h) { const pr = this.renderer.getPixelRatio(); this._rx.comp.setPixelRatio(pr); this._rx.comp.setSize(w, h); }
   render() {
     if (this.fastMesh) { this.fastMesh.visible = this._shotFast != null ? this._shotFast : this.colorMode !== 'wire' || !!this.buildState; this.fast.bodies.visible = this._shotFast != null || !!this.buildState || this.showFurn !== false; }
     // п.4 оптимизация: в режиме «Цвет» крепёж издали не видно (он внутри деталей) — не рисуем его.
@@ -3292,64 +3305,28 @@ export class Viewer {
     }
     if (this.facGroup) { this.facGroup.visible = !this._shooting && !this.buildState; followFacades(this, this.facGroup); }
     faceLabels(this);
-    if (this.realistic && this._rx && !(this.section && this.section.sec)) this._rx.comp.render();
+    if (this.studio) this.studio.draw(this._moving);
     else this.renderer.render(this.scene, this.camera);
     if (this.nameCalls) this._drawCallouts();
     if (this.posCalls) this.posCalls.tick();
     if (this.section && this.section.onTick && !this._shooting) this.section.onTick();
   }
 
-  // ---------------------------------------------------------------- «Рендер» (для админов): как живая мебель
-  // Студийный свет (environment + мягкие тени), тон-маппинг ACES, затенение в углах и стыках (GTAO),
-  // без контурных линий; ЛДСП/МДФ — полуматовые с отражениями, металл — с бликами.
-  async setRender(on) {
-    const r = this.renderer;
-    if (on && !this._rx) {
-      const A = 'three/addons/postprocessing/';
-      const [{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }] = await Promise.all([
-        import(A + 'EffectComposer.js'), import(A + 'RenderPass.js'), import(A + 'GTAOPass.js'), import(A + 'OutputPass.js')]);
-      const sz = r.getSize(new THREE.Vector2()), pr = r.getPixelRatio();
-      const comp = new EffectComposer(r);
-      comp.setPixelRatio(pr); comp.setSize(sz.x, sz.y);
-      comp.addPass(new RenderPass(this.scene, this.camera));
-      const ao = new GTAOPass(this.scene, this.camera, sz.x * pr, sz.y * pr);
-      const span = Math.max(this.bbox.getSize(new THREE.Vector3()).length(), 500);
-      ao.updateGtaoMaterial({ radius: Math.min(Math.max(span * 0.012, 40), 140), distanceExponent: 1.6, thickness: 25, scale: 1.6, samples: 16 });
-      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
-      ao.blendIntensity = 1;
-      comp.addPass(ao);
-      comp.addPass(new OutputPass());
-      this._rx = { comp, ao };
-    }
-    this.realistic = on;
-    r.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
-    r.toneMappingExposure = on ? 0.8 : 1;
-    this.scene.environmentIntensity = on ? 0.6 : 0.5;
-    this.hemi.intensity = on ? 0.3 : 1.8;
-    this.sun.intensity = on ? 2.4 : 1.45;
-    this.fill.intensity = on ? 0.25 : 0.5;
-    this._applyBg();
-    this.sun.shadow.normalBias = on ? 4 : 0; this.sun.shadow.bias = on ? -0.0004 : -0.0008;
-    if (!this._sunSave) this._sunSave = { castShadow: this.sun.castShadow, ground: this.ground ? this.ground.visible : false };
-    if (on) {
-      this.sun.castShadow = true; this.sun.shadow.radius = 5; this.sun.shadow.blurSamples = 16;
-      if (this.sun.shadow.mapSize.x < 4096) { this.sun.shadow.mapSize.set(4096, 4096); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
-      if (this.ground) { this.ground.visible = true; this.ground.material.opacity = 0.32; }
-    } else {
-      this.sun.castShadow = this.shadows; if (this.ground) { this.ground.visible = this.shadows; this.ground.material.opacity = 0.26; }
-    }
-    this.renderer.shadowMap.needsUpdate = true;
-    for (const it of this.items) {
-      const mt = it.mesh.material;
-      if (!it._rm) it._rm = { rough: mt.roughness, env: mt.envMapIntensity, metal: mt.metalness };
-      if (on) {
-        const shiny = mt.metalness > 0.6 || mt.roughness < 0.3;          // зеркало, стекло, металл — как есть
-        if (it.part.buy) { mt.roughness = Math.min(it._rm.rough, 0.32); mt.envMapIntensity = 1.3; }
-        else if (!shiny) { mt.roughness = it.cat === 'mdf' ? 0.42 : 0.6; mt.envMapIntensity = 1.0; }
-        else mt.envMapIntensity = Math.max(it._rm.env, 1.2);
-      } else { mt.roughness = it._rm.rough; mt.envMapIntensity = it._rm.env; mt.metalness = it._rm.metal; }
-    }
-    this.applyVisibility();
+  // ---------------------------------------------------------------- «Студия» (js/studio.js): живой 3D как на фото
+  async setStudio(on) {
+    if (this._stBusy) return !!this.studio; this._stBusy = true;
+    try {
+      if (on && !this.studio) { const { Studio, weakDevice } = await import('./studio.js'); if (!this._dead) await new Studio(this, weakDevice()).start(); }
+      else if (!on && this.studio) this.studio.stop();
+    } finally { this._stBusy = false; }
+    return !!this.studio;
+  }
+  // Блеск детали: свои настройки (js/finish.js) → вид из Базиса, в «Студии» чуть живее
+  _surface(it) {
+    const mt = it.mesh.material, L = it.look || (it.look = { r: mt.roughness, m: mt.metalness });
+    mt.roughness = L.r; mt.metalness = L.m;
+    if (!this.realistic || it.fin || L.m > 0.6 || L.r < 0.3) return;
+    if (it.part.buy) mt.roughness = Math.min(L.r, 0.32); else if (it.cat !== 'room') mt.roughness = Math.min(L.r, it.cat === 'mdf' ? 0.42 : 0.6);
   }
   snapshot() { this.render(); return this.renderer.domElement; }
 
@@ -3623,6 +3600,7 @@ export class Viewer {
         mt.opacity = Math.min(mt.opacity, bs === 'cur' ? 0.5 : 0.3); mt.depthWrite = false; it.lines.material.opacity = 0.85;
       }
     }
+    if (this.studio) this.studio.sync();
     this.furnBoxes.visible = this.buildState ? true : this.showFurn && !this.block;
     for (const g of this.furnBoxes.children) g.visible = this.buildState ? /done|cur/.test(this.buildState.get(g) || '') : !this.onlyBox || this.onlyBox.containsPoint(g.position);
     if (this.fast) this.fast.dirty = true;

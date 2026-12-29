@@ -1,10 +1,13 @@
 // «Подсветка»: ползунки яркости и температуры света. Запоминаются отдельно для каждой модели (bqr-led:<модель>).
 const KMIN = 2700, KMAX = 6500;
 const word = k => k < 3300 ? 'тёплый' : k < 4600 ? 'нейтральный' : 'холодный';
-export function openLed({ host, viewer, id, onClose }) {
-  const key = 'bqr-led:' + id; let s = {}; try { s = JSON.parse(localStorage.getItem(key)) || {}; } catch { /* по умолчанию */ }
+export function ledSaved(id) {
+  let s = {}; try { s = JSON.parse(localStorage.getItem('bqr-led:' + id)) || {}; } catch { /* по умолчанию */ }
   const lim = (v, a, b, d) => (v = +v, v >= a && v <= b ? v : d);
-  const v = { b: lim(s.b, 10, 200, 100), t: lim(s.t, KMIN, KMAX, 3500) };
+  return { b: lim(s.b, 10, 200, 100), t: lim(s.t, KMIN, KMAX, 3500) };
+}
+export function openLed({ host, viewer, id, onClose }) {
+  const key = 'bqr-led:' + id, v = ledSaved(id);
   const box = document.createElement('div'); box.id = 'ledPanel'; box.className = 'objpanel glass ftool'; host.appendChild(box);
   box.innerHTML = `<div class="oph"><b>Подсветка</b><span class="sp"></span><button class="btn ghost icon" data-a="x" title="Выключить и закрыть" aria-label="Выключить и закрыть">✕</button></div>
     <label class="ft-r"><span>Яркость</span><b data-o="b"></b><input type="range" data-k="b" min="10" max="200" step="5" value="${v.b}"></label>
