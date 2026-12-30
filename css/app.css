@@ -618,11 +618,11 @@ button.chip:hover { border-color: var(--accent); }
 /* Расстановка кнопок (js/layout.js) */
 .lay-moved { animation: none !important; }
 .lay-top .pop { bottom: auto; top: calc(100% + 12px); }
-body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad, #kSide, #micBtn, #docFull, #canvas .matlegend, #canvas canvas.viewcube) {
+body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad, .kside button, #micBtn, #docFull, #canvas .matlegend, #canvas canvas.viewcube) {
   outline: 2px dashed var(--accent, #6d8bff); outline-offset: 3px; cursor: grab; touch-action: none; user-select: none;
 }
 body.layedit .lay-drag { cursor: grabbing; outline-style: solid; box-shadow: 0 12px 30px rgba(0, 0, 0, .25); }
-body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad, #kSide, #micBtn, #docFull) * { pointer-events: none; }
+body.layedit :is(#tabs, #tab-3d .dock, #tlBox, #wbShow, #navPad, .kside button, #micBtn, #docFull) * { pointer-events: none; }
 .laybar { position: fixed; z-index: 60; left: 50%; top: 70px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 8px 10px 8px 16px; border-radius: 16px; white-space: nowrap; max-width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
 .laybar span { font-weight: 700; margin-right: 4px; }
 .laybar .btn[disabled] { opacity: .45; cursor: default; }
@@ -2152,14 +2152,14 @@ svg.cutplan .slot .dt { fill: #e8590c; font-weight: 700; }
 .nybtn.sw.on { background: var(--panel); color: var(--ink); box-shadow: none; }
 /* Документы с листами — на всю ширину окна, как «Управление»; лист растягивает sheetzoom.js */
 @media screen and (min-width: 901px) {
-  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut), html:not(.kapp) .doc.cl { max-width: none; --wp: clamp(14px, 2.2vw, 44px); padding-left: var(--wp); padding-right: var(--wp); }
-  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut) .sc-tools, html:not(.kapp) .doc.cl .sc-tools { width: 100%; }
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut, #tab-draw, #tab-paint, #tab-veneer), html:not(.kapp) .doc.cl { max-width: none; --wp: clamp(14px, 2.2vw, 44px); padding-left: var(--wp); padding-right: var(--wp); }
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut, #tab-draw, #tab-paint, #tab-veneer) .sc-tools, html:not(.kapp) .doc.cl .sc-tools { width: 100%; }
   /* полоска под кнопками «Редактировать» и масштаба: листы уходят под неё, а не под сами кнопки */
-  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut):has(.szoom, .annbar)::before { content: ''; display: block; position: sticky; top: -66px; z-index: 29; height: 58px; margin: -66px calc(-1 * var(--wp)) 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); }
-  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut):has(.annbar) .snav { top: 0; max-height: calc(100vh - 150px); }
-  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut) .sc-zw { scroll-margin-top: 66px; }
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut, #tab-draw, #tab-paint, #tab-veneer):has(.szoom, .annbar)::before { content: ''; display: block; position: sticky; top: -66px; z-index: 29; height: 58px; margin: -66px calc(-1 * var(--wp)) 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); }
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut, #tab-draw, #tab-paint, #tab-veneer):has(.annbar) .snav { top: 0; max-height: calc(100vh - 150px); }
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut, #tab-draw, #tab-paint, #tab-veneer) .sc-zw { scroll-margin-top: 66px; }
   /* открытая панель «Редактировать» стоит справа от листа, а не на нём */
-  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut).ann-edit, html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut) .ann-edit { padding-right: 214px; }
+  html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut, #tab-draw, #tab-paint, #tab-veneer).ann-edit, html:not(.kapp) :is(#tab-assembly, #tab-detail, #tab-glass, #tab-mirror, #tab-cut, #tab-draw, #tab-paint, #tab-veneer) .ann-edit { padding-right: 214px; }
   html:not(.kapp) .doc.cl #clRes:has(.szoom, .annbar)::before { content: ''; display: block; position: sticky; top: 0; z-index: 29; height: 58px; margin: 0 calc(-1 * var(--wp)) 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); }
   html:not(.kapp) .doc.cl #clRes .snav { top: 66px; max-height: calc(100vh - 150px); }
   html:not(.kapp) .doc.cl #clRes .sc-zw { scroll-margin-top: 66px; }
@@ -2614,3 +2614,25 @@ html.docfull:not(:has(#tab-3d:not([hidden]))) :is(#micBtn, #voiceBox) { display:
 .fin-r label, .photo-dlg .ph-set .fin-r label { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 9px 0 0; font-size: 13px; } .fin-r input { grid-column: 1 / -1; width: 100%; margin: 0; } .fin-r b { font-variant-numeric: tabular-nums; }
 .photo-dlg .ph-mt[hidden] { display: none; } .photo-dlg .ph-mt .fin { flex: 1 1 520px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; } .photo-dlg .ph-mt .fin-r { flex: 1 1 420px; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 14px; } .photo-dlg .ph-mt .fin-r label { margin: 2px 0; }
 @media (max-width: 520px) { .photo-dlg .ph-set.ph-mt:not(.ph-walls):not(.ph-adj) { max-height: 34vh; flex-shrink: 0; } .photo-dlg .ph-mt:not([hidden]) ~ .ph-adj { display: none; } .photo-dlg .ph-set.ph-mt .fin-p { gap: 4px; } .photo-dlg .ph-set.ph-mt .fin-p button { padding: 6px 7px; font-size: 11.5px; } .photo-dlg .ph-mt .fin-r { grid-template-columns: 1fr 1fr; } }
+/* Вкладка «Чертёж»: один лист А1–А3, всё внутри — в миллиметрах */
+.dw-sheet.sc-sheet { position: relative; display: block; padding: 0; min-height: 0; max-width: none; overflow: hidden; color: #111; font-family: "GOST A", Arial, sans-serif; container-type: normal; }
+.dw-fr { position: absolute; left: 20mm; top: 5mm; right: 5mm; bottom: 5mm; border: .5mm solid #111; pointer-events: none; }
+.dw-v { position: absolute; } .dw-v > img, .dw-v > svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; } .dw-v > svg.dw-d { overflow: visible; } .dw-v > svg.dw-l { overflow: hidden; }
+.dw-v > .dw-r { object-fit: contain; } .dw-cap { position: absolute; left: 0; right: 0; text-align: center; white-space: nowrap; line-height: 1.2; } .dw-cap small { font-size: .85em; }
+.dw-l path, .dw-d path { fill: none; stroke: #111; stroke-linecap: round; stroke-linejoin: round; } .dw-d .dl { stroke-width: .12; } .dw-d .dk { stroke-width: .3; }
+.dw-d text { fill: #111; text-anchor: middle; font-family: "GOST A", Arial, sans-serif; } .dw-d .lt { font-weight: 700; } .dw-d text { paint-order: stroke; stroke: #fff; stroke-width: .7px; stroke-linejoin: round; }
+.dw-st { position: absolute; right: 5mm; bottom: 5mm; background: #fff; outline: .5mm solid #111; outline-offset: -.25mm; } .dw-st > img { width: 100%; height: 100%; object-fit: contain; }
+.dw-st .sx { position: absolute; border: solid #111; border-width: 0 .2mm .2mm 0; display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; line-height: 1.05; padding: 0 .6mm; font-size: 3.4mm; overflow-wrap: anywhere; }
+.dw-st .s { font-size: 2.5mm; white-space: nowrap; } .dw-st .l { justify-content: flex-start; text-align: left; } .dw-st .b1 { font-size: 6mm; } .dw-st .b2 { font-size: 4.6mm; }
+.dw-st .sx[data-f]:hover { background: #a855f71f; } .dw-st .sx[data-f]:focus { background: #a855f72e; outline: none; }
+.dw-qr { position: absolute; bottom: 8mm; width: 30mm; text-align: center; } .dw-qr svg { display: block; width: 100%; } .dw-qr small { font-size: 2.8mm; }
+.dw-sheet.mv .dw-v { cursor: move; touch-action: none; outline: .3mm dashed #a855f7; } .dw-sheet.mv .dw-v.drag { background: #a855f714; }
+.dw-top, .dw-secs .row { align-items: center; } .dw-warn { color: #d97706; } .dw-secs input[type=range] { width: min(260px, 40vw); } .dw-up { cursor: pointer; }
+@media print { .dw-sheet.sc-sheet { height: auto; border: 0; box-shadow: none; overflow: hidden; } .dw-st .sx[data-f] { background: none; } }
+/* «Бланк малярки» и «ТЗ на шпонирование» */
+.fb-f { grid-template-columns: 1.6fr 1.3fr 1fr .8fr .8fr; } .sct.bt .c-sd { width: 27mm; } .sct.bt .c-color { width: 24mm; } .sct.bt .c-dir { width: 24mm; }
+.fb select { appearance: none; height: auto !important; min-height: 0 !important; line-height: 1.2; background: none; border: 0; padding: 0; margin: 0; width: 100%; min-height: 0; font: inherit; color: #111; white-space: normal; box-shadow: none; } @media screen { .fb select { cursor: pointer; text-decoration: underline dotted #a855f7; } }
+@media screen { .fb-p { display: none; } } .fb [data-ph]:empty::before { content: attr(data-ph); color: #555; } .fb-c { font-size: 11.5px; margin: 2mm 0 0; } .fb-task { font-size: 12px; padding: 1mm 0 1.5mm; border-bottom: 1px solid #999; margin-bottom: 1mm; }
+.fb-pick { max-height: 46vh; overflow: auto; } .fb-pick input[type=search] { width: min(340px, 100%); margin: 8px 0; } .fb-m { margin: 2px 0; } .fb-m summary { cursor: pointer; padding: 5px 0; } .fb-m label { display: flex; align-items: center; gap: 8px; padding: 5px 0 5px 26px; flex-wrap: wrap; } .fb-m [hidden], .fb-m[hidden] { display: none; }
+.dw-top label { display: inline-flex; align-items: center; gap: 6px; } .dw-top select { margin: 0; }
+@media (max-width: 600px) { .dw-top label { width: 100%; justify-content: space-between; } }

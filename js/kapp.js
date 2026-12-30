@@ -108,7 +108,6 @@ const SIDE = [
   ['sec', '#bSec', I.sec, 'Сечение', 'Сечение модели'],
   ['sel', '#bSel', SVG('<path d="M4 8V4h4M16 4h4v4M4 16v4h4"/><path d="m11 11 9 3.5-4 1.5-1.5 4z"/>'), 'Выделить', 'Выделить детали или блоки'],
   ['led', '#bLed', SVG('<path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0c-.6.5-.9 1.1-1 1.800h-5c-.1-.7-.4-1.300-1-1.800z"/>'), 'Свет', 'Подсветка: яркость и температура'],
-  ['studio', '#bStudio', SVG('<path d="M4 8h3l1.500-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>'), 'Студия', 'Студия: тени, свет и подсветка, как на фото'],
   ['chk', '#bCheck', I.chk, 'Анализ', 'Анализ модели'],
   ['tex', '#bTex', I.tex, 'Материалы', 'Материалы: картинка и направление рисунка'],
 ];
@@ -359,7 +358,7 @@ function syncBar() {
 // Вкладки «Сметы и Деталей»: как на эскизе — Детали, Спецификация, Сборка, Чек-лист, Бирки (+ Смета у админа, раскрой и бланки).
 function syncDocs() {
   const list = [['parts', 'Детали'], ['spec', 'Спецификация'], ['assembly', 'Сборка'], ['check', 'Чек-лист'], ['labels', 'Бирки'], ['cut', 'Раскрой'], ['detail', 'Деталировка'], ['glass', 'Бланк стекла'], ['mirror', 'Бланк зеркал']];
-  if (H.canSmeta()) list.splice(0, 0, ['smeta', 'Смета']);
+  if (H.canSmeta()) { list.splice(0, 0, ['smeta', 'Смета']); list.push(['draw', 'Чертёж'], ['paint', 'Бланк малярки'], ['veneer', 'ТЗ на шпонирование']); }
   const key = list.map(x => x[0]).join() + '|' + H.tab;
   if (key !== lastTabs) {
     lastTabs = key;
@@ -529,20 +528,35 @@ function pushSheet() {
 }
 function b3dHelp() {
   H.dialog(`<div class="help"><h2>Модель из Базиса</h2>
-    <p>Файл <b>.b3d</b> — закрытый формат Базиса, ни сайт, ни приложение прочитать его не могут. Есть два рабочих пути:</p>
+    <p>Есть три пути:</p>
     <ol>
-      <li><b>Скрипт KONTUR в Базисе</b> (главный путь): откройте модель в Базисе на компьютере и запустите «KONTUR_Выгрузка» — модель сразу появится в «Моих работах» и здесь, в приложении.</li>
+      <li><b>Файл .b3d с телефона</b>: меню → «Загрузить файл Базиса (.b3d)» → «Создать 3D-модель». Сайт сам построит модель; цветов материалов в файле нет, они подбираются по названию.</li>
+      <li><b>Скрипт KONTUR в Базисе</b> (самый точный путь, с цветами): откройте модель в Базисе на компьютере и запустите «KONTUR_Выгрузка» — модель сразу появится в «Моих работах» и здесь, в приложении.</li>
       <li><b>Файл .json KONTUR</b>: скрипт сохраняет копию каждой выгрузки в папке <b>%APPDATA%\\BazisQR\\models</b> на компьютере. Перешлите этот файл на телефон (Telegram, WhatsApp, почта) и откройте его приложением KONTUR — или «Профиль → Загрузить файл модели».</li>
     </ol>
     <p class="muted">Сам .b3d можно хранить вместе с моделью: кнопка «Базис» на карточке в «Моих работах» прикладывает файл, чтобы его можно было скачать и открыть в Базисе.</p></div>`);
 }
 
-// Файл .b3d с телефона: сам он не открывается (закрытый формат Базиса), поэтому прикладываем его
-// к одной из своих моделей — так же, как кнопка «Базис» на карточке (api.uploadBfile, до 50 МБ).
+// Файл .b3d с телефона: построить из него 3D-модель (js/b3dread.js) или приложить к одной из своих моделей —
+// так же, как кнопка «Базис» на карточке (api.uploadBfile, до 50 МБ).
+export function chooseB3d(f) {
+  if (!/\.b3d$/i.test(f.name)) { H.toast('Это не файл Базиса: нужен файл с расширением .b3d', 5000); return; }
+  if (!H.me) { H.toast('Сначала войдите: «Профиль → Войти»'); return; }
+  sheet(`<h3>Файл Базиса</h3><p class="muted">📄 ${esc(f.name)} · ${(f.size / 1048576).toFixed(1)} МБ</p>
+    <button data-c="make">${I.up}<span><b>Создать 3D-модель</b><small class="muted" style="display:block">Новая модель в «Моих работах»: 3D, чертежи, раскрой</small></span></button>
+    <button data-c="att">${I.doc}<span><b>Приложить к файлу</b><small class="muted" style="display:block">Хранить .b3d вместе с уже загруженной моделью</small></span></button>`, box => {
+    box.onclick = async e => {
+      const b = e.target.closest('[data-c]'); if (!b) return; closeSheet();
+      if (b.dataset.c === 'att') return attachB3d(f);
+      try { await H.saveAnyFile([f], (t, k) => H.toast(esc(t) + (k ? ' · ' + Math.round(k * 100) + '%' : ''), 60000)); }
+      catch (x) { H.toast('Ошибка: ' + esc(x && x.message || x), 9000); }
+    };
+  });
+}
 function pickB3d() {
   if (!H.me) { H.toast('Сначала войдите: «Профиль → Войти»'); return; }
   const inp = document.createElement('input'); inp.type = 'file';   // без accept: Android не знает тип .b3d и скрыл бы файл
-  inp.onchange = () => { const f = inp.files[0]; if (f) attachB3d(f); };
+  inp.onchange = () => { const f = inp.files[0]; if (f) chooseB3d(f); };
   inp.click();
 }
 export async function attachB3d(f) {
@@ -657,7 +671,7 @@ function androidBridge() {
     }
     NATIVE.pendingClear();
     const bad = files.find(f => /\.b3d$/i.test(f.name));
-    if (bad && files.length === 1) return attachB3d(bad);
+    if (bad && files.length === 1) return chooseB3d(bad);
     H.toast('Загружаю ' + files.map(f => f.name).join(', ') + '…', 60000);
     try { await H.saveAnyFile(files, (t, k) => H.toast(esc(t) + (k ? ' · ' + Math.round(k * 100) + '%' : ''), 60000)); }
     catch (e) { H.toast('Ошибка: ' + esc(e && e.message || e), 8000); }

@@ -12,7 +12,8 @@ import { renderSmeta } from './smeta.js';
 import { docFull, setFull, isFull } from './docfull.js';
 import { foldersBar, folderPage } from './folders.js';
 import { initVoice } from './voice.js';
-import { GRID_STEPS, gridStep, saveGridStep } from './grid3d.js';
+import { GRID_STEPS, gridStep, saveGridStep, gridOn, saveGridOn } from './grid3d.js';
+import { startTapFx } from './tapfx.js';
 import { hwTotals, hwBar, hwBind, HW_TITLES } from './hwset.js';
 import { USE, useModel, useNote, useAll, setUseAll, offText, offList } from './useflags.js';
 import { openSelect } from './seltool.js';
@@ -42,7 +43,7 @@ import { coinsPage } from './coins.js';
 import { pdfPage } from './pdfmerge.js';
 import { roomPage } from './room.js';
 try { TK.startTicker(); } catch (e) { console.warn('ticker', e); }
-try { NY.startNy(); } catch (e) { console.warn('newyear', e); }
+try { NY.startNy(); } catch (e) { console.warn('newyear', e); } startTapFx();
 try { MEB.startMebel(); } catch (e) { console.warn('mebel', e); }
 watchDownloads((...a) => api.rpcRaw(...a));                                            // отчёт «Сервисы»: скачивание программ
 // Приложение (PWA, п.1): сервис-воркер и кнопка «Установить приложение», когда браузер это разрешает
@@ -1624,6 +1625,19 @@ async function saveKonturJson(file, prog) {
   closeDialog();
   location.href = './?id=' + row.id;
 }
+// Файл Базиса .b3d: сайт сам читает его и строит 3D-модель (js/b3dread.js). Код модели — от имени файла: тот же файл обновляет
+// свою модель, а модели, отправленные скриптом KONTUR, не затрагиваются.
+async function saveB3d(file, prog) {
+  if (file.size > 80 * 1048576) throw new Error('Файл больше 80 МБ — такой сайт не откроет.');
+  prog('Читаю файл Базиса…', .1);
+  const { b3dToModel } = await import('./b3dread.js'), name = file.name.replace(/\.b3d$/i, '').replace(/^AutoSave\d+_/i, '').replace(/[.\s]+$/, '').slice(0, 200) || 'Модель';
+  const d = await b3dToModel(new Uint8Array(await file.arrayBuffer()), name, (n, k) => prog('Строю 3D-модель… деталей: ' + n, .15 + (k || 0) * .5));
+  let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; d.id = 'b3d-' + h.toString(36);
+  prog('Сохраняю на сайт…', .7);
+  const row = await api.saveModel({ slug: d.id, name, ord: d.order || null, parts: d.parts.filter(p => !p.buy).length || d.parts.length, data: d });
+  closeDialog();
+  location.href = './?id=' + row.id;
+}
 async function saveAnyFile(list, prog) {
   if (me && me.paused && me.role !== 'admin') throw new Error('Загрузка моделей приостановлена администратором. Уже загруженные модели доступны.');
   const has = re => list.find(f => re.test(f.name));
@@ -1633,41 +1647,46 @@ async function saveAnyFile(list, prog) {
   const obj = has(/\.obj$/i);
   if (obj) return /#\s*File units\s*=/i.test(await obj.slice(0, 4000).text()) ? saveSketchup(list, prog) : savePro100(list, prog);
   const b = list[0] ? list[0].name : '';
-  if (/\.b3d$/i.test(b)) throw new Error('Файл .b3d сайт прочитать не может — это формат Базиса. Откройте модель в Базисе и запустите скрипт KONTUR (кнопка «Скрипт для Базиса»).');
+  const b3 = has(/\.b3d$/i);
+  if (b3) return saveB3d(b3, prog);
   if (/\.skp$/i.test(b)) throw new Error('Файл .skp сайт не читает. В SketchUp: Файл → Экспорт → 3D-модель → COLLADA (.dae), и загрузите .dae.');
   if (/\.(sto|pro|p100)$/i.test(b)) throw new Error('Проект PRO100 сайт не читает. В PRO100: Файл → Экспорт → OBJ…, и загрузите .obj и .mtl.');
-  throw new Error('Этот формат не поддерживается. Подходят: .json (KONTUR), .dae, .obj (+ .mtl), .glb.');
+  throw new Error('Этот формат не поддерживается. Подходят: .b3d (Базис), .json (KONTUR), .dae, .obj (+ .mtl), .glb.');
 }
 function fileDialog() {
   if (!me) return dialog(`<h2>Загрузить файл модели</h2><p class="muted">Войдите в аккаунт — модель сохранится в «Мои работы».</p>${authForm()}`,
     box => bindAuth(box, () => { closeDialog(); fileDialog(); }));
-  const MAIN = /\.(json|dae|obj|glb|gltf)$/i, PIC = /\.(jpe?g|png|bmp|gif|webp|tga)$/i;
+  const MAIN = /\.(json|b3d|dae|obj|glb|gltf)$/i, PIC = /\.(jpe?g|png|bmp|gif|webp|tga)$/i;
   dialog(`<div class="help p100">
     <h2>Загрузить файл модели</h2>
     <p class="muted">Если программа-помощник не подходит — загрузите файл модели сами. Подходят:</p>
     <ul>
+      <li><b>.b3d</b> — модель Базис-Мебельщика: детали, кромка, пазы, отверстия, фурнитура и открывание читаются прямо из файла. Цветов материалов в нём нет — сайт подберёт их по названию, точные цвета отправляет скрипт KONTUR.</li>
       <li><b>.json</b> — файл KONTUR из Базиса. Скрипт выгрузки сохраняет копию каждой модели в папке <b>%APPDATA%\\BazisQR\\models</b> — пригодится, если отправка не прошла.</li>
       <li><b>.dae</b> (COLLADA), <b>.glb</b> / <b>.gltf</b> — из SketchUp и других 3D-программ.</li>
       <li><b>.obj</b> + <b>.mtl</b> — из PRO100 (Файл → Экспорт → OBJ) или SketchUp.</li>
     </ul>
-    <p class="muted">Текстуры (картинки .jpg, .png) добавьте вместе с файлом или перетащите всю папку экспорта. Файлы <b>.b3d</b>, <b>.skp</b> и проекты PRO100 сайт не читает — их нужно экспортировать.</p>
+    <p class="muted">Текстуры (картинки .jpg, .png) добавьте вместе с файлом или перетащите всю папку экспорта. Файлы <b>.skp</b> и проекты PRO100 сайт не читает — их нужно экспортировать.</p>
     <div class="p100drop" id="anyDrop">Перетащите сюда файл модели (или папку экспорта)</div>
     <label class="p100f"><span>…или выберите файлы</span><input type="file" id="anyFiles" multiple accept=".json,.dae,.obj,.mtl,.glb,.gltf,.bin,.jpg,.jpeg,.png,.bmp,.webp,.tga,.b3d,.skp"></label>
     <p class="muted" id="anyMsg"></p>
     <div class="p100bar" hidden><i></i></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="anyGo" disabled>${ICON.down}<span>Загрузить</span></button></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap"><button class="btn ghost" id="anyAtt" hidden>${ICON.down}<span>Приложить к файлу</span></button><button class="btn" id="anyGo" disabled>${ICON.down}<span>Загрузить</span></button></div>
   </div>`, box => {
-    const files = box.querySelector('#anyFiles'), go = box.querySelector('#anyGo');
+    const files = box.querySelector('#anyFiles'), go = box.querySelector('#anyGo'), att = box.querySelector('#anyAtt');
     const msg = box.querySelector('#anyMsg'), bar = box.querySelector('.p100bar'), drop = box.querySelector('#anyDrop');
     let dropped = [];
     const all = () => [...files.files, ...dropped];
     const ready = () => {
       const a = all(), m = a.filter(f => MAIN.test(f.name));
       go.disabled = !a.length;
+      const b3 = m.length === 1 && /\.b3d$/i.test(m[0].name);       // файл Базиса: построить модель или приложить к готовой
+      att.hidden = !(KAPP && b3); go.lastElementChild.textContent = b3 ? 'Создать 3D-модель' : 'Загрузить';
       msg.textContent = m.length ? `Найдено: ${m.map(f => f.name).join(', ')}${a.some(f => PIC.test(f.name)) ? ' · текстур: ' + a.filter(f => PIC.test(f.name)).length : ''}`
-        : a.length ? 'Нет файла модели (.json, .dae, .obj, .glb) — нажмите «Загрузить», чтобы узнать, что делать с этим файлом.' : '';
+        : a.length ? 'Нет файла модели (.b3d, .json, .dae, .obj, .glb) — нажмите «Загрузить», чтобы узнать, что делать с этим файлом.' : '';
     };
     files.onchange = ready;
+    att.onclick = () => { const f = all().find(x => /\.b3d$/i.test(x.name)); if (f) { closeDialog(); import('./kapp.js').then(m => m.attachB3d(f)); } };
     const walk = ent => new Promise(res => {
       if (ent.isFile) return ent.file(f => res([f]), () => res([]));
       const rd = ent.createReader(), acc = [];
@@ -1972,9 +1991,12 @@ if (document.fonts) document.fonts.ready.then(() => { moveTabInd(); moveSegInd()
 // «Смета» — для вошедших в своих моделях (админ — в любой); клиентам по ссылке её нет.
 function isAdmin() { return !!(me && me.role === 'admin'); }
 const canSmeta = () => !!(me && !CLIENT && !params.get('s') && (isAdmin() || (model && model.ownerId === me.id)));
+// «Чертёж», «Бланк малярки» и «ТЗ на шпонирование» — тоже только владельцу и админу, по ссылкам их нет
+const OWN_TABS = ['draw', 'paint', 'veneer'];
 function smetaVisible() {
+  document.querySelectorAll('#tabMenu [data-own]').forEach(x => { x.hidden = !canSmeta(); });
   const b = document.querySelector('#tabs [data-tab=smeta]'); if (b) b.hidden = !canSmeta();
-  if (model && !canSmeta() && current === 'smeta') showTab('3d');
+  if (model && !canSmeta() && (current === 'smeta' || OWN_TABS.includes(current))) showTab('3d');
   moveTabInd();
 }
 const TAB_BTNS = '#tabs [data-tab], #tabMenu [data-tab]';
@@ -1989,7 +2011,7 @@ function tabMenu(on) {
 }
 // Учёт в документах, раскрое, ЧПУ и смете — по галочкам в свойствах объектов Базиса (js/useflags.js)
 const docM = () => useModel(model, USE.doc);
-const USE_TAB = { parts: 1, spec: 1, assembly: 1, check: 1, labels: 1, detail: 1, glass: 1, mirror: 1, cut: 2, smeta: 8 };
+const USE_TAB = { parts: 1, spec: 1, assembly: 1, check: 1, labels: 1, detail: 1, glass: 1, mirror: 1, cut: 2, smeta: 8, draw: 1, paint: 1, veneer: 1 };
 function syncUse(t) {
   if (viewer) { const m = docM(); viewer.docModel = m === model ? null : m; viewer.docSkip = m === model ? null : new Set((model.parts || []).filter(p => p.no & USE.doc)); }
   let el = $('#useNote'); if (el) el.remove();
@@ -1997,9 +2019,15 @@ function syncUse(t) {
   el = document.createElement('div'); el.id = 'useNote'; el.className = 'usenote noprint'; el.innerHTML = h; $('#tab-' + t).before(el);
   el.onclick = e => { const b = e.target.closest('[data-useall]'); if (b) { setUseAll(model, b.dataset.useall === '1'); showTab(current); } };
 }
+// Модуль редкой вкладки грузится при первом открытии
+async function lazyTab(t, file, fn) {
+  const el = $('#tab-' + t), M0 = model; if (!el.innerHTML) el.innerHTML = '<p class="muted">Готовлю…</p>';
+  try { const m = await import(file); await new Promise(r => setTimeout(r, 30)); if (current === t && model === M0) fn(m, el); }
+  catch (e) { console.warn(t, e); el.innerHTML = '<p class="muted">Не получилось открыть вкладку. Обновите страницу.</p>'; }
+}
 function showTab(t) {
   if (CLIENT) t = '3d';
-  if (t === 'smeta' && !canSmeta()) t = '3d';
+  if ((t === 'smeta' || OWN_TABS.includes(t)) && !canSmeta()) t = '3d';
   const changed = current !== t;
   current = t; docFull(true);
   document.querySelectorAll(TAB_BTNS).forEach(b => b.classList.toggle('on', b.dataset.tab === t));
@@ -2027,6 +2055,9 @@ function showTab(t) {
   if (t === 'glass') renderGlass($('#tab-glass'), docM(), blankCtx());
   if (t === 'mirror') renderMirror($('#tab-mirror'), docM(), blankCtx());
   if (t === 'cut') renderCut();
+  if (t === 'draw') lazyTab(t, './drawsheet.js', (m, el) => m.renderDrawing(el, docM(), viewer, { url: modelUrl(false), render: getRender, putRender, toast, author: (BRAND && BRAND.author) || '', firm: MB && MB.name || '' }));
+  if (t === 'paint') lazyTab(t, './finishblank.js', (m, el) => m.renderFinish(el, docM(), 'paint', { ...blankCtx(), toast }));
+  if (t === 'veneer') lazyTab(t, './finishblank.js', (m, el) => m.renderFinish(el, docM(), 'veneer', { ...blankCtx(), toast }));
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
   history.replaceState(null, '', u);
@@ -2679,8 +2710,9 @@ function gridButton() {
   const draw = () => { const s = gridStep(); pop.innerHTML = `<b>Размер клетки, мм</b><div class="gr-s">${GRID_STEPS.map(x => `<button type="button" class="btn sm${x === s ? ' grad' : ''}" data-s="${x}">${x}</button>`).join('')}</div><label><span>Свой</span><input type="number" inputmode="numeric" min="10" max="10000" step="10" value="${s}" aria-label="Свой размер клетки, мм"></label>`; };
   pop.onclick = e => { const b = e.target.closest('[data-s]'); if (b) set(b.dataset.s); };
   pop.onchange = e => { if (e.target.type === 'number') set(e.target.value); };
+  { const on = gridOn(); btn.classList.toggle('on', on); if (viewer.setGrid) viewer.setGrid(on); }
   btn.onclick = () => {
-    const on = btn.classList.toggle('on'); viewer.setGrid(on); if (!on) return close();
+    const on = btn.classList.toggle('on'); saveGridOn(on); viewer.setGrid(on); if (!on) return close();
     draw(); pop.hidden = false; const r = btn.getBoundingClientRect(), w = pop.offsetWidth;
     pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; pop.style.bottom = Math.max(8, Math.min(innerHeight - pop.offsetHeight - 8, innerHeight - r.top + 10)) + 'px';
     document.addEventListener('pointerdown', out, true);
@@ -2790,11 +2822,12 @@ async function openModel(id, opts = {}) {
   };
   // ссылка ...&inblock=<блок> (QR на листе взрыв-схемы): всё изделие, блок подсвечен
   if (params.get('inblock')) { const k = params.get('inblock'), set = new Set(model.parts.filter(p => p.block === k)); if (set.size) chip('Блок: ' + k, set); }
-  // ссылка ...&mark=glass|mirror (QR на бланке стекла и зеркал): детали бланка оранжевые, остальное полупрозрачное
-  if (/^(glass|mirror)$/.test(params.get('mark') || '')) import('./sheets.js').then(m => {
-    const k = params.get('mark'), set = new Set(model.parts.filter(p => m.kindOf(model, p) === k)); if (!set.size) return;
+  // ссылка ...&mark=glass|mirror|paint|veneer (QR на бланках): детали бланка оранжевые, остальное полупрозрачное
+  const mkFin = /^(paint|veneer)$/.test(params.get('mark') || '');
+  if (mkFin || /^(glass|mirror)$/.test(params.get('mark') || '')) import(mkFin ? './finishblank.js' : './sheets.js').then(m => {
+    const k = params.get('mark'), set = new Set(mkFin ? m.finishParts(model, k, blankCtx().get()) : model.parts.filter(p => m.kindOf(model, p) === k)); if (!set.size) return;
     viewer.mark = set; viewer.applyVisibility();
-    const b = document.createElement('button'); b.className = 'markchip'; b.innerHTML = `<i></i>${k === 'glass' ? 'Стекло' : 'Зеркала'}: ${set.size} шт. <span>✕</span>`; b.title = 'Убрать подсветку';
+    const b = document.createElement('button'); b.className = 'markchip'; b.innerHTML = `<i></i>${{ glass: 'Стекло', mirror: 'Зеркала', paint: 'Под покраску', veneer: 'Под шпон' }[k]}: ${set.size} шт. <span>✕</span>`; b.title = 'Убрать подсветку';
     b.onclick = () => { viewer.mark = null; viewer.applyVisibility(); b.remove(); }; $('#tab-3d').appendChild(b);
   });
   // ссылка ...&block=<блок> (QR на листе сборочного чертежа): в 3D сразу один этот блок

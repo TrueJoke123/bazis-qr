@@ -1380,6 +1380,8 @@ export class Viewer {
   // Фон сцены. --bg3d: цвет или transparent (тогда фон — CSS страницы: стена студии / кирпич с неоном),
   // --bg3d-base — цвет этого фона для снимков и для выбора светлых/тёмных цветов размеров.
   _applyBg(solid = false) {
+    // Сетка-пол — только на экране: в снимках, обложке и документах её нет
+    if (this.grid) { if (solid) { if (this._gridWas === undefined) this._gridWas = this.grid.visible; this.grid.visible = false; } else if (this._gridWas !== undefined) { this.grid.visible = this._gridWas; this._gridWas = undefined; } }
     const css = getComputedStyle(document.documentElement);
     const v = css.getPropertyValue('--bg3d').trim(), base = css.getPropertyValue('--bg3d-base').trim();
     const transparent = !v || v === 'transparent';
@@ -2805,7 +2807,7 @@ export class Viewer {
       g.imageSmoothingQuality = 'high'; g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
       out.push({ view, canvas: c });
     };
-    if (views.includes('cam')) { this.render(); grab('cam'); }
+    if (views.includes('cam')) { const g = this.grid && this.grid.visible; if (g) this.grid.visible = false; this.render(); grab('cam'); if (g) { this.grid.visible = true; this.render(); } }
     const rest = views.filter(v => v !== 'cam'); if (!rest.length) return out;
     const size = new THREE.Vector2(); this.renderer.getSize(size);
     try {
@@ -3062,20 +3064,21 @@ export class Viewer {
   // Контурные линии видимых деталей текущего кадра — отрезками в долях кадра (0…100 по x и y).
   // all — все линии (как в «Прозрачном»); иначе только видимые: кадр рисуется ещё раз, каждая деталь
   // своим цветом-номером, и точка линии видна, если рядом на кадре — пиксели её же детали.
-  _vecEdges(all, d3) {   // d3 — к отрезку на экране ещё точки ребра в модели, их глубина и концы всего ребра (для размеров на листах)
+  // own — допуск по глубине (доли кадра): прятать и те рёбра детали, что закрыты ею самой (вкладка «Чертёж»).
+  _vecEdges(all, d3, own = 0) {   // d3 — к отрезку на экране ещё точки ребра в модели, их глубина и концы всего ребра (для размеров на листах)
     const r = this.renderer, sz = r.getDrawingBufferSize(new THREE.Vector2()), W = sz.x, H = sz.y;
     const items = this.items.filter(it => it.obj.visible && it.mesh && it.lines);
     this.scene.updateMatrixWorld(true);
-    let ids = null;
+    let ids = null, deep = null;
     if (!all) {
       const rt = new THREE.WebGLRenderTarget(W, H), keep = items.map(it => [it, it.mesh.material, it.lines.visible]);
       const vs = '#include <clipping_planes_pars_vertex>\nvoid main() { vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;\n#include <clipping_planes_vertex>\n}';
-      const fs = 'uniform vec3 c;\n#include <clipping_planes_pars_fragment>\nvoid main() {\n#include <clipping_planes_fragment>\ngl_FragColor = vec4(c, 1.0); }';
+      const fs = 'uniform vec3 c; uniform float z;\n#include <clipping_planes_pars_fragment>\nvoid main() {\n#include <clipping_planes_fragment>\nif (z > 0.5) { float q = floor(gl_FragCoord.z * 1048575.0); gl_FragColor = vec4(mod(q, 256.0) / 255.0, mod(floor(q / 256.0), 256.0) / 255.0, floor(q / 65536.0) / 255.0, 1.0); } else gl_FragColor = vec4(c, 1.0); }';
       const hide = [this.furnBoxes, this.fastMesh, this.section.g, ...items.flatMap(it => it.clads || [])].filter(Boolean).map(o => [o, o.visible]);
       try {
         items.forEach((it, i) => {
           const id = i + 1;
-          it.mesh.material = new THREE.ShaderMaterial({ uniforms: { c: { value: new THREE.Vector3((id & 255) / 255, ((id >> 8) & 255) / 255, ((id >> 16) & 255) / 255) } },
+          it.mesh.material = new THREE.ShaderMaterial({ uniforms: { c: { value: new THREE.Vector3((id & 255) / 255, ((id >> 8) & 255) / 255, ((id >> 16) & 255) / 255) }, z: { value: 0 } },
             vertexShader: vs, fragmentShader: fs, side: THREE.DoubleSide, ...(this.section.sec ? { clipping: true, clippingPlanes: this.section.of(it).clip } : {}) });
           it.lines.visible = false;
         });
@@ -3083,6 +3086,7 @@ export class Viewer {
         const bg = this.scene.background; this.scene.background = new THREE.Color(0, 0, 0);
         r.setRenderTarget(rt); r.render(this.scene, this.camera);
         ids = new Uint8Array(W * H * 4); r.readRenderTargetPixels(rt, 0, 0, W, H, ids);
+        if (own) { for (const it of items) it.mesh.material.uniforms.z.value = 1; r.render(this.scene, this.camera); deep = new Uint8Array(W * H * 4); r.readRenderTargetPixels(rt, 0, 0, W, H, deep); }
         r.setRenderTarget(null); this.scene.background = bg;
       } finally {
         for (const [it, mt, lv] of keep) { if (it.mesh.material !== mt) it.mesh.material.dispose(); it.mesh.material = mt; it.lines.visible = lv; }
@@ -3091,8 +3095,9 @@ export class Viewer {
       }
     }
     const idAt = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return 0; const k = ((H - 1 - y) * W + x) * 4; return ids[k] | (ids[k + 1] << 8) | (ids[k + 2] << 16); };
-    const seen = (id, px, py) => { const x = Math.round(px), y = Math.round(py);
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (idAt(x + dx, y + dy) === id) return true; return false; };
+    const seen = (id, px, py, z) => { const x = Math.round(px), y = Math.round(py);
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (idAt(x + dx, y + dy) === id && (!own || zAt(x + dx, y + dy) >= z - own)) return true; return false; };
+    const zAt = (x, y) => { const k = ((H - 1 - y) * W + x) * 4; return (deep[k] | (deep[k + 1] << 8) | (deep[k + 2] << 16)) / 1048575; };
     const out = [], a = new THREE.Vector3(), b = new THREE.Vector3();
     const toPx = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H];
     if (this.section.sec) for (const it of items) { const c = this.section.caps.get(it); if (c && c.g.visible) for (const o of c.l) {   // контуры и штриховка среза
@@ -3112,7 +3117,7 @@ export class Viewer {
         const n = Math.max(2, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3));
         let run = null;
         for (let j = 0; j <= n; j++) {
-          const t = j / n, px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t, v = seen(id, px, py);
+          const t = j / n, px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t, v = seen(id, px, py, own ? (a.z + (b.z - a.z) * t + 1) / 2 : 0);
           if (v && !run) run = [px, py];
           if ((!v || j === n) && run) { const ex = v ? px : x1 + (x2 - x1) * (j - 1) / n, ey = v ? py : y1 + (y2 - y1) * (j - 1) / n;
             if (Math.hypot(ex - run[0], ey - run[1]) > 1) out.push([run[0] / W * 100, run[1] / H * 100, ex / W * 100, ey / H * 100, ...(D3 || [])]); run = null; }

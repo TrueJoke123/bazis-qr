@@ -68,6 +68,7 @@ const field = r => {                                        // где кнопк
 };
 function placeSide(pos) {
   const side = document.querySelector('#kSide'), free = document.querySelector('#kFree'); if (!side || !free) return;
+  if (pos.sep) return placeSep(pos, side, free);
   const one = pos.one || {}, ord = Array.isArray(pos.ord) ? pos.ord : [], keys = [...ord.filter(k => sideKeys.includes(k)), ...sideKeys.filter(k => !ord.includes(k))];
   let prev = null;
   for (const k of keys) {
@@ -84,7 +85,32 @@ function placeSide(pos) {
     }
   }
 }
-// Подержать палец на кнопке и тянуть: в любое место экрана — останется там, обратно на колонку — встанет в неё между соседями.
+// Кнопки разделены (pos.sep): каждая стоит сама по себе и соседей не двигает. Кнопка, у которой места ещё нет
+// (была скрыта, когда разделяли), встаёт на первое свободное у левого, потом у правого края.
+const vis = b => b.offsetWidth > 0;
+function placeSep(pos, side, free) {
+  const one = pos.one || {}, busy = [], wait = [];
+  const set = (b, x, y) => { b.style.left = x + 'px'; b.style.top = y + 'px'; if (vis(b)) busy.push({ x, y, w: b.offsetWidth, h: b.offsetHeight }); };
+  for (const k of sideKeys) {
+    const b = document.querySelector(`.kside [data-k="${k}"]`); if (!b) continue; if (b.parentElement !== free) free.append(b);
+    const p = one[k], f = field({ width: b.offsetWidth || 54, height: b.offsetHeight || 46 });
+    if (p) set(b, f.x0 + clamp(p.x, 0, 1) * f.w, f.y0 + clamp(p.y, 0, 1) * f.h); else wait.push([b, f]);
+  }
+  for (const [b, f] of wait) {
+    const w = b.offsetWidth || 54, h = b.offsetHeight || 46; let at = null;
+    for (const x of [f.x0 + 4, f.x0 + f.w - 4]) for (let y = f.y0 + 4; !at && y <= f.y0 + f.h; y += h + 5) if (!busy.some(q => x < q.x + q.w && q.x < x + w && y < q.y + q.h && q.y < y + h)) at = [x, y];
+    set(b, ...(at || [f.x0 + 4, f.y0 + 4]));
+  }
+}
+const frac = r => { const f = field(r); return { x: clamp((r.left - f.x0) / f.w, 0, 1), y: clamp((r.top - f.y0) / f.h, 0, 1) }; };
+// Первый перенос: остальные кнопки колонки остаются ровно там, где стоят сейчас
+function split(pos) {
+  if (pos.sep) return pos;
+  const one = { ...(pos.one || {}) };
+  document.querySelectorAll('#kSide [data-k]').forEach(b => { const r = b.getBoundingClientRect(); if (r.width) one[b.dataset.k] = frac(r); });
+  return { ...pos, one, sep: 1 };
+}
+// Подержать палец на кнопке и тянуть: в любое место экрана — останется там, соседние кнопки не сдвигаются.
 export function initSideDrag(side, free) {
   sideKeys = [...side.querySelectorAll('[data-k]')].map(b => b.dataset.k);
   let d = null, skip = 0;
@@ -94,15 +120,7 @@ export function initSideDrag(side, free) {
     if (!c.ghost) return;
     skip = Date.now() + 400; const g = c.ghost.getBoundingClientRect(); c.box.remove(); c.b.classList.remove('lay-from');
     if (!ok || !c.moved) return;
-    const k = c.b.dataset.k, one = { ...(saved.one || {}) }, s = side.getBoundingClientRect(), cx = g.left + g.width / 2, cy = g.top + g.height / 2;
-    let ord = saved.ord;
-    if (s.height && cx > s.left - 6 && cx < s.right + 6 && cy > s.top - g.height && cy < s.bottom + g.height) {
-      delete one[k];
-      const rest = [...side.querySelectorAll('[data-k]')].filter(b => b !== c.b), at = rest.find(b => { const q = b.getBoundingClientRect(); return q.height && cy < q.top + q.height / 2; });
-      const list = rest.map(b => b.dataset.k); list.splice(at ? rest.indexOf(at) : list.length, 0, k);
-      ord = [...list, ...sideKeys.filter(v => !list.includes(v))];
-    } else { const f = field(g); one[k] = { x: clamp((g.left - f.x0) / f.w, 0, 1), y: clamp((g.top - f.y0) / f.h, 0, 1) }; }
-    saved = { ...saved, one, ...(ord ? { ord } : {}) }; save(saved); applyLayout();
+    saved = split(saved); saved.one = { ...saved.one, [c.b.dataset.k]: frac(g) }; save(saved); applyLayout();
   };
   const put = e => { const f = field(d.r); d.ghost.style.left = clamp(e.clientX - d.dx, f.x0, f.x0 + f.w) + 'px'; d.ghost.style.top = clamp(e.clientY - d.dy, f.y0, f.y0 + f.h) + 'px'; };
   const move = e => {
@@ -160,24 +178,39 @@ function toastLay(t) {
 // Во время расстановки клики по кнопкам не срабатывают — их можно только тянуть.
 function swallow(e) {
   if (!editing || e.target.closest('.laybar')) return;
-  const f = e.target.closest('#kFree [data-k]');            // отдельно стоящая кнопка: нажатие скрывает её или возвращает
-  if (f) {
-    e.preventDefault(); e.stopPropagation(); if (e.type !== 'click') return;
-    const k = f.dataset.k, off = Array.isArray(editing.pos.off) ? editing.pos.off : [];
-    editing.pos = { ...editing.pos, off: off.includes(k) ? off.filter(v => v !== k) : [...off, k] };
-    applyLayout(); editing.bar.querySelector('[data-a=save]').disabled = false; return;
-  }
+  if (e.target.closest('.kside')) { e.preventDefault(); e.stopPropagation(); return; }   // кнопки колонки: см. sideDown
   if (ITEMS.some(it => { const el = document.querySelector(it.sel); return el && el.contains(e.target); })) { e.preventDefault(); e.stopPropagation(); }
+}
+
+// Режим «Переставить кнопки»: каждая кнопка колонки тянется сама по себе; нажатие без сдвига скрывает её или возвращает
+function sideDown(e, b) {
+  e.preventDefault(); e.stopPropagation();
+  const k = b.dataset.k, r = b.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY; let moved = false;
+  const dirty = () => { editing.bar.querySelector('[data-a=save]').disabled = false; };
+  const move = ev => {
+    if (!editing || ev.pointerId !== e.pointerId) return; ev.preventDefault();
+    if (!moved) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; moved = true; editing.pos = split(editing.pos); applyLayout(); b.classList.add('lay-drag'); }
+    const g = { left: ev.clientX - dx, top: ev.clientY - dy, width: r.width, height: r.height };
+    editing.pos = { ...editing.pos, one: { ...editing.pos.one, [k]: frac(g) } }; placeSide(editing.pos); dirty();
+  };
+  const up = ev => {
+    if (ev.pointerId !== e.pointerId) return; b.classList.remove('lay-drag');
+    removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true);
+    if (moved || !editing || ev.type !== 'pointerup') return;
+    const off = Array.isArray(editing.pos.off) ? editing.pos.off : [];
+    editing.pos = { ...editing.pos, off: off.includes(k) ? off.filter(v => v !== k) : [...off, k] }; applyLayout(); dirty();
+  };
+  addEventListener('pointermove', move, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
 }
 
 function onDown(e) {
   if (!editing || e.button > 0 || e.target.closest('.laybar')) return;
+  const kb = e.target.closest('.kside [data-k]'); if (kb) return sideDown(e, kb);
   const it = ITEMS.find(i => { const el = document.querySelector(i.sel); return el && el.contains(e.target); });
   if (!it) return;
   e.preventDefault(); e.stopPropagation();
   const el = document.querySelector(it.sel), r = el.getBoundingClientRect();
   const dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY; let moved = false;
-  const one = it.key === 'side' && [...el.querySelectorAll('[data-k]')].find(b => { const q = b.getBoundingClientRect(); return e.clientY >= q.top && e.clientY <= q.bottom; });
   el.classList.add('lay-drag');
   const move = ev => {
     ev.preventDefault(); if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; moved = true;
@@ -187,11 +220,6 @@ function onDown(e) {
     editing.bar.querySelector('[data-a=save]').disabled = false;
   };
   const up = () => {
-    if (!moved && one) {                                   // нажатие без сдвига: скрыть кнопку колонки или вернуть
-      const k = one.dataset.k, off = Array.isArray(editing.pos.off) ? editing.pos.off : [];
-      editing.pos = { ...editing.pos, off: off.includes(k) ? off.filter(v => v !== k) : [...off, k] };
-      applyLayout(); editing.bar.querySelector('[data-a=save]').disabled = false;
-    }
     el.classList.remove('lay-drag'); removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); };
   addEventListener('pointermove', move, true); addEventListener('pointerup', up, true);
 }

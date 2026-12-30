@@ -277,7 +277,7 @@
 .kapp.k-docs .annbar .anndst { flex: 1 1 100%; } .kapp.k-docs .annbar .anntools .dstl { grid-template-columns: repeat(3, 1fr); }
 
 /* Голос: в 3D — в центре нижней панели, в документах нет, в «Моих работах» и «Управлении» — под язычком */
-.kapp.k-3d:not(.docfull) #micBtn, .kapp.k-docs #micBtn { display: none; }
+.kapp.k-3d #micBtn, .kapp.k-docs #micBtn { display: none; } /* в 3D, и на весь экран тоже, голос — в нижней панели */
 .kapp .kbar button[data-b="mic"].on { color: #fff; background: #dc2626; border-color: #dc2626; }
 .kvtab { display: none; }
 .kapp.k-vtab #kVoice { display: grid; place-items: center; position: fixed; z-index: 58; left: 50%; margin-left: -34px; bottom: calc(var(--kb) - 1px); width: 68px; height: 32px; padding: 3px 0 0; align-items: start !important; border-radius: 14px 14px 0 0;

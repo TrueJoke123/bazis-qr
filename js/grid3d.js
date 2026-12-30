@@ -3,8 +3,13 @@ import * as THREE from 'three';
 
 export const GRID_STEPS = [50, 100, 500, 1000];
 const KEY = 'bqr-grid-step';
-export const gridStep = () => { try { const v = +localStorage.getItem(KEY); return v >= 10 && v <= 10000 ? v : 100; } catch { return 100; } };
-export const saveGridStep = v => { const n = Math.round(Math.min(10000, Math.max(10, +v || 100))); try { localStorage.setItem(KEY, String(n)); } catch { /* приватный режим */ } return n; };
+const DEF = 500;
+export const gridStep = () => { try { const v = +localStorage.getItem(KEY); return v >= 10 && v <= 10000 ? v : DEF; } catch { return DEF; } };
+// Сетка включена сразу; выключили — запоминаем
+const ON = 'bqr-grid-on';
+export const gridOn = () => { try { return localStorage.getItem(ON) !== '0'; } catch { return true; } };
+export const saveGridOn = v => { try { localStorage.setItem(ON, v ? '1' : '0'); } catch { /* приватный режим */ } };
+export const saveGridStep = v => { const n = Math.round(Math.min(10000, Math.max(10, +v || DEF))); try { localStorage.setItem(KEY, String(n)); } catch { /* приватный режим */ } return n; };
 
 // Одна плоскость, линии рисует видеокарта: число линий на скорость не влияет
 export function makeGrid(radius, step) {

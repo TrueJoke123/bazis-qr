@@ -9,7 +9,7 @@ export const isCutter = p => CUT.test(p.mat || '') || (CUT.test(p.name || '') &&
 /* ---------- Булева разность на BSP: грани — выпуклые многоугольники [{x,y,z}…] с плоскостью ---------- */
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-function poly(v) {
+export function poly(v) {
   let n = [0, 0, 0];
   for (let i = 0; i < v.length; i++) { const c = cross(v[i], v[(i + 1) % v.length]); n = [n[0] + c[0], n[1] + c[1], n[2] + c[2]]; }
   const l = Math.hypot(...n); if (l < 1e-6) return null;
@@ -58,7 +58,7 @@ class Node {
   clipTo(o) { this.ps = o.clip(this.ps); if (this.f) this.f.clipTo(o); if (this.b) this.b.clipTo(o); }
   all() { return this.ps.concat(this.f ? this.f.all() : [], this.b ? this.b.all() : []); }
 }
-function minus(A, B) {
+export function minus(A, B) {
   const a = new Node(A), b = new Node(B);
   a.invert(); a.clipTo(b); b.clipTo(a); b.invert(); b.clipTo(a); b.invert(); a.build(b.all()); a.invert();
   return a.all();
@@ -66,7 +66,7 @@ function minus(A, B) {
 
 /* ---------- Форма детали многоугольниками в её местной системе ---------- */
 const area2 = pts => { let s = 0; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; s += p[0] * q[1] - q[0] * p[1]; }); return s / 2; };
-function solidOf(p, T) {
+export function solidOf(p, T) {
   const out = [], put = (...v) => { const q = poly(v); q && out.push(q); };
   if (p.mesh && p.mesh.f && p.mesh.f.length) {
     const { v, f } = p.mesh, at = i => [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]];
@@ -95,7 +95,7 @@ const boxOf = ps => {
   for (const p of ps) for (const v of p.v) for (let i = 0; i < 3; i++) { b[i] = Math.min(b[i], v[i]); b[i + 3] = Math.max(b[i + 3], v[i]); }
   return b;
 };
-function toMesh(ps) {
+export function toMesh(ps) {
   const v = [], f = [], map = new Map();
   const id = q => { const k = q.map(x => Math.round(x * 100)).join(); if (!map.has(k)) { map.set(k, v.length / 3); v.push(q[0], q[1], q[2]); } return map.get(k); };
   for (const p of ps) { const r = p.v.map(id); for (let i = 2; i < r.length; i++) if (r[0] !== r[i - 1] && r[i - 1] !== r[i] && r[0] !== r[i]) f.push(r[0], r[i - 1], r[i]); }
