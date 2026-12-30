@@ -11,7 +11,8 @@ const ITEMS = [
   { key: 'nav', sel: '#navPad', name: 'Виды и навигация' },
   { key: 'leg', sel: '#canvas .matlegend', name: 'ЛДСП / МДФ / ХДФ' },
   { key: 'side', sel: '.kapp.k-3d #kSide', name: 'Кнопки приложения' },
-  { key: 'full', sel: '.kapp.k-3d #docFull', name: 'На весь экран' },
+  { key: 'full', sel: '.kapp.k-3d:not(.docfull) #docFull', name: 'На весь экран' },
+  { key: 'ftop', sel: '.kapp.k-3d.docfull #kFTop', name: 'Верхний ряд' },
   { key: 'cube', sel: '#canvas canvas.viewcube', name: 'Куб видов' },
 ];
 
@@ -57,6 +58,9 @@ export function applyLayout() {
   }
 }
 addEventListener('resize', () => applyLayout());
+// «Мои кнопки» (js/mytools.js) задают состав и порядок колонки: прежние «скрытые» и порядок отсюда уходят, места остаются
+export const sideOff = () => (Array.isArray(saved.off) ? saved.off : []);
+export function setSideOrder(ord) { saved = { ...saved, ord }; delete saved.off; if (!ord) delete saved.ord; save(saved); applyLayout(); }
 
 // Кнопки левой колонки приложения по одной: pos.one[ключ] = место на экране (доли свободного поля между шапкой и нижней
 // панелью), pos.ord — свой порядок в колонке. Переставленные лежат в #kFree, остальные — в #kSide.
@@ -160,10 +164,12 @@ function bar() {
   b.innerHTML = `<span>${document.documentElement.classList.contains('kapp') ? 'Перетащите панели пальцем. Нажмите кнопку в колонке, чтобы скрыть её или вернуть. Одну кнопку можно переставить и без этого режима: подержите на ней палец и тяните' : 'Перетащите панели и кнопки мышью'}</span>
     <button class="btn grad" data-a="save" disabled>Сохранить расположение</button>
     <button class="btn ghost" data-a="reset" title="Вернуть всё на свои места">Сбросить</button>
+    <button class="btn ghost" data-a="tools" title="Добавить, убрать или поменять кнопки">Мои кнопки</button>
     <button class="btn ghost" data-a="cancel">Отмена</button>`;
   b.onclick = e => {
     const a = e.target.closest('button') && e.target.closest('button').dataset.a; if (!a) return;
     if (a === 'save') { saved = editing.pos; save(saved); stopEdit(); toastLay('✓ Расположение кнопок сохранено'); }
+    else if (a === 'tools') { stopEdit(); document.querySelector('#bTools').click(); }
     else if (a === 'reset') { editing.pos = {}; applyLayout(); b.querySelector('[data-a=save]').disabled = false; }
     else stopEdit();
   };

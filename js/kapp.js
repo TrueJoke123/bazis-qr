@@ -7,7 +7,8 @@ import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
 import { getLang, setLang, LANGS } from './i18n.js';
 import { redrawTicker } from './ticker.js';
 import { openScanner } from './qrscan.js';
-import { initSideDrag } from './layout.js';
+import { initSideDrag, sideOff, setSideOrder, applyLayout } from './layout.js';
+import { addZone, listOf, setList } from './mytools.js';
 const $ = s => document.querySelector(s);
 const root = document.documentElement;
 const SVG = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
@@ -102,15 +103,67 @@ const SIDE = [
   ['names', '#bNames', I.names, 'Блоки', 'Наименование блоков'],
   ['pos', '#bPos', I.pos, 'Позиции', 'Номера позиций деталей'],
   ['call', '#bCallout', I.call, 'Выноска', 'Выноска'],
-  ['asm', '#bBuild', I.asm, 'Сборка', '3D-сборка'],
+  ['asm', '#bBuild', I.asm, '3D-сборка', '3D-сборка'],
   ['cross', '#bNav', I.cross, 'Виды', 'Крестик видов'],
-  ['tour', '#bTour', I.tour, 'Прогулка', 'Экскурсия'],
+  ['tour', '#bTour', I.tour, 'Экскурсия', 'Экскурсия'],
   ['sec', '#bSec', I.sec, 'Сечение', 'Сечение модели'],
   ['sel', '#bSel', SVG('<path d="M4 8V4h4M16 4h4v4M4 16v4h4"/><path d="m11 11 9 3.5-4 1.5-1.5 4z"/>'), 'Выделить', 'Выделить детали или блоки'],
   ['led', '#bLed', SVG('<path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0c-.6.5-.9 1.1-1 1.800h-5c-.1-.7-.4-1.300-1-1.800z"/>'), 'Свет', 'Подсветка: яркость и температура'],
   ['chk', '#bCheck', I.chk, 'Анализ', 'Анализ модели'],
   ['tex', '#bTex', I.tex, 'Материалы', 'Материалы: картинка и направление рисунка'],
 ];
+// Остальные инструменты: сразу их в колонке нет, добавляет сам человек в «Мои кнопки» (js/mytools.js)
+const EXTRA = [
+  ['center', '#bCenter', SVG('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/>'), 'Центр', 'Центрировать'],
+  ['err', '#bAgent', SVG('<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.3v.2"/>'), 'Ошибки', 'Ошибки модели'],
+  ['studio', '#bStudio', SVG('<path d="M4 8h16l-2 6H6zM12 14v7M8 21h8M8 4.5V3M12 4.5V3M16 4.5V3"/>'), 'Студия', 'Студия'],
+  ['lay', '#bLayout', SVG('<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M14 7h4.5v4M10 17H5.5v-4"/>'), 'Кнопки', 'Переставить кнопки'],
+  ['works', 'b:works', I.folder, 'Работы', 'Работы'],
+  ['dims', '#bDimPanel', I.dims, 'Размеры', 'Размеры'],
+  ['mic', '#micBtn', I.mic, 'Голос', 'Голосовое управление'],
+  ['render', '#bRender', I.photo, 'Рендер', 'Рендер'],
+  ['obj', '#bObj', SVG('<path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/>'), 'Объекты', 'Объекты: блоки и детали'],
+  ['find', '#bFind', I.search, 'Найти', 'Найти деталь по позиции'],
+  ['unhide', '#bUnhide', SVG('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'), 'Вернуть', 'Вернуть скрытые'],
+  ['shot', '#bShot', SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 5"/>'), 'Снимок', 'Скриншот'],
+  ['grid', '#bGrid', SVG('<path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/>'), 'Сетка', 'Сетка'],
+  ['shadow', '#bShadow', SVG('<circle cx="12" cy="9" r="5.5"/><path d="M5 19.5c2-1.5 12-1.5 14 0"/>'), 'Тени', 'Тени'],
+  ['podium', '#bPodium', SVG('<ellipse cx="12" cy="10" rx="8.5" ry="3.5"/><path d="M3.5 10v4c0 2 3.8 3.5 8.5 3.5s8.5-1.5 8.5-3.5v-4"/>'), 'Подиум', 'Подиум'],
+  ['holes', '#bHoles', SVG('<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><circle cx="8" cy="8" r="1.5"/><circle cx="16" cy="8" r="1.5"/><circle cx="8" cy="16" r="1.5"/><circle cx="16" cy="16" r="1.5"/>'), 'Присадка', 'Присадка: отверстия'],
+  ['furn', '#bFurn', SVG('<path d="M8 3.5h8v5H8zM10 8.5v12h4v-12M10 12h4M10 16h4"/>'), 'Фурнитура', 'Фурнитура'],
+  ['room', '#bRoom', SVG('<path d="M3 20V8l9-4.5L21 8v12M8 20v-8h8v8"/>'), 'Стены', 'Прятать стены'],
+  ['axo', '#bAxo', SVG('<path d="M12 3 4 7.5v9l8 4.5 8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>'), 'Аксоном.', 'Аксонометрия'],
+  ['notes', '#bNotes', SVG('<path d="M4 4.5h16v11h-9l-4.5 4v-4H4z"/>'), 'Заметки', 'Заметки к модели'],
+  ['review', '#bReview', SVG('<circle cx="12" cy="12" r="8.5"/><path d="m10 8.5 6 3.5-6 3.5z"/>'), 'Обзор', 'Обзор'],
+  ['tools', '#bTools', SVG('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'), 'Мои', 'Мои кнопки'],
+];
+const TOOLS = [...SIDE, ...EXTRA], tool = k => TOOLS.find(x => x[0] === k);
+// Кнопка сайта этого инструмента. «Ошибки»: отчёт проверки, а если его у модели нет — «Анализ»
+const target = k => { const t = tool(k); return !t ? null : k === 'works' ? document.body : k === 'err' ? $('#bAgent') || $('#bCheck') : $(t[1]); };
+const none = k => { const t = target(k); return !t || t.hidden; };
+function runTool(k) { if (k === 'works') return openWorks(); const t = target(k); if (t) t.click(); syncBar(); }
+function openWorks() {                       // модели этой же папки; нет списка (чужая ссылка, одна модель) — страница «Мои работы»
+  if (root.classList.contains('k-wks')) return PANELS.works.off();
+  if (!$('#wbList') || !$('#wbList').children.length) {   // чужая ссылка или список ещё грузится — свои модели здесь же
+    if (!H.loadWorks) { location.href = './?my=1'; return; }
+    H.loadWorks().then(ok => { if (!ok) location.href = './?my=1'; else if (!root.classList.contains('k-wks')) openWorks(); }); return;
+  }
+  if ($('#worksBar').hidden) click('#wbShow');
+  root.classList.add('k-wks'); syncBar();
+  const cur = $('#wbList .on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+}
+// Места для кнопок в приложении: их состав и порядок человек меняет сам
+function zones() {
+  const all = () => TOOLS.map(([k, , icon, , name]) => ({ k, icon, name, hid: none(k) }));
+  const col = () => { const s = listOf('side'), f = listOf('full'); document.querySelectorAll('.kside [data-k]').forEach(b => { const k = b.dataset.k; b.classList.toggle('tl-off', !s.includes(k) && !f.includes(k)); b.classList.toggle('fsx', !s.includes(k) && f.includes(k)); }); };
+  addZone({ key: 'side', title: 'Слева', note: 'Колонка кнопок слева в 3D.', def: SIDE.map(x => x[0]), all, draw: () => queueMicrotask(col),
+    before: () => { const off = sideOff(); if (off.length) setList('side', listOf('side').filter(k => !off.includes(k))); }, after: l => { col(); setSideOrder(l || undefined); } });
+  addZone({ key: 'full', title: 'Слева, полный экран', note: 'Эти кнопки добавляются в колонку слева, когда включён полный экран.', def: ['center', 'asm'], all, draw: () => queueMicrotask(col), after: () => { col(); applyLayout(); } });
+  addZone({ key: 'ftop', title: 'Сверху, полный экран', note: 'Ряд вверху по центру рядом с крестиком, когда включён полный экран.', def: ['err', 'tour', 'studio', 'lay'], max: 6, all,
+    draw: l => { $('#kFTop').innerHTML = l.map(k => { const t = tool(k); return t ? `<button data-t="${k}" data-for="${t[1].slice(1)}" aria-label="${t[4]}">${t[2]}<i>${t[3]}</i></button>` : ''; }).join('') + `<button class="x" aria-label="Выйти из полного экрана">${SVG('<path d="M6 6l12 12M18 6 6 18"/>')}<i>Закрыть</i></button>`; syncBar(); } });
+  addZone({ key: 'bar', title: 'Внизу', note: 'Нижняя панель: четыре кнопки, третья — большая посередине. «Ещё» остаётся всегда.', def: ['works', 'dims', 'mic', 'render'], max: 4, all,
+    draw: l => { $('#kBar').innerHTML = l.map((k, i) => { const t = tool(k); return t ? `<button data-b="${k}" data-for="${t[1].slice(1)}" aria-label="${t[4]}"${i === 2 ? ' class="khome"' : ''}>${t[2]}<span>${t[3]}</span></button>` : ''; }).join('') + `<button data-b="more">${I.more}<span>Ещё</span></button>`; syncBar(); } });
+}
 // ------------------------------------------------------------------ панели
 function build() {
   const top = document.createElement('div'); top.id = 'kTop'; top.className = 'ktop';
@@ -154,46 +207,24 @@ function build() {
   tabs.onclick = e => { const b = e.target.closest('[data-t]'); if (b) H.showTab(b.dataset.t); };
 
   const side = document.createElement('div'); side.id = 'kSide'; side.className = 'kside';
-  side.innerHTML = SIDE.map(([k, sel, ic, n, full]) => `<button data-k="${k}" data-for="${sel.slice(1)}" aria-label="${full}">${ic}<i>${n}</i></button>`).join('');
+  side.innerHTML = TOOLS.map(([k, sel, ic, n, full]) => `<button data-k="${k}" data-for="${sel.slice(1)}" aria-label="${full}">${ic}<i>${n}</i></button>`).join('');
   document.body.appendChild(side);
   const free = document.createElement('div'); free.id = 'kFree'; free.className = 'kside'; document.body.appendChild(free);   // кнопки, переставленные по одной (js/layout.js)
   initSideDrag(side, free);
-  side.onclick = free.onclick = e => {
-    const b = e.target.closest('[data-k]'); if (!b) return;
-    const k = b.dataset.k, s = SIDE.find(x => x[0] === k);
-    click(s[1]);
-    syncBar();
-  };
+  side.onclick = free.onclick = e => { const b = e.target.closest('[data-k]'); if (b) runTool(b.dataset.k); };
+  const ftop = document.createElement('div'); ftop.id = 'kFTop'; ftop.className = 'kftop'; document.body.appendChild(ftop);   // верхний ряд полного экрана: выбранные кнопки и крестик
+  ftop.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.t) runTool(b.dataset.t); else click('#docFull'); };
 
   const info = document.createElement('div'); info.id = 'kInfo'; info.className = 'kinfo';
   document.body.appendChild(info);
 
   const bar = document.createElement('nav'); bar.id = 'kBar'; bar.className = 'kbar';
-  bar.innerHTML = `<button data-b="works">${I.folder}<span>Работы</span></button>
-    <button data-b="dims">${I.dims}<span>Размеры</span></button>
-    <button data-b="mic" class="khome" aria-label="Голосовое управление">${I.mic}<span>Голос</span></button>
-    <button data-b="render">${I.photo}<span>Рендер</span></button>
-    <button data-b="more">${I.more}<span>Ещё</span></button>`;
   document.body.appendChild(bar);
+  zones();
   bar.onclick = e => {
     const b = e.target.closest('[data-b]'); if (!b) return;
     const k = b.dataset.b;
-    if (k === 'works') {                       // модели этой же папки; нет списка (чужая ссылка, одна модель) — страница «Мои работы»
-      if (root.classList.contains('k-wks')) return PANELS.works.off();
-      if (!$('#wbList') || !$('#wbList').children.length) {   // чужая ссылка или список ещё грузится — свои модели здесь же
-        if (!H.loadWorks) { location.href = './?my=1'; return; }
-        b.classList.add('on'); H.loadWorks().then(ok => { b.classList.remove('on'); if (!ok) location.href = './?my=1'; else if (!root.classList.contains('k-wks')) b.click(); }); return;
-      }
-      if ($('#worksBar').hidden) click('#wbShow');
-      root.classList.add('k-wks');
-      const cur = $('#wbList .on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
-    }
-    if (k === 'dims') click('#bDimPanel');
-    if (k === 'render') click('#bRender');
-    if (k === 'mic') { click('#micBtn'); syncBar(); }
-    if (k === 'xray') sheet(`<h3>Вид изделия</h3>${[...document.querySelectorAll('#modeSeg button')].map(x => `<button data-m="${x.dataset.mode}" class="${x.classList.contains('on') ? 'on' : ''}">${x.querySelector('svg').outerHTML}<span>${x.querySelector('.tx').textContent}</span></button>`).join('')}`, box => {
-      box.onclick = q => { const z = q.target.closest('[data-m]'); if (z) { closeSheet(); click(`#modeSeg [data-mode="${z.dataset.m}"]`); } };
-    });
+    if (k !== 'more') return runTool(k);
     if (k === 'more') {
       const on = root.classList.toggle('k-more'), dock = $('#tab-3d .dock');
       if (on && dock && !dock.classList.contains('open')) click('#bMore');   // сразу весь список, без второго «⋮»
@@ -347,11 +378,12 @@ function syncBar() {
   set('works', root.classList.contains('k-wks')); { const m = $('#micBtn'); set('mic', m && m.classList.contains('on')); }
   set('dims', PANELS.dim.on() || (dm && dm.classList.contains('on')));
   set('more', root.classList.contains('k-more'));
-  { const b = document.querySelector('#kBar [data-b="render"]'), t = $('#bRender'); if (b) b.classList.toggle('koff', !t || t.hidden); }
-  for (const [k, sel] of SIDE) {               // кнопка сайта скрыта (например, у клиента) — нет её и здесь
-    const b = document.querySelector(`.kside [data-k="${k}"]`), t = $(sel); if (!b) continue;
-    b.hidden = !t || t.hidden;
-    b.classList.toggle('on', !!t && t.classList.contains('on'));
+  document.querySelectorAll('#kBar [data-b]:not([data-b="more"])').forEach(b => { const k = b.dataset.b, t = target(k); b.classList.toggle('koff', none(k)); if (!/^(works|dims|mic)$/.test(k)) b.classList.toggle('on', !!t && t.classList.contains('on')); });
+  document.querySelectorAll('#kFTop [data-t]').forEach(b => { const k = b.dataset.t, t = target(k); b.hidden = none(k); b.classList.toggle('on', !!t && k !== 'works' && t.classList.contains('on')); b.classList.toggle('alert', k === 'err' && !!$('#bAgent')); });
+  for (const [k] of TOOLS) {               // кнопка сайта скрыта (например, у клиента) — нет её и здесь
+    const b = document.querySelector(`.kside [data-k="${k}"]`), t = target(k); if (!b) continue;
+    b.hidden = none(k);
+    b.classList.toggle('on', !!t && k !== 'works' && t.classList.contains('on'));
   }
 }
 
@@ -359,6 +391,7 @@ function syncBar() {
 function syncDocs() {
   const list = [['parts', 'Детали'], ['spec', 'Спецификация'], ['assembly', 'Сборка'], ['check', 'Чек-лист'], ['labels', 'Бирки'], ['cut', 'Раскрой'], ['detail', 'Деталировка'], ['glass', 'Бланк стекла'], ['mirror', 'Бланк зеркал']];
   if (H.canSmeta()) { list.splice(0, 0, ['smeta', 'Смета']); list.push(['draw', 'Чертёж'], ['paint', 'Бланк малярки'], ['veneer', 'ТЗ на шпонирование']); }
+  list.push(['print', 'Печать']);
   const key = list.map(x => x[0]).join() + '|' + H.tab;
   if (key !== lastTabs) {
     lastTabs = key;

@@ -68,6 +68,15 @@ export function convexHull(pts) {
   const half = l => { const h = []; for (const q of l) { while (h.length > 1 && cr(h[h.length - 2], h[h.length - 1], q) <= 1e-9) h.pop(); h.push(q); } h.pop(); return h; };
   return half(p).concat(half(p.reverse()));
 }
+// Видимые точки деталей по снимку номеров: Map(it → [x %, y %, сколько точек]); точка — своя, ближайшая к середине видимого
+function visibleSpots(ids, W, H, items) {
+  const n = items.length, sx = new Float64Array(n), sy = new Float64Array(n), c = new Uint32Array(n), st = 2;
+  const id = (x, y) => { const k = ((H - 1 - y) * W + x) * 4; return (ids[k] | (ids[k + 1] << 8) | (ids[k + 2] << 16)) - 1; };
+  for (let y = 0; y < H; y += st) for (let x = 0; x < W; x += st) { const i = id(x, y); if (i >= 0 && i < n) { sx[i] += x; sy[i] += y; c[i]++; } }
+  const bx = new Float64Array(n), by = new Float64Array(n), bd = new Float64Array(n).fill(Infinity);
+  for (let y = 0; y < H; y += st) for (let x = 0; x < W; x += st) { const i = id(x, y); if (i < 0 || i >= n) continue; const d = (x - sx[i] / c[i]) ** 2 + (y - sy[i] / c[i]) ** 2; if (d < bd[i]) { bd[i] = d; bx[i] = x; by[i] = y; } }
+  const r = new Map(); items.forEach((it, i) => { if (c[i]) r.set(it, [bx[i] / W * 100, by[i] / H * 100, c[i] * st * st]); }); return r;
+}
 export class Viewer {
   constructor(el, model, onPick) {
     this.el = el; this.model = model; this.onPick = onPick;
@@ -3065,7 +3074,7 @@ export class Viewer {
   // all — все линии (как в «Прозрачном»); иначе только видимые: кадр рисуется ещё раз, каждая деталь
   // своим цветом-номером, и точка линии видна, если рядом на кадре — пиксели её же детали.
   // own — допуск по глубине (доли кадра): прятать и те рёбра детали, что закрыты ею самой (вкладка «Чертёж»).
-  _vecEdges(all, d3, own = 0) {   // d3 — к отрезку на экране ещё точки ребра в модели, их глубина и концы всего ребра (для размеров на листах)
+  _vecEdges(all, d3, own = 0, tag = null) {   // d3 — к отрезку на экране ещё точки ребра в модели, их глубина и концы всего ребра (для размеров на листах)
     const r = this.renderer, sz = r.getDrawingBufferSize(new THREE.Vector2()), W = sz.x, H = sz.y;
     const items = this.items.filter(it => it.obj.visible && it.mesh && it.lines);
     this.scene.updateMatrixWorld(true);
@@ -3093,6 +3102,7 @@ export class Viewer {
         for (const [o, v] of hide) o.visible = v;
         rt.dispose();
       }
+      if (tag) tag.vis = visibleSpots(ids, W, H, items);   // где на кадре видна каждая деталь — для выносок
     }
     const idAt = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return 0; const k = ((H - 1 - y) * W + x) * 4; return ids[k] | (ids[k + 1] << 8) | (ids[k + 2] << 16); };
     const seen = (id, px, py, z) => { const x = Math.round(px), y = Math.round(py);
@@ -3120,7 +3130,7 @@ export class Viewer {
           const t = j / n, px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t, v = seen(id, px, py, own ? (a.z + (b.z - a.z) * t + 1) / 2 : 0);
           if (v && !run) run = [px, py];
           if ((!v || j === n) && run) { const ex = v ? px : x1 + (x2 - x1) * (j - 1) / n, ey = v ? py : y1 + (y2 - y1) * (j - 1) / n;
-            if (Math.hypot(ex - run[0], ey - run[1]) > 1) out.push([run[0] / W * 100, run[1] / H * 100, ex / W * 100, ey / H * 100, ...(D3 || [])]); run = null; }
+            if (Math.hypot(ex - run[0], ey - run[1]) > 1) { const q = [run[0] / W * 100, run[1] / H * 100, ex / W * 100, ey / H * 100, ...(D3 || [])]; if (tag) q.it = it; out.push(q); } run = null; }
         }
       }
     });
@@ -3253,7 +3263,7 @@ export class Viewer {
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(span * 6, span * 6), new THREE.ShadowMaterial({ opacity: 0.26 }));
     this.ground.rotation.x = -Math.PI / 2; this.ground.position.set(c.x, y0, c.z);
     this.ground.receiveShadow = true; this.ground.visible = false; this.scene.add(this.ground);
-    this.grid = makeGrid(Math.max(span * 1.9, 1500), gridStep());
+    this.grid = makeGrid(Math.max(span * 40, 60000), gridStep());
     this.grid.position.set(c.x, y0 + size.y * 0.0005, c.z); this.grid.visible = false; this.scene.add(this.grid);
     this._gridTheme();
     this._buildPodium(bb, y0);

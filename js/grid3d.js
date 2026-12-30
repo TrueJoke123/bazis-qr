@@ -1,4 +1,4 @@
-// Сетка-пол в 3D: шаг в мм, каждая десятая линия ярче, к краям плавно исчезает.
+// Сетка-пол в 3D: шаг в мм, все линии одинаковые, без центра и крупных клеток, тянется до горизонта.
 import * as THREE from 'three';
 
 export const GRID_STEPS = [50, 100, 500, 1000];
@@ -14,18 +14,18 @@ export const saveGridStep = v => { const n = Math.round(Math.min(10000, Math.max
 // Одна плоскость, линии рисует видеокарта: число линий на скорость не влияет
 export function makeGrid(radius, step) {
   const mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.45 });
-  const u = { gStep: { value: step }, gRad: { value: radius } };
+  const u = { gStep: { value: step } };
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGrid;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrid = position.xy;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vGrid; uniform float gStep, gRad;
+      varying vec2 vGrid; uniform float gStep;
       float gLine(float st, float w) {
         vec2 q = vGrid / st, d = max(fwidth(q), vec2(1e-6)), a = abs(fract(q - 0.5) - 0.5) / d;
-        vec2 l = (1.0 - smoothstep(w - 0.5, w + 0.5, a)) * (1.0 - smoothstep(0.25, 0.6, d));   // вдали мелкие линии гаснут, а не рябят
+        vec2 l = (1.0 - smoothstep(w - 0.5, w + 0.5, a)) * (1.0 - smoothstep(0.15, 0.45, d));   // вдали мелкие линии гаснут, а не рябят
         return max(l.x, l.y);
       }`).replace('#include <opaque_fragment>', `#include <opaque_fragment>
-      gl_FragColor.a *= max(gLine(gStep, 0.6) * 0.6, gLine(gStep * 10.0, 1.0)) * (1.0 - smoothstep(0.3, 1.0, length(vGrid) / gRad));
+      gl_FragColor.a *= gLine(gStep, 0.6) * 0.6;
       if (gl_FragColor.a < 0.004) discard;`);
   };
   mat.customProgramCacheKey = () => 'kontur-grid';

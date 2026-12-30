@@ -27,7 +27,7 @@ const textOf = p => [p.mat, p.name, ...(p.plast || []), ...(p.clad || []).map(c 
 const auto = (kind, p) => KIND[kind].re.test(textOf(p)) && !p.buy && !/стекл|зеркал|металл|алюмин|стал[ьи]/i.test(p.mat || '');
 const keyOf = g => hash(g.key), usable = p => !isRoom(p) && !p.buy && p.L > 0 && p.W > 0;
 const picked = (kind, g, st) => st.on.includes(keyOf(g)) || (!st.off.includes(keyOf(g)) && auto(kind, g.p));
-const state = (all, kind) => ({ f: {}, r: {}, on: [], off: [], add: [], view: KIND[kind].view, ...((all || {})[kind] || {}) });
+const state = (all, kind) => ({ f: {}, r: {}, on: [], off: [], add: [], side: '', split: 0, view: KIND[kind].view, ...((all || {})[kind] || {}) });
 // Детали бланка — для подсветки в 3D по QR (&mark=paint | veneer)
 export const finishParts = (model, kind, all) => { const st = state(all, kind); return groupSame(model.parts.filter(usable)).filter(g => picked(kind, g, st)).flatMap(g => g.parts); };
 
@@ -39,38 +39,44 @@ function colorOf(kind, p) {
   const t = textOf(p), m = kind === 'paint' ? t.match(/(ral|рал)\s*-?\s*(\d{4})/i) || t.match(/ncs\s*s?\s*[\dA-Zа-я-]{4,}/i) : t.match(/шпон[а-я]*\s+([^|,;(]{3,30})/i);
   return !m ? '' : kind === 'veneer' ? m[1].trim() : /^ncs/i.test(m[0]) ? m[0].toUpperCase() : 'RAL ' + m[2];
 }
-const areaRow = (h, w, t, s) => (h * w * (s[0] === 'e' ? 0 : +s[0]) + (s.includes('e') ? 2 * (h + w) * t : 0)) / 1e6;
+const areaRow = (h, w, t, s) => (h * w * (s[0] === 'e' ? 0 : +s[0]) + (s.includes('e') ? 2 * (h + w) * t : 0)) / 1e6;   // стороны и торцы по всему периметру
 let openPick = false, find = '';
 
 export function renderFinish(root, model, kind, ctx) {
   const K = KIND[kind], st = state(ctx.get(), kind), groups = groupSame(model.parts.filter(usable)), today = new Date().toLocaleDateString('ru-RU');
-  const put = () => { const next = { ...(ctx.get() || {}) }; if (!Object.keys(st.f).length && !Object.keys(st.r).length && !st.on.length && !st.off.length && !st.add.length && st.view === K.view) delete next[kind]; else next[kind] = { ...st }; ctx.save(next); };
+  const put = () => { const next = { ...(ctx.get() || {}) }; if (!Object.keys(st.f).length && !Object.keys(st.r).length && !st.on.length && !st.off.length && !st.add.length && !st.side && !st.split && st.view === K.view) delete next[kind]; else next[kind] = { ...st }; ctx.save(next); };
   const posOf = g => { const l = [...new Set(g.parts.map(x => hierPos(x) || (x.n != null ? '№' + x.n : '')).filter(Boolean))].sort(cmpPos); return l.length > 4 ? l.slice(0, 4).join(', ') + '…' : l.join(', '); };
   const rows = groups.filter(g => picked(kind, g, st)).map(g => {
     const p = g.p, [h, w] = dims(p), gr = hasGrain(p) ? (p.grain === 1 ? p.dw : p.dh) || 0 : 0, c = cutoutsOf(p).length, z = (p.cuts || []).filter(Boolean).length, ho = (p.holes || []).length;
-    return { id: keyOf(g), g, d: { pos: posOf(g), name: p.name || '', mat: p.mat || '', h: mm1(h), w: mm1(w), t: mm1(p.t), q: String(g.parts.length), sd: sideOf(kind, p), color: colorOf(kind, p), dir: gr ? `вдоль ${mm1(gr)} мм` : '',
+    return { id: keyOf(g), g, d: { pos: posOf(g), name: p.name || '', mat: p.mat || '', h: mm1(h), w: mm1(w), t: mm1(p.t), q: String(g.parts.length), sd: st.side || sideOf(kind, p), color: colorOf(kind, p), dir: gr ? `вдоль ${mm1(gr)} мм` : '',
       work: [z ? 'пазы: ' + z : '', c ? 'вырезы: ' + c : '', ho ? 'отв.: ' + ho : ''].filter(Boolean).join('; '), note: [isCurved(p) ? 'криволинейная, см. лист детали' : '', p.bend ? `гнутая R${mm1(p.bend.R)}` : ''].filter(Boolean).join('; ') } };
-  }).sort((a, b) => cmpPos(a.d.pos, b.d.pos)).concat(st.add.map(id => ({ id, own: true, d: { q: '1', sd: '2e' } })));
+  }).sort((a, b) => cmpPos(a.d.pos, b.d.pos)).concat(st.add.map(id => ({ id, own: true, d: { q: '1', sd: st.side || '2e' } })));
   const val = (r, k) => (st.r[r.id] && st.r[r.id][k] !== undefined ? st.r[r.id][k] : r.d[k] || ''), changed = (r, k) => !!st.r[r.id] && st.r[r.id][k] !== undefined && !r.own;
   const fd = { order: [model.name, model.order].filter(Boolean).join(' · '), date: today }, fv = k => (st.f[k] !== undefined ? st.f[k] : fd[k] || ''), color = r => val(r, 'color') || fv('color');
-  const area = r => areaRow(num(val(r, 'h')), num(val(r, 'w')), num(val(r, 't')), val(r, 'sd')) * num(val(r, 'q')), sum = () => rows.reduce((a, r) => [a[0] + num(val(r, 'q')), a[1] + area(r)], [0, 0]);
+  const area = r => areaRow(num(val(r, 'h')), num(val(r, 'w')), num(val(r, 't')), val(r, 'sd')) * num(val(r, 'q')), edge = r => val(r, 'sd').includes('e') ? areaRow(num(val(r, 'h')), num(val(r, 'w')), num(val(r, 't')), 'e') * num(val(r, 'q')) : 0, sum = l => l.reduce((a, r) => [a[0] + num(val(r, 'q')), a[1] + area(r), a[2] + edge(r)], [0, 0, 0]);
+  // Один общий бланк или свой на каждую толщину
+  const thick = r => mm1(num(val(r, 't'))), ts = [...new Set(rows.map(thick))].sort((a, b) => num(a) - num(b)), secs = st.split && ts.length ? ts.map(t => ({ t, rows: rows.filter(r => thick(r) === t) })) : [{ t: '', rows }], secOf = r => secs.find(s => s.rows.includes(r));
   const ed = 'contenteditable="plaintext-only" spellcheck="false"', url = ctx.markUrl ? ctx.markUrl(kind) : '', N = K.cols.length, si = K.cols.findIndex(c => c[0] === 's'), qi = K.cols.findIndex(c => c[0] === 'q');
   const head = (n, total, title) => `<div class="sc-head sc-asm"><div class="sc-l">${logoHtml(ctx.logo || 'base')}</div><h1>${esc(title)}</h1><div class="sc-r"><div class="sc-meta">лист ${n} из ${total} · ${esc(fv('date'))}<br>${esc(fv('order'))}</div>
     ${url ? `<div class="sc-qr" title="${esc(url)}">${qrSvg(url)}<small>${K.qr}</small></div>` : ''}</div></div>`;
-  const byColor = () => { const m = new Map(); for (const r of rows) { const k = color(r) || (kind === 'paint' ? 'цвет не указан' : 'шпон не указан'); m.set(k, (m.get(k) || 0) + area(r)); } return m.size > 1 || !m.has(kind === 'paint' ? 'цвет не указан' : 'шпон не указан') ? [...m].map(([k, s]) => `${esc(k)} — <b>${f2(s)} м²</b>`).join('; ') : ''; };
+  const byColor = l => { const m = new Map(); for (const r of l) { const k = color(r) || (kind === 'paint' ? 'цвет не указан' : 'шпон не указан'); m.set(k, (m.get(k) || 0) + area(r)); } return m.size > 1 || !m.has(kind === 'paint' ? 'цвет не указан' : 'шпон не указан') ? [...m].map(([k, s]) => `${esc(k)} — <b>${f2(s)} м²</b>`).join('; ') : ''; };
+  const under = l => { const s = sum(l), c = byColor(l); return `${kind === 'paint' ? 'Под покраску' : 'Под шпон'}: стороны ${f2(s[1] - s[2])} м² + торцы ${f2(s[2])} м² = <b>${f2(s[1])} м²</b>${c ? '<br>' + c : ''}`; };
 
   // Таблица режется на листы А4 по высоте строк
   const lines = r => Math.max(1, Math.ceil(String(val(r, 'name')).length / 28), Math.ceil(String(val(r, 'mat')).length / 34), Math.ceil(String(val(r, 'pos')).length / 11), Math.ceil(String(val(r, 'note')).length / 20), Math.ceil(String(val(r, 'work')).length / 20), Math.ceil(String(val(r, 'color')).length / 17));
-  const pages = [[]]; let left = 96; for (const r of rows) { const h = lines(r) * 3.7 + 2.4; if (left < h && pages[pages.length - 1].length) { pages.push([]); left = 142; } pages[pages.length - 1].push(r); left -= h; }
-  if (left < 22 && pages[pages.length - 1].length > 3) pages.push(pages[pages.length - 1].splice(-3));   // место под итог и подписи
+  const paged = l => {
+    const pages = [[]]; let left = 88; for (const r of l) { const h = lines(r) * 3.7 + 2.4; if (left < h && pages[pages.length - 1].length) { pages.push([]); left = 138; } pages[pages.length - 1].push(r); left -= h; }
+    if (left < 26 && pages[pages.length - 1].length > 3) pages.push(pages[pages.length - 1].splice(-3));   // место под итог и подписи
+    return pages;
+  };
   const tr = (r, i) => `<tr data-id="${esc(r.id)}"><td>${i + 1}</td>${K.cols.map(([k]) => k === 's' ? `<td class="c-s">${f2(area(r))}</td>` : k === 'sd' ? `<td class="c-sd${changed(r, k) ? ' mod' : ''}"><select class="noprint" data-sd aria-label="Стороны">${SIDES.map(([v, t]) => `<option value="${v}"${v === val(r, 'sd') ? ' selected' : ''}>${t}</option>`).join('')}</select><span class="fb-p">${(SIDES.find(x => x[0] === val(r, 'sd')) || SIDES[0])[1]}</span></td>`
     : `<td class="c-${k}${changed(r, k) ? ' mod' : ''}" ${ed} data-c="${k}"${k === 'color' && fv('color') ? ` data-ph="${esc(fv('color'))}"` : ''}>${esc(val(r, k))}</td>`).join('')}<td class="noprint"><button class="bx" title="Убрать из бланка" aria-label="Убрать из бланка">✕</button></td></tr>`;
-  const sheets = []; let k0 = 0;
-  pages.forEach((pg, i) => { const from = k0, last = i === pages.length - 1; k0 += pg.length; sheets.push((n, total) => { const s = sum(); return `<section class="sheet sc-sheet sc-blank fb" data-ak="${kind === 'paint' ? 'Малярка' : 'Шпон'} ${i + 1}">${head(n, total, K.title)}
-    ${i ? '' : `<div class="bf fb-f">${K.fields.map(([k, t]) => `<div class="bf-${k}"><span>${t}</span><b ${ed} data-f="${k}">${esc(fv(k))}</b></div>`).join('')}</div>`}
+  const sheets = [], big = () => url ? `<div class="fb-qr" title="${esc(url)}">${qrSvg(url)}<small>${kind === 'paint' ? 'Наведите камеру: 3D-модель, крашеные детали подсвечены' : 'Наведите камеру: 3D-модель, детали под шпон подсвечены'}</small></div>` : '';
+  secs.forEach((S, si0) => { const pages = paged(S.rows); let k0 = 0; pages.forEach((pg, i) => { const from = k0, last = i === pages.length - 1; k0 += pg.length; sheets.push((n, total) => { const s = sum(S.rows); return `<section class="sheet sc-sheet sc-blank fb" data-sec="${si0}" data-ak="${kind === 'paint' ? 'Малярка' : 'Шпон'}${S.t ? ' ' + S.t + ' мм ·' : ''} ${i + 1}">${head(n, total, K.title + (S.t ? ' · ' + S.t + ' мм' : ''))}
+    ${i ? '' : `<div class="fb-top"><div class="bf fb-f">${K.fields.map(([k, t]) => `<div class="bf-${k}"><span>${t}</span><b ${ed} data-f="${k}">${esc(fv(k))}</b></div>`).join('')}</div>${big()}</div>`}
     <table class="sct bt"><thead><tr><th>№</th>${K.cols.map(([k, t]) => `<th class="c-${k}">${t}</th>`).join('')}<th class="noprint"></th></tr></thead><tbody>${pg.map((r, j) => tr(r, from + j)).join('')}${rows.length ? '' : `<tr class="noprint"><td colspan="${N + 2}" class="bn">${K.none}</td></tr>`}</tbody>
     ${last ? `<tfoot><tr class="tot"><td colspan="${qi + 1}">Итого</td><td data-t="q">${mm1(s[0])}</td><td colspan="${si - qi - 1}"></td><td data-t="s">${f2(s[1])}</td><td colspan="${N - si}"></td></tr></tfoot>` : ''}</table>
-    ${last ? `<div class="fb-c">${byColor()}</div><div class="bs"><span>Заказ сдал</span><span>Заказ принял</span></div>` : ''}<div class="sc-foot">${n} / ${total}</div></section>`; }); });
+    ${last ? `<div class="fb-c">${under(S.rows)}</div><div class="bs"><span>Заказ сдал</span><span>Заказ принял</span></div>` : ''}<div class="sc-foot">${n} / ${total}</div></section>`; }); }); });
 
   // Листы деталей: каждая на своём листе или эскизы по четыре; криволинейные и гнутые — всегда целым листом
   const withG = rows.filter(r => r.g), full = st.view === 'no' ? [] : withG.filter(r => st.view === 'full' || isCurved(r.g.p) || r.g.p.bend), small = st.view === 'sk' ? withG.filter(r => !full.includes(r)) : [];
@@ -84,8 +90,10 @@ export function renderFinish(root, model, kind, ctx) {
     return `<details class="fb-m" data-m="${esc(m)}"><summary><input type="checkbox" data-pm="${esc(m)}"${c === l.length ? ' checked' : ''}${c && c < l.length ? ' data-some' : ''} aria-label="Все детали материала"> ${esc(m)} <small class="muted">${c} из ${l.length}</small></summary>${l.map(g => `<label><input type="checkbox" data-pg="${keyOf(g)}"${picked(kind, g, st) ? ' checked' : ''}> ${esc(posOf(g))} ${esc(g.p.name || '')} <small class="muted">${mm1(g.p.L)} × ${mm1(g.p.W)} × ${mm1(g.p.t)} · ${g.parts.length} шт.</small></label>`).join('')}</details>`; }).join('');
   const total = sheets.length, has = !!(ctx.get() || {})[kind];
   root.innerHTML = `<div class="blank-ann"><div class="dochead noprint"><h1>${K.title}</h1><span class="muted">${esc(model.name || '')} · ${rows.length} поз. · ${total} лист(ов)</span><button class="primary" data-p="print">🖨 Печать в PDF</button></div>
-    <p class="muted noprint">Детали ${K.what} найдены по материалу и названию. Нажмите на любую ячейку, чтобы изменить её. Вкладку видите только вы, по ссылкам её нет. ${esc(ctx.editNote || '')}</p>
-    <div class="row noprint sh-set"><button data-p="add">+ Строка</button><label>Листы деталей <select data-p="view">${[['full', 'Каждая на своём листе'], ['sk', 'Эскизы по 4 на лист'], ['no', 'Не нужны']].map(([v, t]) => `<option value="${v}"${v === st.view ? ' selected' : ''}>${t}</option>`).join('')}</select></label>${ctx.brand ? '<button data-p="brand">Сменить логотип</button>' : ''}<button data-p="reset"${has ? '' : ' hidden'}>Вернуть данные модели</button></div>
+    <p class="muted noprint">Детали ${K.what} найдены по материалу и названию. Нажмите на любую ячейку, чтобы изменить её. Стороны выбираются для всех деталей сразу или у каждой в столбце «${K.cols.find(c => c[0] === 'sd')[1]}», торцы входят в площадь. Вкладку видите только вы, по ссылкам её нет. ${esc(ctx.editNote || '')}</p>
+    <div class="row noprint sh-set"><button data-p="add">+ Строка</button><label>Листы деталей <select data-p="view">${[['full', 'Каждая на своём листе'], ['sk', 'Эскизы по 4 на лист'], ['no', 'Не нужны']].map(([v, t]) => `<option value="${v}"${v === st.view ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>${kind === 'paint' ? 'Красить все детали' : 'Шпонировать все детали'} <select data-p="side">${[['', 'Как подобрал сайт'], ...SIDES].map(([v, t]) => `<option value="${v}"${v === st.side ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>Бланк <select data-p="split"><option value="0">Общий на все толщины</option><option value="1"${st.split ? ' selected' : ''}>Отдельный на каждую толщину${ts.length > 1 ? ' (' + ts.join(', ') + ' мм)' : ''}</option></select></label>${ctx.brand ? '<button data-p="brand">Сменить логотип</button>' : ''}<button data-p="reset"${has ? '' : ' hidden'}>Вернуть данные модели</button></div>
     <details class="asmset noprint fb-pick"${openPick ? ' open' : ''}><summary>☑ Какие детали в бланке</summary><input type="search" placeholder="Поиск по материалу и названию" value="${esc(find)}" aria-label="Поиск детали">${pick}</details>
     <div class="sc">${sheets.map((f, i) => f(i + 1, total)).join('')}</div></div>`;
 
@@ -94,6 +102,9 @@ export function renderFinish(root, model, kind, ctx) {
   try { initAnnotations(wrap, { get: () => { try { return JSON.parse(localStorage.getItem(ak)) || {}; } catch { return {}; } }, set: v => { try { localStorage.setItem(ak, JSON.stringify(v)); } catch { /* память браузера заполнена */ } } }); initSheetZoom(wrap, box); initSheetNav(box); } catch (e) { console.warn('finish tools', e); }
   q('print').onclick = printSheets; if (ctx.brand) q('brand').onclick = ctx.brand;
   q('view').onchange = e => { st.view = e.target.value; put(); again(); };
+  q('split').onchange = e => { st.split = +e.target.value; put(); again(); };
+  q('side').onchange = e => {                                  // общий выбор: стороны, заданные отдельным деталям, уступают ему
+    st.side = e.target.value; st.r = Object.fromEntries(Object.entries(st.r).map(([k, v]) => { const { sd, ...o } = v; return [k, o]; }).filter(x => Object.keys(x[1]).length)); put(); again(); };
   q('add').onclick = () => { const id = '+' + Date.now().toString(36); st.add = [...st.add, id]; put(); again(); const c = root.querySelector(`tr[data-id="${id}"] [data-c="name"]`); if (c) c.focus(); };
   q('reset').onclick = e => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Стереть все правки?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Вернуть данные модели'; } }, 4000); return; } const next = { ...(ctx.get() || {}) }; delete next[kind]; ctx.save(next); again(); };
 
@@ -103,12 +114,13 @@ export function renderFinish(root, model, kind, ctx) {
   pk.querySelector('input[type=search]').oninput = e => { find = e.target.value; search(); }; search();
   pk.addEventListener('change', e => { const t = e.target; if (t.dataset.pm !== undefined) set(byMat.get(t.dataset.pm), t.checked); else if (t.dataset.pg) set(groups.filter(g => keyOf(g) === t.dataset.pg), t.checked); });
 
-  const totals = r => { const t = box.querySelector(`tr[data-id="${CSS.escape(r.id)}"] .c-s`); if (t) t.textContent = f2(area(r)); const s = sum(), a = box.querySelector('[data-t="q"]'), b = box.querySelector('[data-t="s"]'); if (a) a.textContent = mm1(s[0]); if (b) b.textContent = f2(s[1]); const c = box.querySelector('.fb-c'); if (c) c.innerHTML = byColor(); };
+  const sums = r => secs.forEach((S, i) => { if (r && S !== secOf(r)) return; const s = sum(S.rows), g = k => box.querySelector(`[data-sec="${i}"] ${k}`), a = g('[data-t="q"]'), b = g('[data-t="s"]'), c = g('.fb-c'); if (a) a.textContent = mm1(s[0]); if (b) b.textContent = f2(s[1]); if (c) c.innerHTML = under(S.rows); });
+  const totals = r => { const t = box.querySelector(`tr[data-id="${CSS.escape(r.id)}"] .c-s`); if (t) t.textContent = f2(area(r)); sums(r); };
   const write = (r, k, v) => { const c = { ...(st.r[r.id] || {}) }; if (v === (r.d[k] || '')) delete c[k]; else c[k] = v; st.r = { ...st.r }; if (Object.keys(c).length) st.r[r.id] = c; else delete st.r[r.id]; put(); q('reset').hidden = false; totals(r); };
   const rowOf = el => { const x = el.closest('tr[data-id]'); return x && rows.find(r => r.id === x.dataset.id); };
   box.addEventListener('input', e => {
     const el = e.target, v = (el.textContent || '').trim();
-    if (el.dataset.f) { const k = el.dataset.f; st.f = { ...st.f }; if (v === (fd[k] || '')) delete st.f[k]; else st.f[k] = v; put(); q('reset').hidden = false; if (k === 'color') { box.querySelectorAll('td[data-c="color"]').forEach(c => v ? c.dataset.ph = v : delete c.dataset.ph); const c = box.querySelector('.fb-c'); if (c) c.innerHTML = byColor(); } return; }
+    if (el.dataset.f) { const k = el.dataset.f; st.f = { ...st.f }; if (v === (fd[k] || '')) delete st.f[k]; else st.f[k] = v; put(); q('reset').hidden = false; box.querySelectorAll(`[data-f="${k}"]`).forEach(x => { if (x !== el) x.textContent = v; }); if (k === 'color') { box.querySelectorAll('td[data-c="color"]').forEach(c => v ? c.dataset.ph = v : delete c.dataset.ph); sums(); } return; }
     if (!el.dataset.c) return; const r = rowOf(el); if (!r) return; write(r, el.dataset.c, v); el.classList.toggle('mod', changed(r, el.dataset.c));
   });
   box.addEventListener('change', e => { if (e.target.dataset.sd === undefined) return; const r = rowOf(e.target); if (r) { write(r, 'sd', e.target.value); again(); } });

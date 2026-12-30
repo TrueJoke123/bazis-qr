@@ -1,30 +1,33 @@
-// Вкладка «Чертёж»: общий чертёж изделия на одном листе А1, А2 или А3 — вид спереди, слева, сверху и 3D-вид, стены,
-// разрезы, рендер, QR на 3D-модель и основная надпись (штамп). Виды — точные проекции (js/planview.js), масштаб настоящий.
-// Настройки: общие — bqr-dw, по модели — bqr-dw:<id>, пометки режима «Редактировать» — bqr-dw-ann:<id>.
-import { planShot, planInfo, planMid } from './planview.js';
+// Вкладка «Чертёж»: листы А1–А4 с видами изделия — спереди, слева, сверху, 3D-виды, взрыв-схема, разрезы, увеличенные места,
+// рендер, выноски, QR на 3D-модель и основная надпись (штамп). Виды — точные проекции (js/planview.js), масштаб настоящий.
+// Настройки: общие — bqr-dw, по модели — bqr-dw:<id> (первый лист — сам объект, остальные — more[], их отличия от общих — o),
+// пометки режима «Редактировать» — bqr-dw-ann:<id>. Знаки — js/drawmarks.js, кнопки по бокам — js/drawtools.js.
+import { planShot, planInfo, planMid, ISO } from './planview.js';
 import { qrSvg } from './sheets.js';
 import { initAnnotations } from './annotate.js';
 import { initSheetZoom } from './sheetzoom.js';
+import { hierPos, hasHier, cmpPos } from './model.js';
+import { hwPlaced } from './hwset.js';
+import { CT, CTN } from './assembly.js';
+import { dimLine, innerDims, fitDims, openSvg, calloutsSvg, callWidth } from './drawmarks.js';
+import { drawTools } from './drawtools.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
-const FMT = { A1: [841, 594, 1.45], A2: [594, 420, 1.2], A3: [420, 297, 1] };       // ширина, высота, размер надписей
-const SCALES = [1, 2, 2.5, 4, 5, 10, 15, 20, 25, 40, 50, 75, 100], STAMPS = [['gost', 'ГОСТ 2.104, форма 1'], ['simple', 'Простой'], ['own', 'Свой (картинка)'], ['none', 'Без штампа']];
-const VIEWS = [['front', 'Вид спереди'], ['left', 'Вид слева'], ['top', 'Вид сверху'], ['iso', '3D-вид'], ['render', 'Рендер']];
-const CUTS = [['left', 'поперёк ширины, от левого края', 'w'], ['top', 'по высоте, от низа', 'h'], ['front', 'вглубь, от переда', 'd']], LET = 'АБВГДЕЖИКЛМНПРСТ';
-const DEF = { fmt: 'A3', stamp: 'gost', mode: 'line', iso: 'isoR', isoC: true, walls: 'auto', fac: true, hw: true, dims: 'all', tz: 100, qr: true, open: false, who: {} };
-const opts = (l, c) => l.map(([v, t]) => `<option value="${v}"${String(v) === String(c) ? ' selected' : ''}>${esc(t)}</option>`).join('');
-const n2 = v => +v.toFixed(2), mm = v => String(Math.round(v)), sc = n => '1:' + String(n).replace('.', ',');
+export const FMT = { A1: [841, 594, 1.45], A2: [594, 420, 1.2], A3: [420, 297, 1], A4: [297, 210, 0.85] };       // ширина, высота, размер надписей
+export const SCALES = [1, 2, 2.5, 4, 5, 10, 15, 20, 25, 40, 50, 75, 100];
+const FINE = [0.2, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 20, 22, 25, 30, 35, 40, 45, 50, 60, 75, 100, 125, 150];   // масштабы при изменении размера вида за угол
+export const VIEWS = [['front', 'Вид спереди'], ['left', 'Вид слева'], ['top', 'Вид сверху'], ['iso', '3D-вид'], ['render', 'Рендер']];
+export const CUTS = [['left', 'поперёк ширины, от левого края', 'w'], ['top', 'по высоте, от низа', 'h'], ['front', 'вглубь, от переда', 'd']], LET = 'АБВГДЕЖИКЛМНПРСТ';
+export const DEF = { fmt: 'A3', ori: '', stamp: 'gost', mode: 'line', iso: 'isoR', isoC: true, walls: 'auto', fac: true, hw: true, dims: 'all', inner: false, fit: false, dend: 'tick', dlin: 'thin', dpos: 'over', cp: false, ch: false, cb: false, ct: 'n', opn: false, caps: true, wh: false, zr: 'circle', tz: 100, qr: true, open: false, who: {}, col: {} };
+export const COLORS = [['txt', 'Надписи', '#111111'], ['dim', 'Размеры', '#111111'], ['cut', 'Разрезы и их обозначения', '#111111'], ['sym', 'Символы: открывание, стены', '#111111'], ['call', 'Выноски', '#111111'], ['fit', 'Посадка на замер', '#1f9d55'], ['zoom', 'Увеличенные места', '#111111'], ['line', 'Линии видов', '#111111']];
+const COMMON = new Set(['stamp', 'own', 'or', 'ow', 'col', 'who', 'wh', 'caps', 'zr']);                 // едины для всех листов
+const n2 = v => +v.toFixed(2), mm = v => String(Math.round(v)), sc = n => n < 1 ? String(+(1 / n).toFixed(2)).replace('.', ',') + ':1' : '1:' + String(+(+n).toFixed(2)).replace('.', ',');
+const near = k => FINE.reduce((a, b) => Math.abs(Math.log(b / k)) < Math.abs(Math.log(a / k)) ? b : a);
 let shots = new Map(), shotsOf = null;
+const UI = { id: null, s: 0, v: null, panel: '', tool: '', undo: [], redo: [], last: '' };             // что выбрано и история правок (до закрытия страницы)
 
-// Числа и линии размеров, мм листа. dir 'h' — под или над видом, 'v' — слева
-function dimLine(dir, a, b, at, from, txt, fs) {
-  const t = fs * 0.32, h = dir === 'h', P = (u, w) => h ? `${n2(u)} ${n2(w)}` : `${n2(w)} ${n2(u)}`, s = Math.sign(at - from) || 1, m = (a + b) / 2, narrow = b - a < txt.length * fs * 0.62;
-  const d = `M${P(a, from + s * 0.8)}L${P(a, at + s * 1.2)}M${P(b, from + s * 0.8)}L${P(b, at + s * 1.2)}M${P(a - 0.9, at)}L${P(b + 0.9, at)}`, k = `M${n2(h ? a - t : at - t)} ${n2(h ? at + t : a + t)}l${n2(2 * t)} ${n2(-2 * t)}M${n2(h ? b - t : at - t)} ${n2(h ? at + t : b + t)}l${n2(2 * t)} ${n2(-2 * t)}`;
-  const size = narrow ? Math.max(fs * 0.6, Math.min(fs, (b - a) / (txt.length * 0.62))) : fs;
-  return `<path class="dl" d="${d}"/><path class="dk" d="${k}"/>` + (h ? `<text x="${n2(m)}" y="${n2(at - 0.7)}" font-size="${n2(size)}">${txt}</text>` : `<text transform="translate(${n2(at - 0.7)} ${n2(m)}) rotate(-90)" font-size="${n2(size)}">${txt}</text>`);
-}
 // Границы шкафов → цепочка размеров; ближе min мм друг к другу — одна граница
 function chain(list, i, lo, hi, min) {
   const e = [...new Set(list.flatMap(b => [b[i], b[i + 2]]))].filter(v => v > lo + min && v < hi - min).sort((a, b) => a - b), r = [lo];
@@ -44,147 +47,208 @@ function band(x, y, w, h, st) {                              // условная
   return d;
 }
 
+const fixSheet = p => { for (const k of ['off', 'pos', 'vs', 'fs', 'wd', 'st', 'call', 'nd', 'cap']) if (!p[k] || typeof p[k] !== 'object') p[k] = {}; for (const k of ['isos', 'zooms']) if (!Array.isArray(p[k])) p[k] = []; return p; };
+
 export function renderDrawing(root, model, viewer, meta = {}) {
-  const gk = 'bqr-dw', id = model.id || model.name || '', mk = gk + ':' + id, cfg = { ...DEF, ...load(gk) }, per = { off: {}, pos: {}, vs: {}, fs: {}, f: {}, sc: '', what: '', ...load(mk) };
-  if (!FMT[cfg.fmt]) cfg.fmt = 'A3'; for (const k of ['off', 'pos', 'vs', 'fs', 'f']) if (!per[k] || typeof per[k] !== 'object') per[k] = {};
+  const gk = 'bqr-dw', id = model.id || model.name || '', mk = gk + ':' + id, ak = gk + '-ann:' + id, cfg = { ...DEF, ...load(gk) }, per = fixSheet({ off: {}, sc: '', what: '', f: {}, ...load(mk) });
+  if (!FMT[cfg.fmt]) cfg.fmt = 'A3'; if (!per.f || typeof per.f !== 'object') per.f = {}; if (!cfg.col || typeof cfg.col !== 'object') cfg.col = {}; if (!Array.isArray(per.more)) per.more = []; per.more.forEach(fixSheet);
   if (shotsOf !== model || !meta.keep) { shots = new Map(); shotsOf = model; }
-  const blocks = (model.blocks || []).filter(b => b && b !== '—'); if (per.what && !blocks.includes(per.what)) per.what = '';
-  const only = per.what ? new Set((model.own || []).filter(p => p.block === per.what)) : null, inf = planInfo(viewer, only, +per.face || 0), again = () => { const y = scroller(root); save(gk, cfg); save(mk, per); renderDrawing(root, model, viewer, { ...meta, keep: true, top: y.scrollTop }); };
-  if (!inf) { root.innerHTML = '<div class="dochead"><h1>Чертёж</h1></div><p class="muted">В модели нет деталей для чертежа.</p>'; return; }
-  if (!Array.isArray(per.secs)) per.secs = [{ v: 'left', at: planMid(viewer, only, +per.face || 0) }];
-  const [SW, SH, F0] = FMT[cfg.fmt], TZ = Math.min(200, Math.max(60, +cfg.tz || 100)) / 100, F = F0 * TZ, fs = 3 * F, real = cfg.walls !== 'no' && cfg.walls !== 'line' && inf.walls, sham = cfg.walls === 'line' || (cfg.walls === 'auto' && !inf.walls);
-  const shot = o => { const k = JSON.stringify([per.what, o]); if (!shots.has(k)) { let s = null; try { s = planShot(viewer, { ...o, only }); } catch (e) { console.warn('чертёж', e); } shots.set(k, s); } return shots.get(k); };
-  const base = { fac: cfg.fac, hw: cfg.hw, walls: real, color: cfg.mode === 'color', px: cfg.fmt === 'A1' ? 3000 : 2200 }, rnd = (meta.render && meta.render()) || {};
+  if (UI.id !== id) Object.assign(UI, { id, s: 0, v: null, panel: '', tool: '', undo: [], redo: [], last: '' });
+  const sheets = [per, ...per.more]; UI.s = Math.min(UI.s, sheets.length - 1);
+  // ---- запись и отмена
+  const snap = () => { const { own, ...c } = cfg; return JSON.stringify([c, per]); }, put = () => { save(gk, cfg); save(mk, per); };
+  const commit = () => { const s = snap(); if (UI.last && s !== UI.last) { UI.undo.push(UI.last); if (UI.undo.length > 60) UI.undo.shift(); UI.redo = []; } UI.last = s; put(); };
+  const redraw = () => { const y = scroller(root); renderDrawing(root, model, viewer, { ...meta, keep: true, top: y.scrollTop }); }, again = () => { commit(); redraw(); };
+  const back = (from, to) => { if (!from.length) return; to.push(UI.last); const s = from.pop(); UI.last = s; const [c, p] = JSON.parse(s); save(gk, cfg.own ? { ...c, own: cfg.own } : c); save(mk, p); redraw(); };
 
-  // ---- что стоит на листе
-  const V = []; const on = k => !per.off[k];
-  if (on('front')) V.push({ id: 'front', row: 0, t: 'Вид спереди', s: shot({ face: +per.face || 0, ...base, view: 'front' }) });
-  if (on('left')) V.push({ id: 'left', row: 0, t: 'Вид слева', s: shot({ face: +per.face || 0, ...base, view: 'left' }) });
-  per.secs.forEach((q, i) => { const L = LET[i % LET.length], len = inf[CUTS.find(c => c[0] === q.v)[2]], at = Math.min(len - 1, Math.max(1, +q.at || len / 2)); V.push({ id: 's' + i, row: 0, t: `${L}–${L}`, cut: { ...q, at, L }, s: shot({ face: +per.face || 0, ...base, view: q.v, cut: at }) }); });
-  if (on('top')) V.push({ id: 'top', row: 1, t: 'Вид сверху', s: shot({ face: +per.face || 0, ...base, view: 'top' }) });
-  const G = V.filter(x => x.s); const FX = [];
-  if (on('iso')) { const s = shot({ face: +per.face || 0, ...base, view: cfg.iso, color: cfg.isoC || cfg.mode === 'color' }); if (s) FX.push({ id: 'iso', t: '3D-вид', s, r: s.h / s.w }); }
-  if (on('render') && rnd.url) FX.push({ id: 'render', t: 'Рендер', url: rnd.url, r: 0.62 });
+  const blocks = (model.blocks || []).filter(b => b && b !== '—'), rnd = (meta.render && meta.render()) || {}, hier = hasHier(model.own), posOf = p => String((hier && hierPos(p)) || (p.n ?? '')), asm = load('bqr-asm'); let hwu = null;
+  const R = sheets.map((p, i) => sheetOf(p, i, sheets.length)), A = R[UI.s];
+  if (!R[0].inf && sheets.length === 1) { root.innerHTML = '<div class="dochead"><h1>Чертёж</h1></div><p class="muted">В модели нет деталей для чертежа.</p>'; return; }
+  if (UI.v && !(A.items || []).some(q => q.x.id === UI.v)) UI.v = null;
+  if (!UI.last) UI.last = snap();
 
-  // ---- размещение: самый крупный масштаб, при котором всё помещается
-  const st = cfg.stamp === 'gost' ? [185, 55] : cfg.stamp === 'simple' ? [185, 30] : cfg.stamp === 'own' && cfg.own ? [Math.min(SW - 25, cfg.ow || 185), (cfg.ow || 185) * (cfg.or || 0.3)] : [0, 0], qrS = cfg.qr && meta.url ? 30 : 0;
-  const X0 = 20, X1 = SW - 5, Y0 = 5, Y1 = SH - 5, zoneX = X1 - st[0] - (qrS ? qrS + 6 : 0), zoneY = Y1 - Math.max(st[1], qrS ? qrS + 8 : 0) - 2, D = 6.2 * F;   // zone — угол со штампом и QR
-  const mar = x => { const dv = cfg.dims === 'no' ? 0 : cfg.dims === 'all' ? 2 : 1, wl = sham ? 4 : 0; return { l: 3 + dv * D + wl, r: 4 + (x.id === 'left' || x.cut ? 2 : 0), t: 6 * F + (x.id === 'front' && dv === 2 ? D : 0), b: 3 + dv * D + (sham ? 4 : 0) }; };
-  const NOf = (x, N) => +per.vs[x.id] || N;
-  function place(N, need) {
-    const rows = [[], []]; let R = [], ok = true;
-    for (const x of G) { const k = NOf(x, N), m = mar(x); rows[x.row].push({ x, k, m, w: x.s.w / k, h: x.s.h / k }); }
-    const lines = []; for (const r of rows) { let cur = null; for (const q of r) { const fw = q.m.l + q.w + q.m.r; if (!cur || cur.x + fw > X1 - 2) lines.push(cur = { x: X0 + 2, h: 0, q: [] }); if (X0 + 2 + fw > X1) ok = false; q.px = cur.x + q.m.l; cur.x += fw; cur.q.push(q); cur.h = Math.max(cur.h, q.m.t + q.h + q.m.b); } }
+  function sheetOf(p, idx, total) {
+    const C = { ...cfg, ...(idx ? p.o || {} : {}) }; if (!FMT[C.fmt]) C.fmt = 'A3';
+    if (p.what && !blocks.includes(p.what)) p.what = '';
+    const only = p.what ? new Set((model.own || []).filter(q => q.block === p.what)) : null, face = +p.face || 0, inf = planInfo(viewer, only, face); if (!inf) return { p, C, items: [], html: '' };
+    if (!Array.isArray(p.secs)) p.secs = idx ? [] : [{ v: 'left', at: planMid(viewer, only, face) }];
+    const [f0, f1, F0] = FMT[C.fmt], tall = C.ori === 'p', SW = tall ? f1 : f0, SH = tall ? f0 : f1, TZ = Math.min(200, Math.max(60, +C.tz || 100)) / 100, F = F0 * TZ, fs = 3 * F, real = C.walls !== 'no' && C.walls !== 'line' && inf.walls, sham = C.walls === 'line' || (C.walls === 'auto' && !inf.walls);
+    const calls = C.cp || C.ch || C.cb, hasCall = x => calls && !x.url && (p.call[x.id] ?? (x.id === 'front' || !!x.iso ? 1 : 0)), canOpen = v => C.opn && (v === 'front' || v === 'left' || /^iso/.test(v));
+    if (calls && !hwu) hwu = hwPlaced(viewer.docModel || model);
+    const shot = o => { const k = JSON.stringify([p.what, o]); if (!shots.has(k)) { let s = null; try { s = planShot(viewer, { ...o, only, hwu: o.marks ? hwu : null }); } catch (e) { console.warn('чертёж', e); } shots.set(k, s); } return shots.get(k); };
+    const base = { face, fac: C.fac, hw: C.hw, walls: real, px: C.fmt === 'A1' ? 3000 : 2200 };
+    const styleOf = (vid, iso) => p.st[vid] || (iso && C.isoC && C.mode === 'line' ? 'color' : C.mode);
+    const take = (x, o) => { const s = styleOf(x.id, x.iso); x.st = s; x.s = shot({ ...base, color: s === 'color', ...(s === 'half' || s === 'halfc' ? { look: s } : {}), ...o, ...(hasCall(x) ? { marks: 1 } : {}), ...(canOpen(o.view) && o.cut == null ? { open: 1 } : {}) }); return x; };
+
+    // ---- что стоит на листе
+    const V = []; const on = k => !p.off[k];
+    if (on('front')) V.push(take({ id: 'front', row: 0, t: 'Вид спереди' }, { view: 'front' }));
+    if (on('left')) V.push(take({ id: 'left', row: 0, t: 'Вид слева' }, { view: 'left' }));
+    p.secs.forEach((q, i) => { const L = LET[i % LET.length], len = inf[CUTS.find(c => c[0] === q.v)[2]], at = Math.min(len - 1, Math.max(1, +q.at || len / 2)); V.push(take({ id: 's' + i, row: 0, t: `${L}–${L}`, cut: { ...q, at, L } }, { view: q.v, cut: at })); });
+    if (on('top')) V.push(take({ id: 'top', row: 1, t: 'Вид сверху' }, { view: 'top' }));
+    const G = V.filter(x => x.s), FX = [], iso = (vid, view, ex) => { const x = take({ id: vid, iso: true, ex, view, t: ex ? 'Взрыв-схема' : '3D-вид' }, { view, ...(ex ? { ex } : {}) }); if (x.s) { x.r = x.s.h / x.s.w; FX.push(x); } };
+    if (on('iso')) iso('iso', C.iso, +p.isoEx || 0);
+    for (const q of p.isos) iso(q.id, ISO[q.v] ? q.v : 'isoR', +q.ex || 0);
+    if (on('render') && rnd.url) FX.push({ id: 'render', t: 'Рендер', url: rnd.url, r: 0.62 });
+    // подписи выносок
+    for (const x of [...G, ...FX]) {
+      const l = x.lab = []; if (!hasCall(x) || !x.s || !x.s.parts) continue; const cutT = t => t.length > 34 ? t.slice(0, 33) + '…' : t;
+      if (C.cp) { const m = new Map(), min = 14 * (x.s.w / 400) ** 2; for (const q of x.s.parts) { const n = posOf(q.p), t = C.ct === 't' ? q.p.name || n : C.ct === 'nt' ? `${n} ${q.p.name || ''}`.trim() : n; if (!t || q.q < min) continue; const o = m.get(t); if (!o || q.q > o.q) m.set(t, { a: q.a, t: cutT(t), c: 'p', q: q.q }); } l.push(...[...m.values()].sort((a, b) => b.q - a.q).slice(0, 80)); }
+      if (C.ch) { const m = new Map(); for (const u of x.s.hw) { const o = m.get(u.t); if (!o) m.set(u.t, { a: u.a, t: cutT(String(u.t).split(/[\r\n]/)[0]), c: 'h', z: u.z, n: 1 }); else { o.n++; if (u.z > o.z) { o.z = u.z; o.a = u.a; } } } l.push(...[...m.values()].slice(0, 40).map(o => ({ ...o, t: o.n > 1 ? `${o.t} — ${o.n} шт.` : o.t }))); }
+      if (C.cb) l.push(...x.s.blk.map(q => ({ a: q.a, t: cutT(q.b), c: 'b' })));
+    }
+    const cfs = 2.7 * F, cwOf = x => callWidth(x.lab || [], cfs);
+
+    // ---- размещение: самый крупный масштаб, при котором всё помещается
+    const st = C.stamp === 'gost' ? [185, 55] : C.stamp === 'simple' ? [185, 30] : C.stamp === 'own' && C.own ? [Math.min(SW - 25, C.ow || 185), (C.ow || 185) * (C.or || 0.3)] : [0, 0], qrS = C.qr && meta.url ? 30 : 0;
+    const cts = CTN.map(n => [(CT[asm['ctk' + n]] || CT.tel), String(asm['ctv' + n] || '').trim()]).filter(c => c[1]), auth = String(asm.au || '').trim(), whoOn = C.wh && (auth || cts.length > 0), whoS = whoOn ? [Math.min(80, 8 + Math.max(auth.length * 1.9, 24, ...cts.map(c => c[1].length * 1.75 + 5))) * F0, (6 + cts.length * 5.2 + (auth ? 5 : 0)) * F0] : [0, 0];
+    const X0 = 20, X1 = SW - 5, Y0 = 5, Y1 = SH - 5, D = 6.2 * F, wrap = SW - 25 - st[0] < (qrS ? qrS + 6 : 0) + whoS[0], up = wrap ? st[1] + 2 : 0;   // узкий лист: QR и конструктор — над штампом
+    const zoneX = X1 - (wrap ? Math.max(st[0], (qrS ? qrS + 6 : 0) + whoS[0]) : st[0] + (qrS ? qrS + 6 : 0) + (whoOn ? whoS[0] + 4 : 0)), zoneY = Y1 - (wrap ? up + Math.max(qrS ? qrS + 8 : 0, whoS[1]) : Math.max(st[1], qrS ? qrS + 8 : 0, whoS[1])) - 2;   // zone — угол со штампом и QR
+    const dv0 = x => p.nd[x.id] || C.dims === 'no' ? 0 : C.dims === 'all' ? 2 : 1;
+    const mar = x => { const dv = dv0(x), wl = sham ? 4 : 0, cw = cwOf(x); return { l: 3 + dv * D + wl + cw, r: 4 + (x.id === 'left' || x.cut ? 2 : 0) + cw, t: 6 * F + (x.id === 'front' && dv === 2 ? D : 0), b: 3 + dv * D + (sham ? 4 : 0) }; };
+    const NOf = (x, N) => +p.vs[x.id] || N;
+    function place(N, need) {
+      const rows = [[], []]; let R = [], ok = true;
+      for (const x of G) { const k = NOf(x, N), m = mar(x); rows[x.row].push({ x, k, m, w: x.s.w / k, h: x.s.h / k }); }
+      const lines = []; for (const r of rows) { let cur = null; for (const q of r) { const fw = q.m.l + q.w + q.m.r; if (!cur || cur.x + fw > X1 - 2) lines.push(cur = { x: X0 + 2, h: 0, q: [] }); if (X0 + 2 + fw > X1) ok = false; q.px = cur.x + q.m.l; cur.x += fw; cur.q.push(q); cur.h = Math.max(cur.h, q.m.t + q.h + q.m.b); } }
     // виды одного ряда стоят на общей линии низа (вид слева — на уровне вида спереди)
     let y = Y0 + 2; for (const l of lines) { const t = Math.max(...l.q.map(q => q.m.t)), hh = Math.max(...l.q.map(q => q.h)), b = Math.max(...l.q.map(q => q.m.b)); l.y = y; for (const q of l.q) { q.py = y + t + hh - q.h; if (q.py + q.h + q.m.b > zoneY && q.px + q.w + q.m.r > zoneX) ok = false; } l.h = t + hh + b; y += l.h; }
     if (y > Y1) ok = false;
-    // 3D-вид и рендер — в самые большие свободные места справа от рядов
-    const free = lines.map((l, i) => { const y1 = i === lines.length - 1 ? Y1 : l.y + l.h; return { x: l.x + 3, y: l.y, w: X1 - 3 - l.x - 3, h: (y1 > zoneY && X1 > zoneX ? Math.min(y1, zoneY) : y1) - l.y - 2 }; });
-    if (lines.length) { const l = lines[lines.length - 1]; free.push({ x: l.x + 3, y: l.y, w: zoneX - l.x - 6, h: Y1 - l.y - 2 }); if (Y1 - y > 45) free.push({ x: X0 + 3, y, w: zoneX - X0 - 6, h: Y1 - y - 2 }); } else free.push({ x: X0 + 3, y: Y0 + 2, w: X1 - X0 - 6, h: zoneY - Y0 - 4 });
-    const fit = (f, x) => { const w = Math.min(f.w, (f.h - 6 * F) / x.r); return w * w * x.r; }, hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h, min = 50 * F0;
-    for (const x of FX) {
-      const f = free.filter(q => q.w > 20 && q.h > 20).sort((a, b) => fit(b, x) - fit(a, x))[0]; if (!f) { ok = false; R.push({ x, px: X0 + 6, py: Y0 + 12, w: min, h: min * x.r }); continue; }
-      const two = FX.length > 1 && x === FX[0] && f.w > f.h * 1.5, box = two && free.filter(q => q !== f && !hit(q, f) && fit(q, FX[1]) > min * min * FX[1].r).length === 0 ? { ...f, w: f.w / 2 - 2 } : f;
-      const w = Math.min(box.w, (box.h - 6 * F) / x.r) * Math.min(1, (per.fs[x.id] || 100) / 100), W = w * Math.max(1, (per.fs[x.id] || 100) / 100); if (w < min && !per.fs[x.id]) ok = false;
-      R.push({ x, px: box.x + Math.max(0, (box.w - W) / 2), py: box.y + 6 * F, w: W, h: W * x.r });
-      const used = { x: box.x, y: box.y, w: box.w, h: Math.min(box.h, W * x.r + 8 * F) }; for (const q of free.slice()) if (hit(q, used)) { free.splice(free.indexOf(q), 1); if (q.x + q.w - used.x - used.w > 30) free.push({ ...q, x: used.x + used.w + 3, w: q.x + q.w - used.x - used.w - 3 }); if (q.y + q.h - used.y - used.h > 30) free.push({ ...q, y: used.y + used.h + 2, h: q.y + q.h - used.y - used.h - 2 }); }
+      // 3D-виды и рендер — в самые большие свободные места справа от рядов
+      let free = lines.map((l, i) => { const y1 = i === lines.length - 1 ? Y1 : l.y + l.h; return { x: l.x + 3, y: l.y, w: X1 - 3 - l.x - 3, h: (y1 > zoneY && X1 > zoneX ? Math.min(y1, zoneY) : y1) - l.y - 2 }; });
+      if (lines.length) { const l = lines[lines.length - 1]; free.push({ x: l.x + 3, y: l.y, w: zoneX - l.x - 6, h: Y1 - l.y - 2 }); if (Y1 - y > 45) free.push({ x: X0 + 3, y, w: zoneX - X0 - 6, h: Y1 - y - 2 }); } else free.push({ x: X0 + 3, y: Y0 + 2, w: X1 - X0 - 6, h: zoneY - Y0 - 4 });
+      let grid = null;
+      const pd = x => { const c = cwOf(x); return c ? c + 3 : 0; }, fit = (f, x) => { const w = Math.min(f.w - 2 * pd(x), (f.h - 6 * F) / x.r); return w > 0 ? w * w * x.r : 0; }, hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h, min = 50 * F0;
+      if (!lines.length && FX.length > 1) {                          // лист только с 3D-видами: ровная сетка, виды одного размера
+        for (const a of [{ x: X0 + 3, y: Y0 + 2, w: X1 - X0 - 6, h: zoneY - Y0 - 4 }, { x: X0 + 3, y: Y0 + 2, w: zoneX - X0 - 6, h: Y1 - Y0 - 4 }]) for (let c = 1; c <= FX.length; c++) { const r = Math.ceil(FX.length / c), W = a.w / c - 4, Hh = a.h / r - 2, k = Math.min(...FX.map(x => Math.min(W - 2 * pd(x), (Hh - 6 * F) / x.r))); if (!grid || k > grid.k) grid = { a, c, W, Hh, k }; }
+      }
+      FX.forEach((x, xi) => {
+        if (grid && grid.k > 15) { const w = grid.k * (p.fs[x.id] || 100) / 100, cx = grid.a.x + (xi % grid.c) * grid.a.w / grid.c, cy = grid.a.y + Math.floor(xi / grid.c) * (grid.Hh + 2); R.push({ x, px: cx + (grid.a.w / grid.c - w) / 2, py: cy + 6 * F + Math.max(0, (grid.Hh - 6 * F - w * x.r) / 2), w, h: w * x.r }); return; }
+        const f = free.filter(q => q.w > 20 && q.h > 20).sort((a, b) => fit(b, x) - fit(a, x))[0]; if (!f || !fit(f, x)) { ok = false; R.push({ x, px: X0 + 6, py: Y0 + 12, w: min, h: min * x.r }); return; }
+        const left = FX.length - xi, nx = FX[xi + 1]; let box = f;
+        if (FX.length === 2 && !xi) box = f.w > f.h * 1.5 && free.filter(q => q !== f && !hit(q, f) && fit(q, nx) > min * min * nx.r).length === 0 ? { ...f, w: f.w / 2 - 2 } : f;
+        else if (left > 1) {                                       // несколько 3D-видов: свободное место делится поровну сеткой
+          const others = free.filter(q => q !== f && !hit(q, f) && fit(q, nx) > min * min * nx.r).length, n = Math.max(1, left - others); let bs = 0, g = [1, 1];
+          for (let a = 1; a <= n; a++) { const b = Math.ceil(n / a), s = fit({ w: f.w / a - 2, h: f.h / b - 2 }, x); if (s > bs) { bs = s; g = [a, b]; } } if (bs) box = { ...f, w: f.w / g[0] - 2, h: f.h / g[1] - 1 };
+        }
+        const fsz = (p.fs[x.id] || 100) / 100, w = Math.min(box.w - 2 * pd(x), (box.h - 6 * F) / x.r) * Math.min(1, fsz), W = w * Math.max(1, fsz); if (w < min && !p.fs[x.id]) ok = false;
+        R.push({ x, px: box.x + Math.max(0, (box.w - W) / 2), py: box.y + 6 * F, w: W, h: W * x.r });
+        const used = { x: box.x, y: box.y, w: box.w, h: Math.min(box.h, W * x.r + 8 * F) }; for (const q of free.slice()) if (hit(q, used)) { free.splice(free.indexOf(q), 1); if (q.x + q.w - used.x - used.w > 30) free.push({ ...q, x: used.x + used.w + 3, w: q.x + q.w - used.x - used.w - 3 }); if (q.y + q.h - used.y - used.h > 30) free.push({ ...q, y: used.y + used.h + 2, h: q.y + q.h - used.y - used.h - 2 }); }
+      });
+      return ok || !need ? { N, ok, items: [...lines.flatMap(l => l.q), ...R] } : null;
     }
-    return ok || !need ? { N, ok, items: [...lines.flatMap(l => l.q), ...R] } : null;
-  }
-  let P = null; if (+per.sc) P = place(+per.sc, false); else { for (const N of SCALES) if ((P = place(N, true))) break; P = P || place(SCALES[SCALES.length - 1], false); }
+    const froz = Object.keys(p.pos).length && +p.sn; let P = null;       // froz — после ручной расстановки масштаб листа больше не подбирается, виды стоят на местах
+    if (+p.sc || froz) P = place(+p.sc || froz, false); else { for (const N of SCALES) if ((P = place(N, true))) break; P = P || place(SCALES[SCALES.length - 1], false); }
+    for (const q of P.items) if (!q.x.s || q.x.iso) { if (+p.wd[q.x.id]) { const w = +p.wd[q.x.id]; q.h *= w / q.w; q.w = w; } }
+    // увеличенные места и конструктор
+    const src = new Map(P.items.map(q => [q.x.id, q]));
+    p.zooms = p.zooms.filter(z => z && Array.isArray(z.r)); p.zooms.forEach((z, i) => { const o = src.get(z.of); if (!o || !o.x.s) return; const k0 = o.k || o.x.s.w / o.w, k = +p.vs[z.id] || near(k0 / 2.5), L = LET[(p.secs.length + i) % LET.length]; P.items.push({ x: { id: z.id, zoom: z, t: L, L, src: o }, k, w: (z.r[2] - z.r[0]) / k, h: (z.r[3] - z.r[1]) / k }); });
+    if (whoOn) { const w = +p.wd.who || whoS[0]; P.items.push({ x: { id: 'who', who: true, t: '' }, w, h: whoS[1] * w / whoS[0], px: wrap ? X1 - (qrS ? qrS + 6 : 0) - w - 2 : zoneX, py: Y1 - up - whoS[1] - 2 }); }
+    const rect = q => { const [x, y] = p.pos[q.x.id] || [q.px, q.py], m = q.x.s && !q.x.iso ? mar(q.x) : { l: 1 + cwOf(q.x), r: 1 + cwOf(q.x), t: q.x.who ? 1 : 6 * F, b: 1 }; return [x - m.l, y - m.t, x + q.w + m.r, y + q.h + m.b]; };
+    const placed = P.items.filter(q => p.pos[q.x.id] || (q.px != null && !(froz && !q.x.who))).map(rect);
+    for (const q of P.items) if (!p.pos[q.x.id] && !(q.px != null && !(froz && !q.x.who))) {       // новому виду на расставленном листе и увеличенному месту — самое свободное место
+      const busy = [...placed, [zoneX, zoneY, X1, Y1]]; q.px = 0; q.py = 0; const m = rect({ ...q, x: { ...q.x } }), W = m[2] - m[0], H = m[3] - m[1], dx = -m[0], dy = -m[1]; let best = null;
+      for (let y = Y0 + 1; y <= Math.max(Y0 + 1, Y1 - H); y += 5) for (let x = X0 + 1; x <= Math.max(X0 + 1, X1 - W); x += 5) { let s = 0; for (const b of busy) s += Math.max(0, Math.min(x + W, b[2]) - Math.max(x, b[0])) * Math.max(0, Math.min(y + H, b[3]) - Math.max(y, b[1])); if (!best || s < best[0]) best = [s, x, y]; }
+      q.px = best[1] + dx; q.py = best[2] + dy; placed.push(rect(q));
+    }
 
-  // ---- рисуем
-  const viewHtml = q => {
-    const { x, w, h, k } = q, pos = per.pos[x.id] || [q.px, q.py], cap = (t, a = '') => `<div class="dw-cap" style="font-size:${n2(3.3 * F)}mm;top:${n2(-6 * F - (a || 0))}mm">${t}</div>`;
-    const at = `style="left:${n2(pos[0])}mm;top:${n2(pos[1])}mm;width:${n2(w)}mm;height:${n2(h)}mm" data-v="${x.id}"`;
-    if (x.url) return `<div class="dw-v" ${at}>${cap(x.t)}<img src="${esc(x.url)}" alt="Рендер" class="dw-r"></div>`;
-    const s = x.s, z = w / s.w, L = s.lines.map(l => `M${n2(l[0] * z)} ${n2(l[1] * z)}L${n2(l[2] * z)} ${n2(l[3] * z)}`).join(''), lw = n2(0.2 * F0), C = c => c.l.map(l => 'M' + l.map(p => `${n2(p[0] * z)} ${n2(p[1] * z)}`).join('L') + 'Z').join('');
-    let g = `<path d="${L}" stroke-width="${lw}"/>`; const cp = s.caps.map(C).join(''); if (cp) g += `<path d="${cp}" stroke-width="${n2(0.42 * F0)}"/>`;
-    let out = '', b = s.box.map(v => v * z), iso = x.id === 'iso', wl = 0;
-    if (!iso) {
-      if (sham) {                                              // условные стена и пол
-        const T = 3; wl = T; let d = ''; const lx = x.id === 'left' || (x.cut && x.cut.v === 'left'), tp = x.id === 'top' || (x.cut && x.cut.v === 'top');
-        if (tp) d += `M${n2(b[0] - 3)} ${n2(b[1])}H${n2(b[2] + 3)}`; else d += `M${n2(b[0] - (lx ? 0 : 3))} ${n2(b[3])}H${n2(b[2] + 3)}`; if (lx) d += `M${n2(b[0])} ${n2(b[1] - 3)}V${n2(b[3])}`;
-        const hb = tp ? band(b[0] - 3, b[1] - T, b[2] - b[0] + 6, T, 1.6 * F0) : band(b[0] - (lx ? T : 3), b[3], b[2] - b[0] + 3 + (lx ? T : 3), T, 1.6 * F0) + (lx ? band(b[0] - T, b[1] - 3, T, b[3] - b[1] + 3, 1.6 * F0) : '');
-        out += `<path d="${d}" stroke-width="${n2(0.42 * F0)}"/><path d="${hb}" stroke-width="${n2(0.1 * F0)}"/>`;
+    // ---- рисуем
+    const lw = n2(0.2 * F0), DO = { ends: C.dend, line: C.dlin, pos: C.dpos };
+    const body = (s, z, w, h) => {                                                 // сам вид без размеров: картинка и линии
+      const by = new Map(); for (const l of s.lines) { const c = l.c || ''; by.set(c, (by.get(c) || '') + `M${n2(l[0] * z)} ${n2(l[1] * z)}L${n2(l[2] * z)} ${n2(l[3] * z)}`); }
+      let g = [...by].map(([c, d]) => `<path d="${d}" stroke-width="${lw}"${c ? ` style="stroke:${c}"` : ''}/>`).join('') || `<path d="" stroke-width="${lw}"/>`;
+      const cp = s.caps.map(c => c.l.map(l => 'M' + l.map(q => `${n2(q[0] * z)} ${n2(q[1] * z)}`).join('L') + 'Z').join('')).join(''); if (cp) g += `<path class="ct" d="${cp}" stroke-width="${n2(0.42 * F0)}"/>`;
+      return `${s.url ? `<img src="${s.url}" alt="">` : ''}<svg class="dw-l" viewBox="0 0 ${n2(w)} ${n2(h)}">${g}</svg>`;
+    };
+    const H = '<i class="dw-h nw noprint" data-h="nw"></i><i class="dw-h ne noprint" data-h="ne"></i><i class="dw-h sw noprint" data-h="sw"></i><i class="dw-h se noprint" data-h="se"></i>';
+    const viewHtml = q => {
+      const { x, w, h, k } = q, pos = p.pos[x.id] || [q.px, q.py], own = p.cap[x.id], cap = (t, a = '') => !C.caps && !x.zoom && !x.cut ? '' : `<div class="dw-cap" style="font-size:${n2(3.3 * F)}mm;top:${n2(-6 * F - (a || 0))}mm">${own != null && own !== '' ? esc(own) : t}</div>`;
+      const at = `style="left:${n2(pos[0])}mm;top:${n2(pos[1])}mm;width:${n2(w)}mm;height:${n2(h)}mm" data-v="${x.id}"`;
+      if (x.who) { const e = n2(3 * F0 * w / whoS[0]); return `<div class="dw-v dw-who" ${at}><div style="font-size:${e}mm">${auth ? `<b>Конструктор: ${esc(auth)}</b>` : ''}${cts.map(([c, t]) => `<span title="${c[0]}"><svg viewBox="0 0 24 24" fill="currentColor">${c[1]}</svg>${esc(t)}</span>`).join('')}</div>${H}</div>`; }
+      if (x.url) return `<div class="dw-v" ${at}>${cap(x.t)}<img src="${esc(x.url)}" alt="Рендер" class="dw-r">${H}</div>`;
+      if (x.zoom) {
+        const s = x.src.x.s, r = x.zoom.r, z = 1 / k, W = s.w * z, Hh = s.h * z, rel = x.src.x.iso ? `${x.L}` : `${x.L} (${sc(k)})`;
+        return `<div class="dw-v dw-z${C.zr === 'circle' ? ' c' : ''}" ${at}>${cap(rel)}<div class="dw-zi"><div style="left:${n2(-r[0] * z)}mm;top:${n2(-r[1] * z)}mm;width:${n2(W)}mm;height:${n2(Hh)}mm">${body(s, z, W, Hh)}</div></div>${H}</div>`;
       }
-      if (cfg.dims !== 'no') {
-        const [x0, y0, x1, y1] = b, below = Math.max(s.walls ? h : y1, y1) + wl, left = Math.min(s.walls ? 0 : x0, x0) - wl, min = Math.max(20 * z, 2.2 * F) / z, A0 = Math.max(...s.blocks.map(areaB)), M = s.blocks.filter(q2 => areaB(q2) > A0 * 0.2), half = (s.box[1] + s.box[3]) / 2, all = cfg.dims === 'all', side = x.id === 'left' || x.cut && x.cut.v === 'left', front = x.id === 'front' || (x.cut && x.cut.v === 'front');
-        const low = front ? M.filter(q2 => q2[3] > half) : M, high = front ? M.filter(q2 => q2[3] <= half) : [], cx = all && !side ? chain(low, 0, s.box[0], s.box[2], min) : null, cy = all && !side ? chain(M, 1, s.box[1], s.box[3], min) : null, ch = all && high.length && x.id === 'front' ? chain(high, 0, s.box[0], s.box[2], min) : null;
-        const row = (c, d, a0, from) => { for (let i = 1; i < c.length; i++) out += dimLine(d, c[i - 1] * z, c[i] * z, a0, from, mm(c[i] - c[i - 1]), fs * 0.9); };
-        if (cx) row(cx, 'h', below + D * 0.85, below); out += dimLine('h', x0, x1, below + D * (cx ? 1.85 : 0.85), below, mm(s.box[2] - s.box[0]), fs);
-        if (cy) row(cy, 'v', left - D * 0.55, left); const sh = all && side && x.cut ? shelves(s) : [];           // на разрезе — высота проёмов между полками
-        for (const [a, c] of sh) if ((c - a) * z > 1.6 * F) out += dimLine('v', a * z, c * z, left - D * 0.55, left, mm(c - a), fs * 0.9);
-        out += dimLine('v', y0, y1, left - D * (cy || sh.length ? 1.55 : 0.55), left, mm(s.box[3] - s.box[1]), fs);
-        if (ch) row(ch, 'h', Math.min(0, y0) - D * 0.35, Math.min(0, y0));
+      const s = x.s, z = w / s.w; let out = '', b = s.box.map(v => v * z), wl = 0; const isIso = !!x.iso, dims = !p.nd[x.id];
+      if (!isIso) {
+        if (sham) {                                              // условные стена и пол
+          const T = 3; wl = T; let d = ''; const lx = x.id === 'left' || (x.cut && x.cut.v === 'left'), tp = x.id === 'top' || (x.cut && x.cut.v === 'top');
+          if (tp) d += `M${n2(b[0] - 3)} ${n2(b[1])}H${n2(b[2] + 3)}`; else d += `M${n2(b[0] - (lx ? 0 : 3))} ${n2(b[3])}H${n2(b[2] + 3)}`; if (lx) d += `M${n2(b[0])} ${n2(b[1] - 3)}V${n2(b[3])}`;
+          const hb = tp ? band(b[0] - 3, b[1] - T, b[2] - b[0] + 6, T, 1.6 * F0) : band(b[0] - (lx ? T : 3), b[3], b[2] - b[0] + 3 + (lx ? T : 3), T, 1.6 * F0) + (lx ? band(b[0] - T, b[1] - 3, T, b[3] - b[1] + 3, 1.6 * F0) : '');
+          out += `<path class="sy" d="${d}" stroke-width="${n2(0.42 * F0)}"/><path class="sy" d="${hb}" stroke-width="${n2(0.1 * F0)}"/>`;
+        }
+        if (C.dims !== 'no' && dims) {
+          const [x0, y0, x1, y1] = b, below = Math.max(s.walls ? h : y1, y1) + wl, left = Math.min(s.walls ? 0 : x0, x0) - wl, min = Math.max(20 * z, 2.2 * F) / z, A0 = Math.max(...s.blocks.map(areaB)), M = s.blocks.filter(q2 => areaB(q2) > A0 * 0.2), half = (s.box[1] + s.box[3]) / 2, all = C.dims === 'all', side = x.id === 'left' || x.cut && x.cut.v === 'left', front = x.id === 'front' || (x.cut && x.cut.v === 'front');
+          const low = front ? M.filter(q2 => q2[3] > half) : M, high = front ? M.filter(q2 => q2[3] <= half) : [], cx = all && !side ? chain(low, 0, s.box[0], s.box[2], min) : null, cy = all && !side ? chain(M, 1, s.box[1], s.box[3], min) : null, ch = all && high.length && x.id === 'front' ? chain(high, 0, s.box[0], s.box[2], min) : null;
+          const row = (c, d, a0, from) => { for (let i = 1; i < c.length; i++) out += dimLine(d, c[i - 1] * z, c[i] * z, a0, from, mm(c[i] - c[i - 1]), fs * 0.9, DO); };
+          if (cx) row(cx, 'h', below + D * 0.85, below); out += dimLine('h', x0, x1, below + D * (cx ? 1.85 : 0.85), below, mm(s.box[2] - s.box[0]), fs, DO);
+          if (cy) row(cy, 'v', left - D * 0.55, left); const sh = all && side && x.cut && !C.inner ? shelves(s) : [];           // на разрезе — высота проёмов между полками
+          for (const [a, c] of sh) if ((c - a) * z > 1.6 * F) out += dimLine('v', a * z, c * z, left - D * 0.55, left, mm(c - a), fs * 0.9, DO);
+          out += dimLine('v', y0, y1, left - D * (cy || sh.length ? 1.55 : 0.55), left, mm(s.box[3] - s.box[1]), fs, DO);
+          if (ch) row(ch, 'h', Math.min(0, y0) - D * 0.35, Math.min(0, y0));
+        }
+        if (C.inner && dims && (x.id === 'front' || x.cut)) out += innerDims(s, z, fs * 0.8, DO, !!x.cut);
+        if (C.fit && dims) out += fitDims(s, z, fs * 0.9);
+        // след секущей плоскости: на виде спереди — разрезы по ширине и высоте, на виде сверху — вглубь
+        for (const v of V) { const c = v.cut; if (!c || !v.s || !(x.id === 'front' ? c.v !== 'front' : x.id === 'top' && c.v === 'front')) continue;
+          const a = 7 * F0, vert = c.v === 'left', pp = (vert ? s.box[0] + c.at : c.v === 'top' ? s.box[3] - c.at : s.box[3] - c.at) * z, e0 = vert ? b[1] - 4 : b[0] - 4, e1 = vert ? b[3] + 3 : b[2] + 3, sg = c.v === 'left' ? 1 : c.v === 'top' ? 1 : -1;   // стрелка — куда смотрим
+          const ln = (q0, q1) => vert ? `M${n2(pp)} ${n2(q0)}V${n2(q1)}` : `M${n2(q0)} ${n2(pp)}H${n2(q1)}`, ar = q0 => vert ? `M${n2(pp)} ${n2(q0)}h${n2(a * 0.7 * sg)}m${n2(-1.8 * sg)} -0.7l${n2(1.8 * sg)} 0.7l${n2(-1.8 * sg)} 0.7` : `M${n2(q0)} ${n2(pp)}v${n2(a * 0.7 * sg)}m-0.7 ${n2(-1.8 * sg)}l0.7 ${n2(1.8 * sg)}l0.7 ${n2(-1.8 * sg)}`;
+          out += `<path class="ct" d="${ln(e0, e0 + a)}${ln(e1 - a, e1)}" stroke-width="${n2(0.6 * F0)}"/><path class="ct" d="${ar(e0 + 1)}${ar(e1 - 1)}" stroke-width="${n2(0.2 * F0)}"/>` + [e0 + 1, e1 - 1].map((q0, i) => vert ? `<text class="lt" x="${n2(pp - 2.6 * F0 * sg)}" y="${n2(q0 + (i ? 0 : 2.5 * F0))}" font-size="${n2(4 * F)}">${c.L}</text>` : `<text class="lt" x="${n2(q0 + (i ? 2.5 : -2.5) * F0)}" y="${n2(pp - 1)}" font-size="${n2(4 * F)}">${c.L}</text>`).join('');
+        }
       }
-      // след секущей плоскости: на виде спереди — разрезы по ширине и высоте, на виде сверху — вглубь
-      for (const v of V) { const c = v.cut; if (!c || !v.s || !(x.id === 'front' ? c.v !== 'front' : x.id === 'top' && c.v === 'front')) continue;
-        const a = 7 * F0, vert = c.v === 'left', p = (vert ? s.box[0] + c.at : c.v === 'top' ? s.box[3] - c.at : s.box[3] - c.at) * z, e0 = vert ? b[1] - 4 : b[0] - 4, e1 = vert ? b[3] + 3 : b[2] + 3, sg = c.v === 'left' ? 1 : c.v === 'top' ? 1 : -1;   // стрелка — куда смотрим
-        const ln = (q0, q1) => vert ? `M${n2(p)} ${n2(q0)}V${n2(q1)}` : `M${n2(q0)} ${n2(p)}H${n2(q1)}`, ar = q0 => vert ? `M${n2(p)} ${n2(q0)}h${n2(a * 0.7 * sg)}m${n2(-1.8 * sg)} -0.7l${n2(1.8 * sg)} 0.7l${n2(-1.8 * sg)} 0.7` : `M${n2(q0)} ${n2(p)}v${n2(a * 0.7 * sg)}m-0.7 ${n2(-1.8 * sg)}l0.7 ${n2(1.8 * sg)}l0.7 ${n2(-1.8 * sg)}`;
-        out += `<path d="${ln(e0, e0 + a)}${ln(e1 - a, e1)}" stroke-width="${n2(0.6 * F0)}"/><path d="${ar(e0 + 1)}${ar(e1 - 1)}" stroke-width="${n2(0.2 * F0)}"/>` + [e0 + 1, e1 - 1].map((q0, i) => vert ? `<text class="lt" x="${n2(p - 2.6 * F0 * sg)}" y="${n2(q0 + (i ? 0 : 2.5 * F0))}" font-size="${n2(4 * F)}">${c.L}</text>` : `<text class="lt" x="${n2(q0 + (i ? 2.5 : -2.5) * F0)}" y="${n2(p - 1)}" font-size="${n2(4 * F)}">${c.L}</text>`).join('');
-      }
-    }
-    const off = !iso && k !== P.N; const up = x.id === 'front' && cfg.dims === 'all' ? D : 0;
-    return `<div class="dw-v" ${at}>${cap(esc(x.t) + (iso ? '' : off ? ` <small>(${sc(k)})</small>` : ''), up)}${s.url ? `<img src="${s.url}" alt="">` : ''}<svg class="dw-l" viewBox="0 0 ${n2(w)} ${n2(h)}">${g}</svg><svg class="dw-d" viewBox="0 0 ${n2(w)} ${n2(h)}">${out}</svg></div>`;
-  };
-  const fld = { name: (model.name || '') + (per.what ? ' · ' + per.what : ''), num: model.order || '', mat: '', firm: meta.firm || '', lit: '', mass: '', date: new Date().toLocaleDateString('ru-RU'), ...per.f }, who = { dev: meta.author || '', ...cfg.who };
+      if (s.open) out += openSvg(s.open, z, F0, fs);
+      for (const q2 of P.items) if (q2.x.zoom && q2.x.src === q) { const r = q2.x.zoom.r.map(v => v * z), cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2, rx = (r[2] - r[0]) / 2, ry = (r[3] - r[1]) / 2; out += `${C.zr === 'circle' ? `<ellipse class="zm" cx="${n2(cx)}" cy="${n2(cy)}" rx="${n2(rx)}" ry="${n2(ry)}"/>` : `<rect class="zm" x="${n2(r[0])}" y="${n2(r[1])}" width="${n2(2 * rx)}" height="${n2(2 * ry)}"/>`}<text class="zt" x="${n2(r[2] + 2 * F)}" y="${n2(r[1])}" font-size="${n2(4 * F)}">${q2.x.L}</text>`; }
+      if ((x.lab || []).length) { const m = mar(x), cw = cwOf(x); out += calloutsSvg(x.lab, z, isIso ? 0 : -(m.l - cw - 1), isIso ? w : w + 1, h, cfs); }
+      const off = !isIso && k !== P.N; const upc = x.id === 'front' && C.dims === 'all' && dims ? D : 0;
+      return `<div class="dw-v" ${at}>${cap(esc(x.t) + (isIso ? '' : off ? ` <small>(${sc(k)})</small>` : ''), upc || (x.id === 'top' && sham ? 2.6 : 0))}${body(s, z, w, h)}<svg class="dw-d" viewBox="0 0 ${n2(w)} ${n2(h)}">${out}</svg>${H}</div>`;
+    };
+    const fld = { name: (model.name || '') + (p.what ? ' · ' + p.what : ''), num: model.order || '', mat: '', firm: meta.firm || '', lit: '', mass: '', date: new Date().toLocaleDateString('ru-RU'), ...per.f }, who = { dev: meta.author || '', ...cfg.who };
   const cell = (x, y, w, h, html, c = '', k = '') => `<div class="sx ${c}" style="left:${x}mm;top:${y}mm;width:${w}mm;height:${h}mm"${k ? ` contenteditable="plaintext-only" spellcheck="false" data-f="${k}" title="Нажмите и впишите"` : ''}>${html}</div>`, E = (x, y, w, h, k, c = '') => cell(x, y, w, h, esc(k[0] === '@' ? who[k.slice(1)] || '' : fld[k] || ''), c, k);
   const COL = [7, 10, 23, 15, 10];
   const gost = () => { let r = ''; for (let i = 0; i < 5; i++) { let x = 0; COL.forEach((w, j) => { r += cell(x, i * 5, w, 5, i === 4 ? ['Изм.', 'Лист', '№ докум.', 'Подп.', 'Дата'][j] : '', 's'); x += w; }); }
     [['Разраб.', 'dev'], ['Пров.', 'chk'], ['Т. контр.', 'tch'], ['', 'x1'], ['Н. контр.', 'nor'], ['Утв.', 'app']].forEach(([t, k], i) => { const y = 25 + i * 5; r += cell(0, y, 17, 5, t, 's l') + E(17, y, 23, 5, '@' + k, 's l') + cell(40, y, 15, 5, '', 's') + E(55, y, 10, 5, 'd_' + k, 's'); });
-    return r + E(65, 0, 120, 15, 'num', 'b1') + E(65, 15, 70, 25, 'name', 'b2') + E(65, 40, 70, 15, 'mat', 'm') + cell(135, 15, 15, 5, 'Лит.', 's') + cell(150, 15, 17, 5, 'Масса', 's') + cell(167, 15, 18, 5, 'Масштаб', 's') + E(135, 20, 15, 15, 'lit', 'm') + E(150, 20, 17, 15, 'mass', 'm') + cell(167, 20, 18, 15, sc(P.N), 'm') + cell(135, 35, 20, 5, 'Лист 1', 's') + cell(155, 35, 30, 5, 'Листов 1', 's') + E(135, 40, 50, 15, 'firm', 'm'); };
-  const simple = () => cell(0, 0, 25, 7.5, 'Изделие', 's l') + E(25, 0, 95, 7.5, 'name', 'm l') + cell(0, 7.5, 25, 7.5, 'Заказ', 's l') + E(25, 7.5, 95, 7.5, 'num', 'm l') + cell(0, 15, 25, 7.5, 'Конструктор', 's l') + E(25, 15, 95, 7.5, '@dev', 'm l') + cell(0, 22.5, 25, 7.5, 'Компания', 's l') + E(25, 22.5, 95, 7.5, 'firm', 'm l') + cell(120, 0, 30, 7.5, 'Масштаб', 's l') + cell(150, 0, 35, 7.5, sc(P.N), 'm') + cell(120, 7.5, 30, 7.5, 'Дата', 's l') + E(150, 7.5, 35, 7.5, 'date', 'm') + cell(120, 15, 30, 7.5, 'Формат', 's l') + cell(150, 15, 35, 7.5, cfg.fmt.replace('A', 'А'), 'm') + cell(120, 22.5, 30, 7.5, 'Лист', 's l') + cell(150, 22.5, 35, 7.5, '1 из 1', 'm');
-  const stamp = !st[0] ? '' : `<div class="dw-st" style="width:${n2(st[0])}mm;height:${n2(st[1])}mm">${cfg.stamp === 'own' ? `<img src="${esc(cfg.own)}" alt="Штамп">` : cfg.stamp === 'gost' ? gost() : simple()}</div>`;
-  const big = P.items.some(q => { const p = per.pos[q.x.id] || [q.px, q.py]; return p[0] < X0 || p[1] < Y0 || p[0] + q.w > X1 + 1 || p[1] + q.h > Y1 + 1; });
-  const vN = [['', 'Как у листа'], ...SCALES.map(N => [N, sc(N)])];
-  root.innerHTML = `<div class="dochead noprint"><h1>Чертёж</h1><span class="muted">${esc(model.name)} · ${cfg.fmt.replace('A', 'А')} · масштаб ${sc(P.N)}</span><button class="primary" id="dwPrint">🖨 Печать в PDF</button></div>
-    <p class="muted noprint">Общий чертёж изделия на одном листе. Клетки штампа заполняются прямо на листе: нажмите и впишите. Вид можно перетащить кнопкой «Переставить виды». Вкладку видите только вы, по ссылкам её нет.</p>
-    <div class="row noprint asmcall dw-top"><label>Лист <select data-g="fmt">${opts([['A1', 'А1 (841 × 594)'], ['A2', 'А2 (594 × 420)'], ['A3', 'А3 (420 × 297)']], cfg.fmt)}</select></label><label>Масштаб <select data-p="sc">${opts([['', `Подобрать (${+per.sc ? 'авто' : sc(P.N)})`], ...SCALES.map(N => [N, sc(N)])], per.sc)}</select></label>
-      <label>Штамп <select data-g="stamp">${opts(STAMPS, cfg.stamp)}</select></label>${cfg.stamp === 'own' ? `<label class="btn dw-up">${cfg.own ? 'Заменить картинку' : 'Загрузить свой штамп'}<input type="file" id="dwOwn" accept="image/*" hidden></label>${cfg.own ? `<label>Ширина, мм <input type="number" data-g="ow" min="40" max="400" value="${cfg.ow || 185}" style="width:76px"></label>` : ''}` : ''}
-      ${blocks.length > 1 ? `<label>Что чертить <select data-p="what">${opts([['', 'Всё изделие'], ...blocks.map(b => [b, b])], per.what)}</select></label>` : ''}
-      <button type="button" class="callsw" id="dwMove" aria-pressed="false">✥ Переставить виды</button>${Object.keys(per.pos).length ? '<button type="button" class="callsw" id="dwPos0">Вернуть расстановку</button>' : ''}</div>
-    ${big || !P.ok ? `<p class="noprint dw-warn">При масштабе ${sc(P.N)} виды не помещаются на лист целиком или накладываются. Выберите масштаб мельче, лист больше или уберите часть видов.</p>` : ''}
-    <details class="asmset noprint"${cfg.open ? ' open' : ''}><summary>⚙ Настройки чертежа</summary>
-      <div class="row">${VIEWS.map(([k, t]) => k === 'render' && !rnd.url ? '' : `<label class="chk"><input type="checkbox" data-v0="${k}"${on(k) ? ' checked' : ''}> ${t}</label>`).join('')}<button type="button" class="btn" id="dwRen">${rnd.url ? 'Заменить рендер' : 'Добавить рендер'}</button></div>
-      <div class="row"><label>Стиль видов <select data-g="mode">${opts([['line', 'Чёрно-белый'], ['color', 'В цвете']], cfg.mode)}</select></label><label>Перёд изделия <select data-p="face">${opts([[0, 'Определить самому'], [1, 'Правая сторона'], [2, 'Задняя сторона'], [3, 'Левая сторона']], +per.face || 0)}</select></label><label>3D-вид <select data-g="iso">${opts([['isoR', '3/4 справа'], ['isoL', '3/4 слева']], cfg.iso)}</select></label><label class="chk"><input type="checkbox" data-c="isoC"${cfg.isoC ? ' checked' : ''}> 3D-вид в цвете</label>
-        <label>Стены и пол <select data-g="walls">${opts([['auto', inf.walls ? 'Из модели' : 'Условные (в модели стен нет)'], ['line', 'Условные линии'], ['no', 'Не показывать']], cfg.walls)}</select></label></div>
-      <div class="row"><label>Размеры <select data-g="dims">${opts([['all', 'Габариты и шкафы'], ['gab', 'Только габариты'], ['no', 'Без размеров']], cfg.dims)}</select></label><label>Размер надписей <select data-g="tz">${opts([70, 85, 100, 115, 130, 150].map(v => [v, v + ' %']), cfg.tz)}</select></label>
-        ${[['fac', 'Фасады'], ['hw', 'Ручки, ножки, профили'], ['qr', 'QR на 3D-модель']].map(([k, t]) => `<label class="chk"><input type="checkbox" data-c="${k}"${cfg[k] ? ' checked' : ''}> ${t}</label>`).join('')}</div>
-      <div class="row dw-sc"><b>Масштаб по видам:</b>${G.map(x => `<label>${esc(x.t)} <select data-vs="${x.id}">${opts(vN, per.vs[x.id] || '')}</select></label>`).join('')}${FX.map(x => `<label>${x.t} <select data-fs="${x.id}">${opts([50, 75, 100, 125, 150, 200].map(v => [v, v + ' %']), per.fs[x.id] || 100)}</select></label>`).join('')}</div>
-      <div class="dw-secs"><b>Разрезы</b>${per.secs.map((q, i) => { const c = CUTS.find(o => o[0] === q.v) || CUTS[0], len = Math.round(inf[c[2]]); return `<div class="row"><b>${LET[i % LET.length]}–${LET[i % LET.length]}</b><select data-sv="${i}">${CUTS.map(o => `<option value="${o[0]}"${o === c ? ' selected' : ''}>${o[1]}</option>`).join('')}</select><input type="range" data-sr="${i}" min="1" max="${len - 1}" value="${Math.round(q.at)}"><input type="number" data-sa="${i}" min="1" max="${len - 1}" value="${Math.round(q.at)}" style="width:86px"> мм<button type="button" class="btn" data-sd="${i}" title="Убрать разрез">✕</button></div>`; }).join('')}${per.secs.length < 8 ? '<button type="button" class="btn" id="dwSec">＋ Добавить разрез</button>' : ''}</div></details>
-    <div class="sc bwx"><div class="sc-sheet dw-sheet" data-ak="Чертёж" style="width:${SW}mm;height:${SH}mm"><div class="dw-fr"></div>${P.items.map(viewHtml).join('')}
-      ${qrS ? `<div class="dw-qr" style="right:${n2(SW - X1 + st[0] + (st[0] ? 3 : 2))}mm">${qrSvg(meta.url)}<small>3D-модель</small></div>` : ''}${stamp}</div></div>`;
+    return r + E(65, 0, 120, 15, 'num', 'b1') + E(65, 15, 70, 25, 'name', 'b2') + E(65, 40, 70, 15, 'mat', 'm') + cell(135, 15, 15, 5, 'Лит.', 's') + cell(150, 15, 17, 5, 'Масса', 's') + cell(167, 15, 18, 5, 'Масштаб', 's') + E(135, 20, 15, 15, 'lit', 'm') + E(150, 20, 17, 15, 'mass', 'm') + cell(167, 20, 18, 15, (G.length ? sc(P.N) : '—'), 'm') + cell(135, 35, 20, 5, 'Лист ' + (idx + 1), 's') + cell(155, 35, 30, 5, 'Листов ' + total, 's') + E(135, 40, 50, 15, 'firm', 'm'); };
+  const simple = () => cell(0, 0, 25, 7.5, 'Изделие', 's l') + E(25, 0, 95, 7.5, 'name', 'm l') + cell(0, 7.5, 25, 7.5, 'Заказ', 's l') + E(25, 7.5, 95, 7.5, 'num', 'm l') + cell(0, 15, 25, 7.5, 'Конструктор', 's l') + E(25, 15, 95, 7.5, '@dev', 'm l') + cell(0, 22.5, 25, 7.5, 'Компания', 's l') + E(25, 22.5, 95, 7.5, 'firm', 'm l') + cell(120, 0, 30, 7.5, 'Масштаб', 's l') + cell(150, 0, 35, 7.5, (G.length ? sc(P.N) : '—'), 'm') + cell(120, 7.5, 30, 7.5, 'Дата', 's l') + E(150, 7.5, 35, 7.5, 'date', 'm') + cell(120, 15, 30, 7.5, 'Формат', 's l') + cell(150, 15, 35, 7.5, C.fmt.replace('A', 'А'), 'm') + cell(120, 22.5, 30, 7.5, 'Лист', 's l') + cell(150, 22.5, 35, 7.5, `${idx + 1} из ${total}`, 'm');
+    const stamp = !st[0] ? '' : `<div class="dw-st" style="width:${n2(st[0])}mm;height:${n2(st[1])}mm">${C.stamp === 'own' ? `<img src="${esc(C.own)}" alt="Штамп">` : C.stamp === 'gost' ? gost() : simple()}</div>`;
+    const big = P.items.some(q => { const a = p.pos[q.x.id] || [q.px, q.py]; return a[0] < X0 || a[1] < Y0 || a[0] + q.w > X1 + 1 || a[1] + q.h > Y1 + 1; });
+    const col = Object.entries(C.col).filter(([, v]) => /^#[0-9a-f]{6}$/i.test(v)).map(([k, v]) => `--c-${k}:${v}`).join(';');
+    const html = `<div class="sc-sheet dw-sheet" data-ak="${idx ? 'Чертёж ' + p.id : 'Чертёж'}" data-i="${idx}" style="width:${SW}mm;height:${SH}mm${col ? ';' + col : ''}"><div class="dw-fr"></div>${P.items.map(viewHtml).join('')}
+      ${qrS ? `<div class="dw-qr" style="right:${n2(SW - X1 + (wrap ? 2 : st[0] + (st[0] ? 3 : 2)))}mm${up ? `;bottom:${n2(8 + up)}mm` : ''}">${qrSvg(meta.url)}<small>3D-модель</small></div>` : ''}${stamp}</div>`;
+    return { p, C, idx, inf, only, face, SW, SH, P, items: P.items, G, FX, big, froz, html, N: P.N, styleOf, hasCall, X0, X1, Y0, Y1 };
+  }
+
+  const nameOf = i => sheets[i].name || 'Лист ' + (i + 1);
+  root.innerHTML = `<div class="dochead noprint"><h1>Чертёж</h1><span class="muted">${esc(model.name)} · ${A.C.fmt.replace('A', 'А')}${A.C.ori === 'p' ? ' книжный' : ''} ${A.G && A.G.length ? ' · масштаб ' + sc(A.N) : ''}${sheets.length > 1 ? ` · листов ${sheets.length}` : ''}</span><button class="primary" id="dwPrint">🖨 Печать в PDF</button></div>
+    <p class="muted noprint">Нажмите на вид, чтобы выбрать его: тяните — переместится, за угол — изменит размер. Слева — инструменты, справа — настройки. Клетки штампа заполняются прямо на листе. Вкладку видите только вы.</p>
+    <div class="dw-tabs noprint" role="tablist">${sheets.map((q, i) => `<span class="${i === UI.s ? 'on' : ''}"><button type="button" role="tab" aria-selected="${i === UI.s}" data-sh="${i}">${esc(nameOf(i))}</button>${i ? `<button type="button" class="x" data-shx="${i}" title="Удалить лист" aria-label="Удалить лист ${i + 1}">✕</button>` : ''}</span>`).join('')}<button type="button" class="add" id="dwAdd">＋ Лист</button></div>
+    ${R.filter(r => r.P && (r.big || !r.P.ok) && !r.froz).map(r => `<p class="noprint dw-warn">${sheets.length > 1 ? esc(nameOf(r.idx)) + ': при' : 'При'} масштабе ${sc(r.N)} виды не помещаются на лист целиком или накладываются. Выберите масштаб мельче, лист больше или уберите часть видов.</p>`).join('')}
+    <div class="dw-wrap"><nav class="dw-tl noprint" aria-label="Инструменты"></nav><div class="sc bwx">${R.map(r => r.html).join('')}</div><nav class="dw-tr noprint" aria-label="Настройки"></nav><div class="dw-pn noprint" hidden></div></div>`;
 
   // ---- управление
-  const $ = q => root.querySelector(q), all = (q, ev, fn) => root.querySelectorAll(q).forEach(el => { el[ev] = e => fn(el, e); }), num = v => v === '' ? '' : isNaN(+v) ? v : +v;
-  all('[data-g]', 'onchange', el => { cfg[el.dataset.g] = num(el.value); if (el.dataset.g === 'fmt') per.pos = {}; again(); }); all('[data-c]', 'onchange', el => { cfg[el.dataset.c] = el.checked; again(); });
-  all('[data-p]', 'onchange', el => { per[el.dataset.p] = num(el.value); per.pos = {}; if (el.dataset.p === 'what') per.what = el.value; if (el.dataset.p !== 'sc') per.secs = null; again(); }); all('[data-v0]', 'onchange', el => { per.off[el.dataset.v0] = el.checked ? 0 : 1; again(); });
-  all('[data-vs]', 'onchange', el => { if (el.value) per.vs[el.dataset.vs] = +el.value; else delete per.vs[el.dataset.vs]; again(); }); all('[data-fs]', 'onchange', el => { per.fs[el.dataset.fs] = +el.value; again(); });
-  all('[data-sv]', 'onchange', el => { const q = per.secs[el.dataset.sv]; q.v = el.value; q.at = Math.round(inf[CUTS.find(c => c[0] === q.v)[2]] / 2); again(); });
-  all('[data-sr]', 'oninput', el => { root.querySelector(`[data-sa="${el.dataset.sr}"]`).value = el.value; }); all('[data-sr], [data-sa]', 'onchange', el => { const i = el.dataset.sr ?? el.dataset.sa; per.secs[i].at = Math.min(+el.max, Math.max(1, +el.value || 1)); again(); });
-  all('[data-sd]', 'onclick', el => { const i = +el.dataset.sd; per.secs.splice(i, 1); for (const k of ['pos', 'vs']) for (let j = i; j < 9; j++) { if (per[k]['s' + (j + 1)] !== undefined) per[k]['s' + j] = per[k]['s' + (j + 1)]; else delete per[k]['s' + j]; } again(); });
-  const det = $('.asmset'); det.ontoggle = () => { cfg.open = det.open; save(gk, cfg); };
-  if ($('#dwSec')) $('#dwSec').onclick = () => { const had = per.secs.map(q => q.v), v = !had.includes('left') ? 'left' : !had.includes('top') ? 'top' : 'left'; per.secs.push({ v, at: v === 'left' ? (had.includes('left') ? Math.round(inf.w / 3) : planMid(viewer, only, +per.face || 0)) : Math.round(inf.h / 2) }); again(); };
-  if ($('#dwPos0')) $('#dwPos0').onclick = () => { per.pos = {}; again(); };
-  $('#dwRen').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = async () => { try { await meta.putRender(r.result); delete per.off.render; again(); } catch (e) { meta.toast && meta.toast('Не получилось: ' + e.message); } }; r.readAsDataURL(f); }; i.click(); };
-  const own = $('#dwOwn'); if (own) own.onchange = async () => { const f = own.files[0]; if (!f) return; try { const q = await picture(f); Object.assign(cfg, { own: q.src, or: q.r, ow: cfg.ow || 185 }); if (!save(gk, cfg)) throw new Error('память браузера заполнена'); again(); } catch (e) { meta.toast && meta.toast('Штамп не загрузился: ' + e.message); } };
-  all('.dw-st [data-f]', 'onblur', el => { const k = el.dataset.f, t = el.textContent.trim().slice(0, 200); if (k[0] === '@') { cfg.who = { ...cfg.who, [k.slice(1)]: t }; save(gk, cfg); } else { per.f[k] = t; save(mk, per); } });
+  const all = (q, ev, fn) => root.querySelectorAll(q).forEach(el => { el[ev] = e => fn(el, e); }), $ = q => root.querySelector(q);
+  // после ручной правки остальные виды листа остаются на своих местах
+  const freeze = (r = A) => { const p = r.p; if (!Object.keys(p.pos).length || !p.sn) p.sn = r.N; for (const q of r.items) { if (!p.pos[q.x.id]) p.pos[q.x.id] = [n2(q.px), n2(q.py)]; if (!q.k && !q.x.zoom && !p.wd[q.x.id]) p.wd[q.x.id] = n2(q.w); } };
+  const setK = (k, v) => { if (UI.s && !COMMON.has(k)) { A.p.o = { ...(A.p.o || {}), [k]: v }; } else cfg[k] = v; };
+  const resize = (r, q, w, keep) => { freeze(r); const p = r.p, vid = q.x.id, a = p.pos[vid]; let f; if (q.k) { const k = near(q.k * q.w / w); f = q.k / k; p.vs[vid] = k; } else { f = w / q.w; p.wd[vid] = n2(w); } if (keep) p.pos[vid] = [n2(a[0] + (keep.includes('w') ? q.w * (1 - f) : keep === 'c' ? q.w * (1 - f) / 2 : 0)), n2(a[1] + (keep.includes('n') ? q.h * (1 - f) : keep === 'c' ? q.h * (1 - f) / 2 : 0))]; };
+  const uid = c => c + Date.now().toString(36);
+  const api = { root, UI, cfg, per, A, R, sheets, blocks, rnd, meta, model, asm, near, sc, again, redraw, commit, freeze, resize, setK, uid, nameOf,
+    undo: () => back(UI.undo, UI.redo), redo: () => back(UI.redo, UI.undo), mid: () => planMid(viewer, A.only, A.face), saveAsm: v => { save('bqr-asm', Object.assign(load('bqr-asm'), v)); },
+    addRender: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = async () => { try { await meta.putRender(r.result); delete A.p.off.render; again(); } catch (e) { meta.toast && meta.toast('Не получилось: ' + e.message); } }; r.readAsDataURL(f); }; i.click(); },
+    ownStamp: async f => { try { const q = await picture(f); Object.assign(cfg, { own: q.src, or: q.r, ow: cfg.ow || 185 }); if (!save(gk, cfg)) throw new Error('память браузера заполнена'); again(); } catch (e) { meta.toast && meta.toast('Штамп не загрузился: ' + e.message); } },
+    delSheet: i => { const p = per.more[i - 1], a = load(ak); per.more.splice(i - 1, 1); if (UI.s >= i) UI.s = Math.max(0, UI.s - 1); UI.v = null; if (a['Чертёж ' + p.id]) { delete a['Чертёж ' + p.id]; save(ak, a); } again(); } };
+  all('.dw-st [data-f]', 'onblur', el => { const k = el.dataset.f, t = el.textContent.trim().slice(0, 200); if (k[0] === '@') cfg.who = { ...cfg.who, [k.slice(1)]: t }; else per.f[k] = t; commit(); root.querySelectorAll(`.dw-st [data-f="${k}"]`).forEach(x => { if (x !== el) x.textContent = t; }); });
   all('.dw-st [data-f]', 'onkeydown', (el, e) => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } });
-  $('#dwPrint').onclick = () => { const s = document.createElement('style'); s.textContent = `@page { size: ${SW}mm ${SH}mm; margin: 0; } @page dw { size: ${SW}mm ${SH}mm; margin: 0; } @media print { html, body, .sc-zw, .dw-sheet { page: dw !important; } }`; document.head.appendChild(s); try { print(); } finally { setTimeout(() => s.remove(), 1000); } };
-
-  // Перестановка видов: тянуть мышью или пальцем
-  const sheet = $('.dw-sheet'), mv = $('#dwMove');
-  mv.onclick = () => { const v = !sheet.classList.contains('mv'); sheet.classList.toggle('mv', v); mv.classList.toggle('on', v); mv.setAttribute('aria-pressed', v); mv.textContent = v ? '✓ Готово' : '✥ Переставить виды'; if (v) sheet.scrollIntoView({ block: 'nearest' }); else again(); };
-  sheet.addEventListener('pointerdown', e => {
-    const el = sheet.classList.contains('mv') && e.target.closest('.dw-v'); if (!el) return; e.preventDefault(); e.stopPropagation();
-    const k = sheet.getBoundingClientRect().width / SW, x = e.clientX, y = e.clientY, p = [parseFloat(el.style.left), parseFloat(el.style.top)]; el.setPointerCapture(e.pointerId); el.classList.add('drag');
-    const go = q => { const r = [p[0] + (q.clientX - x) / k, p[1] + (q.clientY - y) / k]; el.style.left = r[0] + 'mm'; el.style.top = r[1] + 'mm'; per.pos[el.dataset.v] = r.map(n2); }, end = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', go); save(mk, per); };
-    el.addEventListener('pointermove', go); el.addEventListener('pointerup', end, { once: true }); el.addEventListener('pointercancel', end, { once: true });
-  }, true);
-  try { const ak = gk + '-ann:' + id; initAnnotations(root, { get: () => load(ak), set: v => save(ak, v) }); } catch (e) { console.warn('annotate', e); }
+  $('#dwPrint').onclick = () => { const s = document.createElement('style'); s.textContent = drawPages(root); document.head.appendChild(s); try { print(); } finally { setTimeout(() => s.remove(), 1000); } };
+  drawTools(api);
+  try { initAnnotations(root, { get: () => load(ak), set: v => save(ak, v) }); } catch (e) { console.warn('annotate', e); }
   try { initSheetZoom(root, $('.sc')); } catch (e) { console.warn('zoom', e); }
   if (meta.top != null) scroller(root).scrollTop = meta.top;
+}
+// Правила страниц для печати: у каждого листа свой размер бумаги
+export function drawPages(root, first = true) {
+  const l = [...root.querySelectorAll('.dw-sheet')].map(s => [s.dataset.i, s.style.width, s.style.height]); if (!l.length) return '';
+  return (first ? `@page { size: ${l[0][1]} ${l[0][2]}; margin: 0; } @media print { html, body { page: dw0 !important; } }` : '') + l.map(([i, w, h]) => `@page dw${i} { size: ${w} ${h}; margin: 0; } @media print { .dw-sheet[data-i="${i}"], .sc-zw:has(> .dw-sheet[data-i="${i}"]) { page: dw${i} !important; } }`).join(' ');
 }
 const scroller = el => { let p = el; while (p && p !== document.body && p.scrollHeight - p.clientHeight < 40) p = p.parentElement; return p && p !== document.body ? p : document.scrollingElement; };
 // Картинка штампа: до 1800 px в ширину, линии чёткие (PNG), тяжёлая — JPEG

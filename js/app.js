@@ -5,7 +5,7 @@ import { DR_NAME } from './names.js';
 import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
-import { renderDetail } from './sheets.js';
+import { renderDetail, kindOf } from './sheets.js';
 import { renderGlass, renderMirror } from './glassblank.js';
 import { readBrand, modelBrandDialog } from './modelbrand.js';
 import { renderSmeta } from './smeta.js';
@@ -25,6 +25,7 @@ import { thumbAttr, scanThumbs, dropThumb, clearThumbs } from './thumbs.js';
 import { getShared, putShared, touchShared } from './sharecache.js';
 import { initI18n } from './i18n.js';
 import { applyLayout, startLayoutEdit } from './layout.js';
+import { openTools } from './mytools.js';
 import { makeOrb, mountOrbs } from './orb.js';
 import { startTour, MODEL_STEPS, HOME_STEPS } from './tour.js';
 import { drillSheet, hasDrill } from './drill.js';
@@ -2020,9 +2021,14 @@ function syncUse(t) {
   el.onclick = e => { const b = e.target.closest('[data-useall]'); if (b) { setUseAll(model, b.dataset.useall === '1'); showTab(current); } };
 }
 // Модуль редкой вкладки грузится при первом открытии
+// Для «Печати»: есть ли в модели что писать в бланк (строки, добавленные вручную, тоже считаются)
+const blankHas = k => { try { return Object.entries(blankCtx().get() || {}).some(([n, b]) => (n === k || n.startsWith(k + '@')) && b && ((b.add || []).length || (b.on || []).length)); } catch { return false; } };
+const noBlank = k => !blankHas(k) && !docM().parts.some(p => kindOf(model, p) === k);
+const noFinish = k => { try { return !blankHas(k) && !FIN.finishParts(docM(), k, blankCtx().get()).length; } catch { return false; } };
+let FIN = null;
 async function lazyTab(t, file, fn) {
   const el = $('#tab-' + t), M0 = model; if (!el.innerHTML) el.innerHTML = '<p class="muted">Готовлю…</p>';
-  try { const m = await import(file); await new Promise(r => setTimeout(r, 30)); if (current === t && model === M0) fn(m, el); }
+  try { const m = await import(file); if (t === 'print' && !FIN) FIN = await import('./finishblank.js'); await new Promise(r => setTimeout(r, 30)); if (current === t && model === M0) fn(m, el); }
   catch (e) { console.warn(t, e); el.innerHTML = '<p class="muted">Не получилось открыть вкладку. Обновите страницу.</p>'; }
 }
 function showTab(t) {
@@ -2057,6 +2063,9 @@ function showTab(t) {
   if (t === 'cut') renderCut();
   if (t === 'draw') lazyTab(t, './drawsheet.js', (m, el) => m.renderDrawing(el, docM(), viewer, { url: modelUrl(false), render: getRender, putRender, toast, author: (BRAND && BRAND.author) || '', firm: MB && MB.name || '' }));
   if (t === 'paint') lazyTab(t, './finishblank.js', (m, el) => m.renderFinish(el, docM(), 'paint', { ...blankCtx(), toast }));
+  if (t === 'print') lazyTab(t, './docprint.js', (m, el) => m.renderPrint(el, { name: [model.name, model.order].filter(Boolean).join(' · '), toast, native: !!(window.KonturAndroid && window.KonturAndroid.print), show: showTab, active: k => current === k,
+    tabs: () => [...document.querySelectorAll(TAB_BTNS)].filter(b => !b.hidden && !['3d', 'parts', 'print'].includes(b.dataset.tab)).map(b => b.dataset.tab),
+    empty: k => k === 'glass' || k === 'mirror' ? noBlank(k) : k === 'paint' || k === 'veneer' ? noFinish(k) : false }));
   if (t === 'veneer') lazyTab(t, './finishblank.js', (m, el) => m.renderFinish(el, docM(), 'veneer', { ...blankCtx(), toast }));
   const u = new URL(location.href);
   if (t === '3d') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
@@ -2688,7 +2697,7 @@ function popMenu(btn, title, items, act) {
   let pop = document.querySelector(`.bnpop[data-for="${btn.id}"]`); if (pop) pop.remove();
   pop = document.createElement('div'); pop.className = 'bnpop pmenu glass'; pop.dataset.for = btn.id; pop.hidden = true; pop.setAttribute('role', 'menu'); document.body.appendChild(pop);
   const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', key, true); };
-  const out = e => { if (!pop.contains(e.target) && !btn.contains(e.target) && !e.target.closest(`.kside [data-for="${btn.id}"]`)) close(); };
+  const out = e => { if (!pop.contains(e.target) && !btn.contains(e.target) && !e.target.closest(`[data-for="${btn.id}"]`)) close(); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); btn.focus(); } };
   const draw = () => { pop.innerHTML = `<b>${title}</b>` + items().filter(Boolean).map(([k, t, on, n]) => `<button type="button" role="menuitemcheckbox" aria-checked="${!!on}" data-k="${k}" class="${on ? 'on' : ''}${k ? '' : ' back'}"${n ? '' : ' disabled title="В этой модели таких нет"'}><span>${t}</span>${on ? '<i>✓</i>' : ''}</button>`).join(''); };
   btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-expanded', 'false');
@@ -3184,6 +3193,8 @@ async function openModel(id, opts = {}) {
   if (bRoom) bRoom.onclick = e => { e.currentTarget.classList.toggle('on'); viewer.setAutoRoom(e.currentTarget.classList.contains('on')); };
   const bLayout = $('#bLayout');
   if (bLayout) bLayout.onclick = () => { bLayout.closest('.grp')?.classList.remove('open'); startLayoutEdit(); };
+  const bTools = $('#bTools');
+  if (bTools) bTools.onclick = () => { bTools.closest('.grp')?.classList.remove('open'); openTools({ dialog, closeDialog }); };
   const bMore = $('#bMore');
   if (bMore) {
     // «⋮» раскрывает инструменты; состояние запоминаем (на компьютере удобно оставить открытым)
