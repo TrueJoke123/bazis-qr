@@ -10,7 +10,7 @@ export function initSheetDims(root, sheets, { rec, keyOf, save, editing, onChang
   const all = new Map();                                    // g.dmg → описание размера
   sheets.forEach((sheet, si) => {
     const seen = {}, views = {};
-    sheet.querySelectorAll('svg:not(.co)').forEach(svg => { if (!svg.querySelector('g.dmg')) return; const c = svg.getAttribute('class') || 'v', vi = c + (views[c] = (views[c] || 0) + 1); svg.querySelectorAll('g.dmg:not(.otip)').forEach(g => {
+    sheet.querySelectorAll('svg:not(.co)').forEach(svg => { if (!svg.querySelector('g.dmg')) return; const c = svg.getAttribute('class') || 'v', vi = svg.dataset.vk || c + (views[c] = (views[c] || 0) + 1); svg.querySelectorAll('g.dmg:not(.otip)').forEach(g => {
       const text = g.querySelector('text'), ln = g.querySelector('line.dl, line:not(.s):not(.ext), path.dml'); if (!text || !ln) return;
       let A, B;
       if (ln.tagName.toLowerCase() === 'line') { A = [num(ln, 'x1'), num(ln, 'y1')]; B = [num(ln, 'x2'), num(ln, 'y2')]; }
@@ -24,7 +24,7 @@ export function initSheetDims(root, sheets, { rec, keyOf, save, editing, onChang
       const ext = o ? [...g.querySelectorAll('line.ext')].map(el => ({ el, x: num(el, 'x2'), y: num(el, 'y2'), k: Math.hypot(num(el, 'x2') - num(el, 'x1'), num(el, 'y2') - num(el, 'y1')), over: (num(el, 'x2') - A[0]) * o[0] + (num(el, 'y2') - A[1]) * o[1] })) : [];
       // у внутренних размеров выносных линий нет: появляются, когда размер отодвинули
       const own = o ? [] : [A, B].map(p => { const el = document.createElementNS(NS, 'line'); el.setAttribute('class', 'ext dext'); el.style.display = 'none'; g.prepend(el); return { el, p }; });
-      const id = vi + ':' + text.textContent.trim(), n = seen[id] = (seen[id] || 0) + 1;
+      const id = vi + ':' + (g.dataset.dk || text.textContent.trim()), n = seen[id] = (seen[id] || 0) + 1;
       all.set(g, { g, sheet, key: keyOf(sheet, si), mk: `S${id}:${n}`, text, u, o, ext, own, tf: text.getAttribute('transform') || '',
         rest: [...g.children].filter(el => el !== text && !el.classList.contains('ext')).map(el => [el, el.getAttribute('transform') || '']) });
     }); });

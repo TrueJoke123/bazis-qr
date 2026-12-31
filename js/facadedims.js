@@ -5,7 +5,7 @@ import * as THREE from 'three';
 const NAME = /фасад|двер|створк|фронт|^ф(ас)?[\s.\-]/i, NOT = /планк|царг|цокол|полк|стойк|профил|фальш|карниз/i;
 const named = p => !NOT.test(p.name || '') && (NAME.test(p.name || '') || /фасад/i.test(String(p.path || '').split(' / ').pop()));
 // Фасады с рамкой лица: по одному на дверь или ящик, плюс другие фасадные детали того же движения (не поверх первой)
-function faces(v) {
+export function facadeFaces(v) {
   const out = v.facadeMarks().map(m => ({ it: m.it, f: m.f })), done = new Set(out.map(x => x.it));
   for (const it of v.items) {
     if (done.has(it) || it.part.buy || !it.part.m || !it.box || it.cat === 'room' || !named(it.part)) continue;
@@ -19,7 +19,7 @@ function faces(v) {
 export function drawFacadeDims(v, fmt) {
   const g = new THREE.Group(), sz = v.bbox.getSize(new THREE.Vector3()), span = Math.max(sz.x, sz.y, sz.z), keep = [v._g, v.dimColor, v._dimSeen];
   v.dimColor = v.dimOpts.facColor ?? 0x6d28d9; v._dimSeen = null; v._labelLight = true;   // цифры лежат на самом фасаде: светлая обводка и в тёмной теме
-  for (const { it, f } of faces(v)) {
+  for (const { it, f } of facadeFaces(v)) {
     const W = f.u1 - f.u0, H = f.v1 - f.v0, d = new THREE.Group(); d.userData.item = it; g.add(d); v._g = d;
     const h = Math.min(Math.max(span * 0.032, 45), 130, W * (H < span * 0.17 ? 0.16 : 0.26), H * 0.3), at = (a, b) => new THREE.Vector3().addScaledVector(f.u, a).addScaledVector(f.v, b).addScaledVector(f.n, f.n1 + 1.5);
     const iu = Math.min(h * 1.1, W * 0.2), iv = Math.min(h * 1.1, H * 0.25), key = 'fc:' + it.part.n + ':' + [f.u0, f.v0, f.n1].map(Math.round).join(',');

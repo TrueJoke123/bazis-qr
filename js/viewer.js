@@ -2906,7 +2906,7 @@ export class Viewer {
       const mine = (opts.units && opts.units(b)) || (grp ? grp.units : units.filter(u => !b || u.block === b));
       const furnIds = new Set(mine.flatMap(u => [...(u.kind === 'furn' ? [u.fi] : []), ...(u.hf || [])])), fastIds = new Set(mine.flatMap(u => [...(u.kind === 'fast' ? [u.fi] : []), ...(u.fsi != null ? [u.fsi] : []), ...(u.hs || [])]));
       const vw = opts.view && opts.view(b), mode = mode0 === 'xray' && !opts.sec && (vw === 'topR' || vw === 'topL') ? 'xline' : mode0;   // «3/4 сверху» прозрачным — белые панели с тонкими чёрными линиями
-      const bw = mode === 'xline', m0 = b || bw || opts.sec ? mode : mode === 'line' ? 'line' : 'color', m = bw ? 'xray' : m0;   // xline — как «Прозрачный», но белым с чёрными линиями
+      const bw = mode === 'xline', m0 = b || bw || opts.sec || mode === 'half' ? mode : mode === 'line' ? 'line' : 'color', m = bw ? 'xray' : m0;   // xline — как «Прозрачный», но белым с чёрными линиями
       if (grp) for (const it of this.items) if (!it.part.buy && !grp.parts.has(it.part)) room.add(it.part);
       this.hidden = room; this.block = grp ? '' : b; this.dark = false; this.realistic = false; this.glow = false; this.buildState = null;
       this.hideFacades = !!opts.noFac; this.showFurn = hw;
@@ -2914,7 +2914,7 @@ export class Viewer {
       this.xray = m === 'xray'; this.colorMode = m === 'xray' || m === 'half' ? m : 'color';
       this.applyVisibility();
       for (const it of this.items) if (it.glowBar) it.glowBar.visible = false;   // без светящихся LED-полос
-      this.scene.background = new THREE.Color(0xffffff);
+      this.scene.background = opts.clear ? null : new THREE.Color(0xffffff);   // clear — картинка без фона (вкладка «Чертёж»)
       const ownOf = () => this.items.filter(it => !it.part.buy && !room.has(it.part) && it.obj.visible && it.box);
       let own = ownOf();
       if (!own.length && this.hideFacades) { this.hideFacades = false; this.applyVisibility(); own = ownOf(); }   // блок из одних фасадов — показываем их
@@ -3263,7 +3263,7 @@ export class Viewer {
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(span * 6, span * 6), new THREE.ShadowMaterial({ opacity: 0.26 }));
     this.ground.rotation.x = -Math.PI / 2; this.ground.position.set(c.x, y0, c.z);
     this.ground.receiveShadow = true; this.ground.visible = false; this.scene.add(this.ground);
-    this.grid = makeGrid(Math.max(span * 40, 60000), gridStep());
+    this.grid = makeGrid(Math.hypot(size.x, size.z) * 0.75 + 1100, gridStep());
     this.grid.position.set(c.x, y0 + size.y * 0.0005, c.z); this.grid.visible = false; this.scene.add(this.grid);
     this._gridTheme();
     this._buildPodium(bb, y0);
@@ -3475,6 +3475,8 @@ export class Viewer {
     t.wake();
   }
   get touring() { return !!this._tour; }
+  // Кнопки экскурсии на телефоне: code — клавиша «идти», turn — поворот (1 влево, -1 вправо)
+  tourKey(code, turn, on) { const t = this._tour; if (!t) return; if (code) { if (on) t.keys.add(code); else t.keys.delete(code); } else t.edge = on ? turn * 0.75 : 0; t.wake(); }
   // Кнопки навигации: повернуть (left/right/up/down), приблизить/отдалить (in/out), сдвинуть (pl/pr/pu/pd).
   nudge(kind) {
     if (this._tour) {                                    // в экскурсии: вперёд/назад, поворот, шаг вбок

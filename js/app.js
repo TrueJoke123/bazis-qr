@@ -2061,7 +2061,7 @@ function showTab(t) {
   if (t === 'glass') renderGlass($('#tab-glass'), docM(), blankCtx());
   if (t === 'mirror') renderMirror($('#tab-mirror'), docM(), blankCtx());
   if (t === 'cut') renderCut();
-  if (t === 'draw') lazyTab(t, './drawsheet.js', (m, el) => m.renderDrawing(el, docM(), viewer, { url: modelUrl(false), render: getRender, putRender, toast, author: (BRAND && BRAND.author) || '', firm: MB && MB.name || '' }));
+  if (t === 'draw') lazyTab(t, './drawsheet.js', (m, el) => m.renderDrawing(el, docM(), viewer, { url: modelUrl(false), render: getRender, putRender, toast, author: (BRAND && BRAND.author) || '', firm: MB && MB.name || '', logo: drawLogo(), photo: () => openPhotoRender() }));
   if (t === 'paint') lazyTab(t, './finishblank.js', (m, el) => m.renderFinish(el, docM(), 'paint', { ...blankCtx(), toast }));
   if (t === 'print') lazyTab(t, './docprint.js', (m, el) => m.renderPrint(el, { name: [model.name, model.order].filter(Boolean).join(' · '), toast, native: !!(window.KonturAndroid && window.KonturAndroid.print), show: showTab, active: k => current === k,
     tabs: () => [...document.querySelectorAll(TAB_BTNS)].filter(b => !b.hidden && !['3d', 'parts', 'print'].includes(b.dataset.tab)).map(b => b.dataset.tab),
@@ -2914,7 +2914,14 @@ async function openModel(id, opts = {}) {
     // На телефоне: панель экскурсии поверх всего (кнопка «Выйти» не перекрыта кнопкой крестика видов и панелью «Работы»),
     // а системная кнопка / жест «Назад» выходит из экскурсии, а не уходит со страницы.
     const view = $('#tab-3d');
-    const shown = on => { bar.hidden = !on; view.classList.toggle('touring', on); };
+    const pad = $('#tourPad'), shown = on => { bar.hidden = !on; pad.hidden = !on; view.classList.toggle('touring', on); };
+    // кнопки «идти» и «повернуться» — для телефона: пока держите, движение идёт; можно держать две сразу
+    pad.oncontextmenu = e => e.preventDefault();
+    pad.querySelectorAll('button').forEach(b => {
+      const off = () => { b.classList.remove('on'); viewer.tourKey(b.dataset.tk, +b.dataset.te || 0, false); };
+      b.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); try { b.setPointerCapture(e.pointerId); } catch { /* ok */ } b.classList.add('on'); viewer.tourKey(b.dataset.tk, +b.dataset.te || 0, true); };
+      b.onpointerup = b.onpointercancel = b.onlostpointercapture = off;
+    });
     const start = h => {
       LS.set('bqr-tourh', String(h)); drawH();
       const was = viewer.touring; viewer.tour(h * 10); shown(true);
@@ -2929,7 +2936,7 @@ async function openModel(id, opts = {}) {
     addEventListener('popstate', () => { if (viewer.touring) { viewer.tour(0); shown(false); } });
     $('#bTour').onclick = () => dialog(`<h2>Экскурсия</h2><p class="muted">Прогулка по модели от первого лица. Выберите рост — камера встанет на высоту глаз.</p>
       <div class="frow tourpick">${HT.map(x => `<button class="btn${x === (+LS.get('bqr-tourh') || 170) ? ' grad' : ''}" data-h="${x}">${x} см</button>`).join('')}</div>
-      <p class="hint">Мышь или палец — осмотреться, W A S D или стрелки — идти, колесо — шаг вперёд/назад. Кнопки навигации справа тоже работают.</p>`, box => {
+      <p class="hint">Мышь или палец — осмотреться, W A S D или стрелки — идти, колесо — шаг вперёд/назад. На телефоне внизу слева — кнопки «идти», справа — «повернуться»: держите их нажатыми.</p>`, box => {
       box.querySelectorAll('[data-h]').forEach(b => { b.onclick = () => { closeDialog(); start(+b.dataset.h); }; });
     });
     $('#tourH').onclick = e => { const b = e.target.closest('[data-h]'); if (b) start(+b.dataset.h); };
@@ -4640,7 +4647,7 @@ async function openPhotoRender() {
     <div class="ph-view"></div>
     <div class="ph-foot"><div class="ph-bar"><i></i></div><span class="ph-st"></span><span class="sp"></span>
       <button class="ph-clip" title="Видео: камера облетает изделие, двери и ящики открываются">▶ 3D клип</button><button class="ph-go primary">Начать</button><button class="ph-stop" hidden>Готово сейчас</button>
-      <button class="ph-post primary" hidden title="Свет, лампы, цвет, резкость, свечение, кадр — на готовой картинке, без нового расчёта">✦ Обработка</button><button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-one" hidden>4 файла</button><button class="ph-again" hidden>Ещё раз</button><button class="ph-asm" hidden title="Поставить эту картинку на лист «Рендер» сборочного чертежа">В сборочный чертёж</button></div>
+      <button class="ph-post primary" hidden title="Свет, лампы, цвет, резкость, свечение, кадр — на готовой картинке, без нового расчёта">✦ Обработка</button><button class="ph-png primary" hidden>Сохранить PNG</button><button class="ph-jpg" hidden>JPG</button><button class="ph-one" hidden>4 файла</button><button class="ph-again" hidden>Ещё раз</button><button class="ph-asm" hidden title="Поставить эту картинку на чертёж">${current === 'draw' ? 'В чертёж' : 'В сборочный чертёж'}</button></div>
   </div>`;
   // у каждого ползунка — своя кнопка «Сбросить»
   const R0 = { 'ph-li': 1, 'ph-k': () => def[cur].k, 'ph-sa': 30, 'ph-sk': 3500, 'ph-si': 1, 'ph-hi': 1, 'ph-hr': 0, 'ph-ae': 0, 'ph-ac': 0, 'ph-aw': 0 };
@@ -5055,7 +5062,7 @@ async function openPhotoRender() {
   };
   el('.ph-asm').onclick = async () => {
     const src = got[cur] || urls[0]; if (!src) return;
-    try { await putRender(await adjImage(src, sc[got[cur] ? cur : 0].adj)); if (current === 'assembly') showTab('assembly'); } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }
+    try { await putRender(await adjImage(src, sc[got[cur] ? cur : 0].adj)); if (current === 'assembly' || current === 'draw') showTab(current); } catch (e) { toast('Не сохранилось: ' + (e.message || e), 4000); }
   };
   el('.ph-post').onclick = async () => {
     const i = got[cur] ? cur : list().find(k => got[k]); if (i == null || sig) return;
