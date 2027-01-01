@@ -2574,6 +2574,10 @@ body:has(#tab-3d:not([hidden])) #docFull { bottom: calc(104px + env(safe-area-in
 .kapp[data-theme="light"] #micBtn { --mic: #d11f2a; } .kapp[data-neon="off"] #micBtn { box-shadow: var(--shadow); } .kapp #micBtn.on { background: #dc2626; border-color: #dc2626; color: #fff; }
 .kapp:not(.k-3d) #micBtn { width: 60px; height: 60px; } .kapp:not(.k-3d) #micBtn svg { width: 28px; height: 28px; }
 .kapp.k-docs #micBtn { right: auto; left: 50%; width: 52px; height: 52px; margin-left: -26px; bottom: calc(80px + env(safe-area-inset-bottom)); }
+/* Вызов словом «KONTUR»: слушает — зелёная точка, услышал имя — кнопка мигает */
+.v-wake #micBtn::after, .v-wake .kbar button[data-b="mic"]::after { content: ""; position: absolute; right: 3px; top: 3px; width: 9px; height: 9px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px #22c55e; } .v-wake #micBtn:not(.kapp *), .v-wake .kbar button[data-b="mic"] { position: relative; }
+.v-hot #micBtn, .v-hot .kbar button[data-b="mic"] svg { border-radius: 50%; animation: vblink .7s ease-in-out infinite !important; } @keyframes vblink { 0%, 100% { background: #dc2626; border-color: #dc2626; color: #fff; box-shadow: 0 0 0 0 #dc2626aa; } 50% { background: transparent; color: #ff4d4f; box-shadow: 0 0 0 10px #dc262600; } }
+.wkrow em { margin-left: auto; width: 34px; height: 20px; flex: none; border-radius: 10px; background: var(--line); position: relative; transition: background .15s; } .wkrow em::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; } .wkrow.on em { background: #22c55e; } .wkrow.on em::after { transform: translateX(14px); }
 html.docfull:not(:has(#tab-3d:not([hidden]))) :is(#micBtn, #voiceBox) { display: none !important; } /* документ на весь экран — без голоса */
 .kapp.docfull.k-3d #micBtn { right: auto; left: 50%; margin-left: -22px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 71; }
 /* «На весь экран» в документах приложения — справа от «Итого» */

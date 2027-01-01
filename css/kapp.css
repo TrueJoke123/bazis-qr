@@ -245,7 +245,12 @@
   .kapp .odot.on { animation: odotBlink 1.6s ease-in-out infinite !important; }
 }
 .kapp .odot { width: 11px; height: 11px; margin: 0 4px 0 2px; }
-.kapp #kBoot { position: fixed; inset: 0; z-index: 499; background: var(--bg); }
+.kapp #kBoot { position: fixed; inset: 0; z-index: 501; background: var(--bg); align-items: center; justify-content: center; }
+.kapp:not(.k-spl) #kBoot .kspl, .kapp.k-spl #kBoot .dots { display: none; } .kapp #kBoot.out { opacity: 0; transition: opacity .36s ease; pointer-events: none; }
+.kapp .kspl { position: absolute; left: 50%; top: 50%; width: 170px; height: 170px; margin: -85px 0 0 -85px; } .kapp .kspl > div, .kapp .kspl svg { width: 170px; height: 170px; display: block; }
+.kapp .kspl img { width: 100%; height: 100%; object-fit: contain; animation: lgFloat 3.6s ease-in-out infinite; }
+.kapp .kspl b { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 26px; font: 700 34px/1 var(--gost); letter-spacing: 9px; text-indent: 9px; white-space: nowrap; visibility: hidden; } .kapp .kspl.on b { visibility: visible; } .kapp .kspl b i { display: inline-block; font-style: normal; }
+.kapp[data-theme="dark"] .kspl b { text-shadow: 0 0 10px rgba(255,255,255,.45), 0 0 18px color-mix(in srgb, #dcc6ff 40%, transparent); }
 
 /* 2026-12-23: «Редактировать» и масштаб листа — рядом с «Поделиться»; «Работы» — список с прокруткой */
 .kapp .kdt { display: flex; gap: 4px; } .kapp .kdt[hidden] { display: none; }
@@ -257,10 +262,14 @@
 .kapp .markchip { top: calc(var(--kt) + 10px); }
 .kapp.k-3d.k-wks .worksbar { display: flex; flex-direction: column; overflow: hidden; }
 .kapp.k-3d.k-wks .wbl { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-.kapp.k-dtools #kTop .brand .bname { display: none; } .kapp.k-dtools #kTop .kdt .kb { width: 32px; } .kapp.k-dtools #kTop .ticker, .kapp.k-dtools #kTop #ticker { display: none; }
+/* 2027-01-01: документы с кнопками листа — логотип целиком и живая надпись, как на других вкладках; ✎ － ＋ — одной слитной кнопкой */
+.kapp.k-dtools #kTop { gap: 5px; padding-left: 8px; padding-right: 8px; } .kapp.k-dtools #kTop .kback { min-width: 32px; width: 32px; }
+.kapp.k-dtools #kTop .kdt { gap: 0; flex: none; border: 1px solid var(--glass-line); border-radius: 12px; background: var(--glass); overflow: hidden; } .kapp.k-dtools #kTop .kdt .kb { width: 31px; min-width: 31px; height: 38px; border: 0; border-radius: 0; background: none; box-shadow: none; } .kapp.k-dtools #kTop .kdt .kb + .kb { border-left: 1px solid var(--glass-line); } .kapp.k-dtools #kTop .kdt .kb.on { background: var(--kacc); }
+.kapp.k-dtools #kTop .ticker, .kapp.k-dtools #kTop #ticker { display: none; }
 .kapp.k-3d.k-wks #wbList { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; align-content: start; gap: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .kapp.k-3d.k-wks #wbList .wbc { height: auto; min-height: 0; } .kapp.k-3d.k-wks #wbList .wbp { height: 92px; }
-.kapp.k-dtools #kTop .brand.klogo { flex: 0 0 38px; width: 38px; max-width: 38px; overflow: hidden; }
+.kapp.k-dtools #kTop .brand.klogo { flex: 0 1 auto; min-width: 0; gap: 4px; } .kapp.k-dtools #kTop .brand :is(span.logo, img.logo) { flex: none; width: 34px; height: 34px; margin: 0; } .kapp.k-dtools #kTop .brand .bt { letter-spacing: 1.5px; } .kapp.k-dtools #kTop .brand .bname { flex: 0 1 auto; min-width: 0; max-width: none; }
+@media (max-width: 375px) { .kapp.k-dtools #kTop .brand.klogo { font-size: 16px; gap: 3px; } .kapp.k-dtools #kTop .brand .bt { letter-spacing: .6px; } .kapp.k-dtools #kTop .brand :is(span.logo, img.logo) { width: 30px; height: 30px; } .kapp.k-dtools #kTop .kdt .kb { width: 29px; min-width: 29px; } }
 /* анализ модели: панель ниже, чтобы модель с подсветкой была видна */
 .kapp.k-3d #texPanel { max-height: 46vh !important; overflow: hidden; }
 .kapp.k-3d #chkPanel { z-index: 92; bottom: calc(8px + env(safe-area-inset-bottom)) !important; max-height: 54vh !important; overflow: hidden; }

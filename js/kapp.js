@@ -6,6 +6,7 @@ import * as api from './backend.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './supabase-config.js';
 import { getLang, setLang, LANGS } from './i18n.js';
 import { redrawTicker } from './ticker.js';
+import { canVoice, wakeOn } from './voice.js';
 import { openScanner } from './qrscan.js';
 import { initSideDrag, sideOff, setSideOrder, applyLayout } from './layout.js';
 import { addZone, listOf, setList } from './mytools.js';
@@ -353,7 +354,7 @@ function sync() {
   syncTop();
   $('#kBack').hidden = home;
   $('#kTtl').hidden = !docs;
-  document.querySelector('#kTop .klogo').hidden = docs && !root.classList.contains('k-tick');
+  document.querySelector('#kTop .klogo').hidden = docs && !root.classList.contains('k-tick') && !root.classList.contains('k-dtools');
   if (m && m !== lastModel) {
     lastModel = m;
     const id = new URLSearchParams(location.search).get('id');
@@ -511,6 +512,7 @@ function profile() {
     <button data-p="acc">${I.user}<span>${me ? 'Аккаунт: имя, логотип, выход' : 'Войти или зарегистрироваться'}</span></button>
     ${me ? `<button data-p="dev">${I.refresh}<span>Устройства, где выполнен вход</span></button>` : ''}
     <button data-p="b3d">${I.doc}<span>Как загрузить модель из Базиса</span></button>
+    ${canVoice() ? `<button data-wake class="wkrow${wakeOn() ? ' on' : ''}">${I.mic}<span>Вызов голосом: слово «KONTUR»</span><em></em></button>` : ''}
     ${NATIVE && NATIVE.pushInfo ? `<button data-p="push">${I.bell}<span>Уведомления на телефоне</span></button>` : ''}
     ${NATIVE ? `<button data-p="upd">${I.refresh}<span>Проверить обновление приложения</span></button>` : ''}
     ${NATIVE ? `<p class="muted kver">Приложение KONTUR ${esc(NATIVE.version ? NATIVE.version() : '')}</p>` : ''}`, box => {
@@ -653,8 +655,14 @@ function pageDots() {
   // Точки первого показа (#kBoot в index.html) убираем, когда на странице уже что-то есть
   const boot = $('#kBoot'), t0 = Date.now();
   if (boot) { const t = setInterval(() => {
-    const h = $('#home'), ready = document.body.classList.contains('has-model') || (h && !h.hidden && h.children.length);
-    if (ready || Date.now() - t0 > 12000) { clearInterval(t); boot.remove(); }
+    const h = $('#home'), ready = document.body.classList.contains('has-model') || document.querySelector('.loadscr:not([hidden])') || (h && !h.hidden && h.children.length);
+    // заставка с логотипом — только при запуске приложения и пока логотип не дорисуется (3 с)
+    const spl = root.classList.contains('k-spl'), wait = spl && window.konturSpl !== undefined && performance.now() - window.konturSpl < 3000;
+    if ((ready && !wait) || Date.now() - t0 > 12000) {
+      clearInterval(t); if (!spl) return boot.remove();
+      try { sessionStorage.setItem('bqr-app-spl', '1'); } catch { /* ok */ }
+      boot.classList.add('out'); setTimeout(() => { boot.remove(); root.classList.remove('k-spl'); }, 380);
+    }
   }, 60); }
   const show = () => {
     if ($('#kLoad')) return;
