@@ -1,4 +1,4 @@
--- НЕ ВЫПОЛНЕН. Миниатюра и название модели в ссылке (js/sharecard.js, backend/cloudflare/). Выполнять вместе с включением SHARE_HOST.
+-- Миниатюра и название модели в ссылке (js/sharecard.js, backend/cloudflare/). Выполнен в Supabase 2027-01-01; заработает, когда на сайте заполнен SHARE_HOST.
 -- card — картинка 800×420 на чёрном фоне (JPEG, data URL). В списки и в выдачу модели не входит, чтобы не тратить трафик.
 alter table public.models add column if not exists card text;
 alter table public.models drop constraint if exists models_card_ok;
