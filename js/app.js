@@ -22,6 +22,7 @@ import { openShot } from './shotdlg.js';
 import { dimStyle, dimStyleUi } from './dimstyle.js';
 import * as api from './backend.js';
 import { thumbAttr, scanThumbs, dropThumb, clearThumbs } from './thumbs.js';
+import { prettyLink, makeCard } from './sharecard.js';
 import { getShared, putShared, touchShared } from './sharecache.js';
 import { initI18n } from './i18n.js';
 import { applyLayout, startLayoutEdit } from './layout.js';
@@ -598,7 +599,8 @@ function shareDialog(src) {
   let client = true;
   const name = src ? src.name : model.name;
   const link = cl => src ? `${BASE}?s=${src.code}${cl ? '' : '&f=1'}` : modelUrl(cl);
-  const named = cl => link(cl) + linkName(name);
+  const named = cl => prettyLink(link(cl) + linkName(name));   // с названием и миниатюрой, если включено (sharecard.js)
+  if (!src && me && REV.edit) makeCard(viewer, model.supaId, api);
   const pinfo = cl => src ? { name: src.name, order: src.ord, shot: null } : undefined;
   const draw = box => {
     const url = link(client);
@@ -922,7 +924,7 @@ function coopEdit() {
 // ---------------------------------------------------------------- «Скачать программы»: добавляют админы, скачивают все (schema7.sql)
 const fmtSize = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1).replace('.0', '') + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
 // Приложение для Android (исходник — «Desktop\\Клод\\Проекты\\KONTUR Android», файл кладёт его build.py).
-const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.6</span><span class="sp"></span></div>
+const ANDROID_CARD = `<div class="scard"><div class="sch"><b>KONTUR для Android</b><span class="muted">v1.0.7</span><span class="sp"></span></div>
   <p>Приложение для телефона: «Мои работы», 3D, смета и детали в мобильном виде; загрузка файлов моделей прямо с телефона (.json KONTUR, .dae, .obj, .glb), «Открыть с помощью» из Telegram и WhatsApp, сохранение PDF в «Загрузки». После скачивания откройте файл и разрешите установку из этого источника.</p>
   <div class="sacts"><a class="btn sm grad" href="script/android/KONTUR.apk" download="KONTUR.apk">${ICON.down}<span>Скачать .apk</span></a><span class="sp"></span></div></div>`;
 // Новогоднее оформление: кнопка на главной и выключатель в «Оформлении» — одна настройка (bqr-ny); вне сезона кнопки нет
@@ -3413,7 +3415,7 @@ async function adminPage(view) {
   const todayRow = stats.find(s => String(s.day).slice(0, 10) === today);
   const days = [...stats].sort((a, b) => String(b.day).localeCompare(String(a.day))).slice(0, 14);
 
-  const badge = u => `${u.role === 'admin' ? '<span class="badge adm">админ</span>' : ''}${u.blocked ? '<span class="badge blk">заблокирован</span>' : ''}${u.paused ? '<span class="badge psd">приостановлен</span>' : ''}`;
+  const badge = u => `${u.role === 'admin' ? '<span class="badge adm">админ</span>' : ''}${u.blocked ? '<span class="badge blk">заблокирован</span>' : ''}${u.paused ? '<span class="badge psd">приостановлен</span>' : ''}${u.tester ? '<span class="badge tst">тестировщик</span>' : ''}`;
   // Активный: за 7 дней был на сайте от 5 минут или загрузил модель.
   const active = u => !u.blocked && ((times && tUser[u.id] ? sumDays(tUser[u.id], 7) : 0) >= 300 || (byOwner[u.id] || []).some(m => Date.now() - new Date(m.updated_at || m.created_at || 0) < 7 * 864e5));
   // Свёрнутые карточки пользователей (по клику на шапку раскрываются модели) и сортировка — запоминаем.
@@ -3426,7 +3428,7 @@ async function adminPage(view) {
   const uinfo = u => [
     ['Имя', u.first_name], ['Пол', u.gender === 'm' ? 'Мужской' : u.gender === 'f' ? 'Женский' : ''],
     ['Страна', u.country], ['Город', u.city], ['Почта', u.email], ['Подпись для клиентов', u.display_name],
-    ['Роль', u.role === 'admin' ? 'Администратор' : 'Пользователь'],
+    ['Роль', u.role === 'admin' ? 'Администратор' : u.tester ? 'Тестировщик' : 'Пользователь'],
     ['Зарегистрирован', u.created_at ? new Date(u.created_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : ''],
     ['Моделей', String((byOwner[u.id] || []).length)],
     ['Вес файлов', sizes ? fmtBytes(ownBytes[u.id] || 0) : ''],
@@ -3457,6 +3459,7 @@ async function adminPage(view) {
       <div class="uacts">${self ? '<span class="muted">это вы</span>' : `
         <button class="btn sm b-red" data-act="block" data-id="${u.id}" data-v="${u.blocked ? 0 : 1}">${u.blocked ? 'Разблокировать' : 'Заблокировать'}</button>
         <button class="btn sm b-blue" data-act="pause" data-id="${u.id}" data-v="${u.paused ? 0 : 1}" title="Не сможет загружать модели; уже загруженными пользуется">${u.paused ? 'Возобновить' : 'Приостановить'}</button>
+        <button class="btn sm b-orange${u.tester ? ' on' : ''}" data-act="tester" data-id="${u.id}" data-v="${u.tester ? 0 : 1}" aria-pressed="${!!u.tester}" title="Тестировщик раньше других видит новые функции. Прав админа не даёт">${u.tester ? 'Снять тестировщика' : 'Тестировщик'}</button>
         <button class="btn sm b-green" data-act="role" data-id="${u.id}" data-v="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>`}</div>
       ${mine.length ? '<div class="mlist">' + mine.map((m, i) => smcard(m, i)).join('') + '</div>' : '<p class="muted">Нет моделей</p>'}
     </section>`;
@@ -3483,6 +3486,7 @@ async function adminPage(view) {
           <option value="date">Новые сверху</option>
           <option value="name">По имени (А–Я)</option>
           <option value="online">Сначала в сети</option>
+          <option value="tester">Только тестировщики</option>
           <option value="models">По числу моделей</option>
           <option value="size">По весу файлов</option>
           <option value="time">По времени на сайте (7 дн.)</option>
@@ -3622,7 +3626,7 @@ async function adminPage(view) {
       size: (a, b) => ((ownBytes[b.id] || 0) - (ownBytes[a.id] || 0)) || cmpName(a, b),
       time: (a, b) => ((tUser[b.id] ? sumDays(tUser[b.id], 7) : 0) - (tUser[a.id] ? sumDays(tUser[a.id], 7) : 0)) || cmpName(a, b),
     }[sortBy] || cmpName;
-    let rows = users.filter(u => !q || [u.login, u.email, u.first_name, u.country, u.city].join(' ').toLowerCase().includes(q)).sort(cmp);
+    let rows = users.filter(u => (sortBy !== 'tester' || u.tester) && (!q || [u.login, u.email, u.first_name, u.country, u.city].join(' ').toLowerCase().includes(q))).sort(cmp);
     // п.26 Три списка: администраторы, новые (зарегистрированы за последние 30 дней), старые.
     const newSince = new Date(Date.now() - 61 * 864e5).toISOString();
     // Загрузившие новую модель — выше всех, в сети они или нет; последний загрузивший первый.
@@ -3699,6 +3703,9 @@ async function adminPage(view) {
       if (!confirm(v ? `Приостановить «${u.login}»? Новые модели загружать не сможет, уже загруженными будет пользоваться.` : `Разрешить «${u.login}» снова загружать модели?`)) return;
       btn.disabled = true;
       try { await api.setPaused(id, v); toast('✓ Готово'); u.paused = v; redraw(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
+    } else if (act === 'tester') {
+      const v = btn.dataset.v === '1'; btn.disabled = true;
+      try { await api.setTester(id, v); toast(v ? `✓ «${esc(u.login)}» — тестировщик` : '✓ Метка снята'); u.tester = v; redraw(); } catch (x) { toast('Ошибка: ' + esc(x.message || x)); btn.disabled = false; }
     } else if (act === 'role') {
       const v = btn.dataset.v;
       if (!confirm(v === 'admin' ? `Сделать «${u.login}» администратором? Он получит полный доступ.` : `Снять права администратора с «${u.login}»?`)) return;

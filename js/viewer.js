@@ -2807,11 +2807,12 @@ export class Viewer {
   }
   // Снимки для обложки ленты (4:3): готовые виды, модель вписана в кадр. 'cam' — ровно то, что сейчас на экране.
   // room — показывать стены и пол помещения. → [{view, canvas}]
-  shotCover(views, room = false, w = 960) {
-    const h = Math.round(w * 0.75), out = [];
+  // ar — высота к ширине, bg — цвет фона (миниатюра ссылки — на чёрном)
+  shotCover(views, room = false, w = 960, ar = 0.75, bg = '') {
+    const h = Math.round(w * ar), out = [];
     const grab = view => {
       const src = this.renderer.domElement, c = document.createElement('canvas'); c.width = w; c.height = h;
-      const g = c.getContext('2d'); g.fillStyle = '#f4f2ee'; g.fillRect(0, 0, w, h);
+      const g = c.getContext('2d'); g.fillStyle = bg || '#f4f2ee'; g.fillRect(0, 0, w, h);
       const k = Math.max(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k;
       g.imageSmoothingQuality = 'high'; g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
       out.push({ view, canvas: c });
@@ -2821,6 +2822,7 @@ export class Viewer {
     const size = new THREE.Vector2(); this.renderer.getSize(size);
     try {
       this._withShotCanvas(w, () => {
+        if (bg) this.scene.background = new THREE.Color(bg);
         if (!room) { this.hidden = new Set([...this.hidden, ...this.items.filter(it => it.cat === 'room').map(it => it.part)]); this.applyVisibility(); }
         const box = this.visibleBox(), c = box.getCenter(new THREE.Vector3());
         for (const v of rest) {
@@ -2836,7 +2838,7 @@ export class Viewer {
           }
           this.render(); grab(v);
         }
-      }, 0.75);
+      }, ar);
     } finally { if (this.studio) { this.studio.size(size.x, size.y); this.render(); } }
     return out;
   }

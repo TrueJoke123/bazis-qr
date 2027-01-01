@@ -2,6 +2,7 @@
 // или телефон (мост KonturAndroid.listen в приложении 1.0.2+). Huawei без службы речи Google — строка команды: в неё диктуют микрофоном клавиатуры. Удалять и отправлять голосом намеренно нельзя.
 // Вызов словом «KONTUR» (bqr-voice-wake, у каждого устройства свой): микрофон слушает постоянно, услышал имя — кнопка мигает и ждёт команду (HOT мс).
 // На весь сайт: страницы PAGES, кнопки меню MENU, любая видимая кнопка по её надписи (press), прокрутка, поля калькуляторов (field).
+import * as OWN from './voicecmd.js';
 const $ = s => document.querySelector(s);
 const KA = () => window.KonturAndroid;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -32,14 +33,15 @@ const PAGES = [['kromka.html', /(калькулятор|расчет|остат\
   ['prosmotr-bazis.html', /просмотр\S* базис/, 'Просмотр моделей Базиса']];
 const MENU = [['#bellBtn', /уведомлен/, 'Уведомления'], ['#supBtn', /поддержк/, 'Поддержка'], ['#styleBtn', /оформлен/, 'Оформление'], ['#accBtn', /профил|аккаунт|личн\S* кабинет/, 'Аккаунт'], ['#helpBtn', / справк/, 'Справка'], ['#menuBtn', / меню/, 'Меню']];
 // Эти кнопки голосом не нажимаются никогда
-const DENY = /удал|стере|стира|очист|сброс|отправ|опублик|оплат|купи|покуп|заказать|оформить|поделит|выйти|выход|заверш|заблок|разблок|приостан|связат|исправит|скачать|принять|соглас|разреш|сохранить|войти|зарегистр|создать аккаунт|delete|remove|send|✕|🗑/i;
+export const DENY = /удал|стере|стира|очист|сброс|отправ|опублик|оплат|купи|покуп|заказать|оформить|поделит|выйти|выход|заверш|заблок|разблок|приостан|связат|исправит|скачать|принять|соглас|разреш|сохранить|войти|зарегистр|создать аккаунт|delete|remove|send|✕|🗑/i;
 const WAKE = /(?:^| )(?:контур[а-я]{0,2}|кантур[а-я]?|кондур|контора|контору|кон тур|kontur|contour|kantur|contur)(?= |$)/g;
 // Текст после имени: null — имени не было, '' — только имя
 export function wakeTail(text) { const t = norm(text); let m, at = -1; WAKE.lastIndex = 0; while ((m = WAKE.exec(t))) at = m.index + m[0].length; return at < 0 ? null : t.slice(at).trim(); }
 
 // Фраза → { do, arg, say }. Без обращения к странице, чтобы проверять отдельно.
 export function parse(text) {
-  const t = norm(text).replace(/^ (пожалуйста|слушай|так|ну|а) /, ' '), off = OFF.test(t), cmd = (d, arg, say) => ({ do: d, arg, say });
+  let t = norm(text).replace(/^ (пожалуйста|слушай|так|ну|а) /, ' '); if (!/^ (найди|найти|поищи|ищи|поиск) /.test(t)) t = OWN.digits(t);   // «шестьсот» → 600
+  const off = OFF.test(t), cmd = (d, arg, say) => ({ do: d, arg, say });
   if (!t.trim()) return null;
   if (/ (удали|сотри|отправ|поделись|поделить|оплат|купи)/.test(t)) return cmd('no', null, 'Удалять, отправлять и покупать голосом нельзя — сделайте это кнопкой');
   if (/ (не слушай|перестань слушать|выключи\S* (микрофон|вызов|прослуш))/.test(t)) return cmd('wake', false, 'Вызов по слову «KONTUR» выключен');
@@ -121,11 +123,14 @@ const stems = q => norm(q).trim().split(/[ -]+/).filter(w => w && !/^(на|в|к
 function pressByName(q) {
   const words = stems(q), root = topBox() || document; let best = null, sc = 0;
   for (const e of root.querySelectorAll('button, a[href], summary, [role="button"], [role="tab"], label.chk')) {
-    if (e.closest('#voiceBox') || !shown(e)) continue;
+    if (e.closest('#voiceBox, #voiceRec') || !shown(e)) continue;
     const a = Math.max(fit(e.innerText || '', words), fit((e.querySelector('b, h3') || {}).innerText || '', words), .6 * fit(e.getAttribute('aria-label') || '', words), .6 * fit(e.title || '', words));
     if (a > sc) { sc = a; best = e; }
   }
   if (!best || sc < .12) return 'Не нашёл на экране: «' + q + '»';
+  return pressEl(best);
+}
+function pressEl(best) {
   const full = (best.innerText || '') + ' ' + (best.title || '') + ' ' + (best.getAttribute('aria-label') || '');
   if (DENY.test(full)) return 'Эту кнопку голосом нажимать нельзя — нажмите сами';
   if (best.matches('a[href]') && (best.hasAttribute('download') || new URL(best.href, location.href).origin !== location.origin)) return 'Эту ссылку откройте сами';
@@ -180,7 +185,7 @@ export function initVoice(h) {
   // на сайте — в шапке рядом с меню, в приложении — над нижней панелью справа (в его шапке места нет)
   if (H.app) { btn.className = 'noprint'; document.body.append(btn); } else { const at = $('#menuBtn') || $('#theme'); if (!at) return; at.before(btn); }
   const box = document.createElement('div'); box.id = 'voiceBox'; box.className = 'glass noprint'; box.hidden = true; box.setAttribute('role', 'status'); box.setAttribute('aria-live', 'polite'); document.body.append(box);
-  let hot = 0, rec = null, live = false, timer = 0, done = false, mute = 0, asked = false;
+  const known = t => !!(OWN.findOwn(wakeTail(t) || t) || parse(t)); let catcher = null, hot = 0, rec = null, live = false, timer = 0, done = false, mute = 0, asked = false;
   const NOSR = 'bqr-voice-ok', mem = v => { try { if (v === undefined) return localStorage.getItem(NOSR) === '1'; if (v) localStorage.setItem(NOSR, '1'); else localStorage.removeItem(NOSR); } catch { /* ok */ } return false; };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const show = (big, small = '', ms = 0, offer = false) => { clearTimeout(timer); box.innerHTML = `<span class="vb-m">${MIC}</span><span class="vb-t"><b>${esc(big)}</b><small>${esc(small)}</small></span>${offer ? '<button type="button" data-v="wake">Включить</button>' : '<button type="button" data-v="help">Команды</button>'}<button type="button" data-v="x" aria-label="Закрыть">✕</button>`; box.classList.toggle('live', live || !!hot); box.hidden = false; if (ms) timer = setTimeout(() => { box.hidden = true; }, ms); };
@@ -192,7 +197,26 @@ export function initVoice(h) {
     f.onsubmit = e => { e.preventDefault(); const t = i.value.trim(); if (!t) return i.focus(); i.blur(); run(t); };
   };
   const SAY = 'Нажмите микрофон на клавиатуре и скажите команду. Можно и напечатать.';
-  const help = () => { box.hidden = true; H.dialog(`<h2>Голосовые команды</h2><p class="muted">Нажмите на микрофон и скажите одну команду обычными словами. Нажать на команду ниже — выполнить её. Кнопку на экране можно назвать по надписи: «Открой чек-лист», «Нажми общий доступ», а поле калькулятора — «Ширина 600».</p>${canWake() ? wakeBtn() + '<p class="muted small">Скажите «KONTUR» — кнопка микрофона замигает, затем скажите команду. Можно сразу: «KONTUR, открой фасады». Пока вызов включён и сайт на экране, микрофон слушает постоянно: это расходует заряд и интернет.</p>' : ''}${HELP.map(([h, l]) => `<h3>${h}</h3><div class="vh">${l.map(x => `<button type="button" class="btn sm ghost">${x}</button>`).join('')}</div>`).join('')}<p class="muted small">Удалять и отправлять голосом нельзя. Речь распознаёт браузер или телефон (обычно через интернет), сайт её не записывает.</p>`, b => b.querySelectorAll('.vh button').forEach(x => x.onclick = () => { H.closeDialog(); run(x.textContent); })); };
+  // ---- свои команды (voicecmd.js)
+  const tool = { list: HELP, dialog: (h, f) => H.dialog(h, f), close: () => H.closeDialog(), play: (a, name) => play(a, name), listen: cb => { catcher = cb; start(); } };
+  const one = x => {                                       // один шаг своей команды
+    if (typeof x === 'string') { const c = parse(x); if (!c || /^(no|help|cancel|wake)$/.test(c.do)) return c && c.do === 'no' ? c.say : 'Не понял: «' + x + '»'; try { return act(c); } catch (e) { console.warn('voice', e); return 'Не получилось'; } }
+    let e = null; try { e = x.s ? $(x.s) : null; } catch { /* чужой селектор */ }
+    if (!e || e.closest('#voiceBox, #voiceRec')) return pressByName(x.n);
+    if (e.disabled || e.hidden) return 'Здесь это недоступно';
+    if (e.closest('#tab-3d') && H.viewer && H.tab !== '3d') H.showTab('3d');
+    return pressEl(e);
+  };
+  const play = (a, name) => { show(name, a.length > 1 ? 'Выполняю по шагам' : ''); OWN.runSteps(a, name, one, show).then(ok => { if (ok) show('✓ ' + name, '', 2600); }); };
+  const editOwn = d => OWN.edit(d, tool, help);
+  const help = () => { box.hidden = true; H.dialog(`<h2>Голосовые команды</h2><p class="muted">Нажмите на микрофон и скажите одну команду обычными словами. Нажать на команду ниже — выполнить её. Кнопку на экране можно назвать по надписи: «Открой чек-лист», «Нажми общий доступ», а поле калькулятора — «Ширина 600».</p>${canWake() ? wakeBtn() + '<p class="muted small">Скажите «KONTUR» — кнопка микрофона замигает, затем скажите команду. Можно сразу: «KONTUR, открой фасады». Пока вызов включён и сайт на экране, микрофон слушает постоянно: это расходует заряд и интернет.</p>' : ''}${OWN.ownHtml()}<div class="vedh"><h3>Готовые команды</h3><button type="button" class="btn sm" data-ved aria-pressed="false">✎ Изменить</button></div><p class="muted small vedn" hidden>Нажмите на команду, чтобы дать ей свою фразу или другое действие.</p>${HELP.map(([h, l]) => `<h3>${h}</h3><div class="vh">${l.map(x => `<button type="button" class="btn sm ghost${OWN.edited(x) ? ' ved' : ''}" data-cmd>${x}</button>`).join('')}</div>`).join('')}<p class="muted small">Удалять и отправлять голосом нельзя. Речь распознаёт браузер или телефон (обычно через интернет), сайт её не записывает.</p>`, b => {
+    let ed = false; const bt = b.querySelector('[data-ved]');
+    bt.onclick = () => { ed = !ed; bt.classList.toggle('on', ed); bt.setAttribute('aria-pressed', ed); bt.textContent = ed ? 'Готово' : '✎ Изменить'; b.querySelector('.vedn').hidden = !ed; b.classList.toggle('vedit', ed); };
+    b.querySelectorAll('[data-cmd]').forEach(x => x.onclick = () => { const t = x.textContent; if (ed) return editOwn(OWN.draftFor(t)); H.closeDialog(); const m = OWN.load().find(c => c.src === t); if (m) play(m.a, m.p[0]); else run(t); });
+    b.querySelector('[data-onew]').onclick = () => editOwn(OWN.draftFor());
+    b.querySelectorAll('[data-oed]').forEach(x => x.onclick = () => editOwn(OWN.draftFor('', x.dataset.oed)));
+    b.querySelectorAll('[data-own]').forEach(x => x.onclick = () => { const m = OWN.load().find(c => c.id === x.dataset.own); H.closeDialog(); if (m) play(m.a, m.p[0]); });
+  }); };
   const ready = s => { const b = $(s); return b && !b.hidden && !b.disabled ? b : null; };
   function act(c) {                                        // '' — получилось, иначе причина
     const v = H.viewer, need = 'Сначала откройте модель', to3d = () => { if (!v) return false; if (H.tab !== '3d') H.showTab('3d'); return true; };
@@ -240,8 +264,10 @@ export function initVoice(h) {
   }
   // true — команда выполнена
   function run(text) {
-    const own = wakeTail(text), c = parse(own || text);
-    if (c && c.do === 'cancel') { box.hidden = true; return true; }
+    const own = wakeTail(text); if (catcher) { const f = catcher; catcher = null; box.hidden = true; f(own || text); return true; }
+    const mine = OWN.findOwn(own || text); if (mine) { play(mine.a, mine.p[0]); return true; }
+    const p0 = parse(own || text), c = p0 && OWN.isOff(p0) ? null : p0;
+    if (c && c.do === 'cancel') { OWN.stopSteps(); box.hidden = true; return true; }
     if (!c) return void show('Не понял: «' + text + '»', 'Скажите, например: «открой фасады», «вид спереди», «открой раскрой»', 6000);
     if (c.do === 'help') { help(); return true; }
     if (c.do === 'no') return void show(c.say, '', 5000);
@@ -252,18 +278,18 @@ export function initVoice(h) {
     return !bad;
   }
   const ERR = { mic: 'Разрешите микрофон: настройки телефона → Приложения → KONTUR → Разрешения', 'not-allowed': 'Разрешите микрофон для сайта в настройках браузера', 'service-not-allowed': 'Распознавание речи выключено в этом браузере', 'audio-capture': 'Микрофон не найден', network: 'Для распознавания нужен интернет', 'no-speech': 'Ничего не услышал. Нажмите микрофон ещё раз', app: 'На телефоне нет распознавания речи. Установите или включите приложение Google', lang: 'Служба речи телефона не знает русский язык', busy: 'Микрофон занят другим приложением' };
-  const end = () => { clearTimeout(mute); live = false; nextAt = Date.now() + 500; rec = null; btn.classList.remove('on'); box.classList.remove('live'); };
+  const end = () => { clearTimeout(mute); live = false; lamp(); nextAt = Date.now() + 500; rec = null; btn.classList.remove('on'); box.classList.remove('live'); };
   const heard = (text, final) => { if (done) return; clearTimeout(mute); if (final) { done = true; end(); if (inApp) mem(true); run(text); } else show(text || 'Слушаю…', 'Говорите команду'); };
-  const fail = k => { if (done) return; done = true; end(); if (k === 'aborted') { box.hidden = true; return; } if (inApp && huawei()) { mem(false); return type((k === 'no-speech' ? 'Ничего не услышал' : ERR[k] && k !== 'app' ? ERR[k] : 'Телефон не распознал речь') + '. ' + SAY); } show(ERR[k] || 'Не получилось распознать речь', '', 6000); };
+  const fail = k => { if (done) return; done = true; end(); if (catcher) { const f = catcher; catcher = null; f(''); } if (k === 'aborted') { box.hidden = true; return; } if (inApp && huawei()) { mem(false); return type((k === 'no-speech' ? 'Ничего не услышал' : ERR[k] && k !== 'app' ? ERR[k] : 'Телефон не распознал речь') + '. ' + SAY); } show(ERR[k] || 'Не получилось распознать речь', '', 6000); };
   window.konturVoice = (type, text) => { if (!live) return wakeApp(type, text); if (type === 'part') heard(text, false); else if (type === 'final') heard(text, true); else fail(text); };
   function stop() { if (!live) return; if (native()) { try { KA().stopListen(); } catch { /* */ } fail('aborted'); } else if (rec) { const r = rec; fail('aborted'); try { r.abort(); } catch { /* */ } } }
   function start(again) {
     if (inApp && !native()) { if (!huawei()) return H.toast('Голосовое управление есть в новой версии приложения: «Профиль → Проверить обновление»', 5000); if (asked || !H.update) return type('В вашей версии приложения голоса нет, обновите её: «Профиль → Проверить обновление». ' + SAY); asked = true; return H.update(); }
     if (inApp && huawei() && !again && !mem()) return type(SAY);   // Huawei: строка сразу, пока голос хоть раз не сработал
-    quiet(); cool(); done = false; live = true; btn.classList.add('on'); show('Слушаю…', 'Например: «открой фасады», «вид спереди», «найди кухню»');
+    quiet(); cool(); done = false; live = true; lamp(); btn.classList.add('on'); show('Слушаю…', 'Например: «открой фасады», «вид спереди», «найди кухню»');
     if (native()) { mute = setTimeout(() => { if (!live || document.hidden) return; try { KA().stopListen(); } catch { /* */ } fail('other'); }, 20000); try { KA().listen(); } catch { fail('app'); } return; }
     const r = rec = new SR(); r.lang = 'ru-RU'; r.interimResults = true; r.maxAlternatives = 3; r.continuous = false; let last = '';
-    r.onresult = e => { if (rec !== r) return; const x = e.results[e.results.length - 1], alt = [...x].map(a => a.transcript.trim()); last = alt[0] || last; heard(x.isFinal ? alt.find(a => parse(a)) || alt[0] : alt[0], x.isFinal); };
+    r.onresult = e => { if (rec !== r) return; const x = e.results[e.results.length - 1], alt = [...x].map(a => a.transcript.trim()); last = alt[0] || last; heard(x.isFinal ? alt.find(known) || alt[0] : alt[0], x.isFinal); };
     r.onerror = e => { if (rec === r) fail(e.error); }; r.onend = () => { if (rec === r) { if (last) heard(last, true); else fail('no-speech'); } };
     try { r.start(); } catch { fail('service-not-allowed'); }
   }
@@ -272,8 +298,9 @@ export function initVoice(h) {
   const root = document.documentElement; let sess = null, nextAt = 0, fails = 0, okOnce = false, tapped = false;
   const canWake = () => inApp ? native() && !!KA().listenWake : !!SR;
   const quiet = () => { const s = sess; sess = null; if (!s) return; if (s.r) { try { s.r.abort(); } catch { /* */ } } else { try { KA().stopListen(); } catch { /* */ } } };
-  const cool = () => { if (!hot) return; hot = 0; root.classList.remove('v-hot'); box.classList.remove('live'); };
-  const heat = () => { hot = Date.now() + HOT; root.classList.add('v-hot'); };
+  const lamp = () => { root.classList.toggle('v-live', live); root.classList.toggle('v-hot', !!hot); };   // кнопка мигает, в приложении открывается язычок
+  const cool = () => { if (!hot) return; hot = 0; lamp(); box.classList.remove('live'); };
+  const heat = () => { hot = Date.now() + HOT; lamp(); };
   const paintWake = () => { const on = wakeOn(); root.classList.toggle('v-wake', on); document.querySelectorAll('[data-wake]').forEach(b => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); btn.title = on ? 'Скажите «KONTUR» и команду — или нажмите и скажите команду' : 'Голосовое управление: нажмите и скажите команду'; };
   function setWake(v) {
     if (v && !canWake()) { if (inApp) { H.toast('Вызов словом «KONTUR» есть в новой версии приложения: «Профиль → Проверить обновление»', 6000); if (H.update) H.update(); } return; }
@@ -302,7 +329,7 @@ export function initVoice(h) {
     r.onstart = () => { okOnce = true; };
     r.onresult = e => {
       if (sess !== s) return; const l = [...e.results].slice(base), fin = l.length > 0 && l[l.length - 1].isFinal;
-      const pick = x => { const a = [...x].map(y => y.transcript.trim()); return a.find(y => wakeTail(y) !== null) || (x.isFinal && hot && a.find(y => parse(y))) || a[0] || ''; };
+      const pick = x => { const a = [...x].map(y => y.transcript.trim()); return a.find(y => wakeTail(y) !== null) || (x.isFinal && hot && a.find(known)) || a[0] || ''; };
       if (fin) base = e.results.length; if (l.length) hearW(l.map(pick).join(' '), fin);
     };
     r.onerror = e => {
@@ -325,7 +352,7 @@ export function initVoice(h) {
   document.addEventListener('pointerdown', () => { if (nextAt === Infinity) { tapped = true; nextAt = 0; } }, true);
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-wake]'); if (!b) return; e.preventDefault(); setWake(!wakeOn()); if (wakeOn()) show('Скажите «KONTUR»', 'Кнопка замигает — и говорите команду', 5000); });
   { const m = $('#styleBtn'); if (m) { const b = document.createElement('button'); b.type = 'button'; b.id = 'wakeRow'; b.dataset.wake = ''; b.className = 'wkrow'; b.title = 'Скажите «KONTUR» и команду — кнопку нажимать не нужно'; b.innerHTML = `<i class="ic">${MIC}</i><span>Вызов голосом «KONTUR»</span><em></em>`; m.before(b); } }
-  paintWake();
+  paintWake(); OWN.resume(one, show); OWN.record(tool, help);
 
   btn.onclick = () => live ? stop() : start();
   box.onclick = e => { const k = e.target.closest('[data-v]'); if (!k) return; stop(); cool(); box.hidden = true; if (k.dataset.v === 'wake') { setWake(true); return show('Скажите «KONTUR»', 'Кнопка замигает — и говорите команду', 5000); } if (k.dataset.v === 'mic') return start(true); if (k.dataset.v === 'help') help(); };

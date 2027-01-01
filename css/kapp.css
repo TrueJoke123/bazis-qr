@@ -247,9 +247,9 @@
 .kapp .odot { width: 11px; height: 11px; margin: 0 4px 0 2px; }
 .kapp #kBoot { position: fixed; inset: 0; z-index: 501; background: var(--bg); align-items: center; justify-content: center; }
 .kapp:not(.k-spl) #kBoot .kspl, .kapp.k-spl #kBoot .dots { display: none; } .kapp #kBoot.out { opacity: 0; transition: opacity .36s ease; pointer-events: none; }
-.kapp .kspl { position: absolute; left: 50%; top: 50%; width: 170px; height: 170px; margin: -85px 0 0 -85px; } .kapp .kspl > div, .kapp .kspl svg { width: 170px; height: 170px; display: block; }
+.kapp .kspl { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; } .kapp .kspl > div, .kapp .kspl svg { width: 120px; height: 120px; display: block; }
 .kapp .kspl img { width: 100%; height: 100%; object-fit: contain; animation: lgFloat 3.6s ease-in-out infinite; }
-.kapp .kspl b { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 26px; font: 700 34px/1 var(--gost); letter-spacing: 9px; text-indent: 9px; white-space: nowrap; visibility: hidden; } .kapp .kspl.on b { visibility: visible; } .kapp .kspl b i { display: inline-block; font-style: normal; }
+.kapp .kspl b { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 18px; font: 700 23px/1 var(--gost); letter-spacing: 6px; text-indent: 6px; white-space: nowrap; visibility: hidden; } .kapp .kspl.on b { visibility: visible; } .kapp .kspl b i { display: inline-block; font-style: normal; }
 .kapp[data-theme="dark"] .kspl b { text-shadow: 0 0 10px rgba(255,255,255,.45), 0 0 18px color-mix(in srgb, #dcc6ff 40%, transparent); }
 
 /* 2026-12-23: «Редактировать» и масштаб листа — рядом с «Поделиться»; «Работы» — список с прокруткой */
@@ -285,17 +285,17 @@
 .kapp.k-docs .annbar .annsz { flex: 1 1 100%; order: 2; } .kapp.k-docs .annbar .annhint { flex: 1 1 100%; order: 3; max-height: 32px; overflow: auto; margin: 0; }
 .kapp.k-docs .annbar .anndst { flex: 1 1 100%; } .kapp.k-docs .annbar .anntools .dstl { grid-template-columns: repeat(3, 1fr); }
 
-/* Голос: в 3D — в центре нижней панели, в документах нет, в «Моих работах» и «Управлении» — под язычком */
-.kapp.k-3d #micBtn, .kapp.k-docs #micBtn { display: none; } /* в 3D, и на весь экран тоже, голос — в нижней панели */
+/* Голос: в 3D — в центре нижней панели, на остальных страницах — под язычком. Пока голос работает (v-live, v-hot), язычок сам открыт и кнопка мигает; в документах язычок есть только в это время */
+.kapp.k-3d #micBtn, .kapp.k-docs:not(.v-live, .v-hot) #micBtn { display: none; } /* в 3D, и на весь экран тоже, голос — в нижней панели */
 .kapp .kbar button[data-b="mic"].on { color: #fff; background: #dc2626; border-color: #dc2626; }
 .kvtab { display: none; }
-.kapp.k-vtab #kVoice { display: grid; place-items: center; position: fixed; z-index: 58; left: 50%; margin-left: -34px; bottom: calc(var(--kb) - 1px); width: 68px; height: 32px; padding: 3px 0 0; align-items: start !important; border-radius: 14px 14px 0 0;
+.kapp.k-vtab #kVoice { display: grid; place-items: center; position: fixed; z-index: 58; left: 50%; margin-left: -50px; bottom: calc(var(--kb) - 1px); width: 100px; height: 32px; padding: 3px 0 0; align-items: start !important; border-radius: 14px 14px 0 0;
   border: 1px solid var(--glass-line); border-bottom: 0; background: var(--glass); color: var(--kacc); backdrop-filter: blur(14px); transform: none; }
 #kVoice::after { content: ''; position: absolute; inset: -14px -10px 0; }
 #kVoice svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
-.kapp.k-vopen #kVoice svg { transform: rotate(180deg); }
+.kapp:is(.k-vopen, .v-live, .v-hot) #kVoice svg { transform: rotate(180deg); }
 .kapp.k-vtab #micBtn { right: auto; left: 50%; margin-left: -30px; bottom: calc(var(--kb) + 42px); z-index: 58; transition: transform .22s var(--ease), opacity .18s, visibility .22s; }
-.kapp.k-vtab:not(.k-vopen) #micBtn { transform: translateY(46px) scale(.4); opacity: 0; visibility: hidden; }
+.kapp.k-vtab:not(.k-vopen, .v-live, .v-hot) #micBtn { transform: translateY(46px) scale(.4); opacity: 0; visibility: hidden; }
 
 /* Нажатие без серых прямоугольников, выделения текста и рамок */
 .kapp, .kapp * { -webkit-tap-highlight-color: transparent; }

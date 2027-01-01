@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "asia.kontur3d.app",
+    "sha256_cert_fingerprints": ["97:79:7A:A8:51:49:64:F8:5F:42:91:1B:46:06:32:C4:02:E3:18:6E:77:29:F3:7F:07:61:44:CD:04:CC:0E:CF"]
+  }
+}]

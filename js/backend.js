@@ -173,6 +173,12 @@ export async function setThumb(id, thumb) {
   return true;
 }
 
+// Картинка для ссылки (schema26.sql, sharecard.js)
+export async function setCard(id, card) {
+  const { error } = await sb.from('models').update({ card }).eq('id', id);
+  return !error;
+}
+
 // Все модели (для админа; RLS отдаёт их только администратору).
 export async function listAllModels() {
   const run = cols => sb.from('models').select(cols).order('updated_at', { ascending: false });
@@ -381,7 +387,7 @@ export async function visitStats() {
 
 export async function listUsers() {
   // без brand_logo: это картинка на сотни килобайт, в списках она не нужна
-  const { data, error } = await sb.from('profiles').select('id,login,email,role,blocked,paused,created_at,display_name,first_name,gender,country,city').order('created_at', { ascending: false });
+  const { data, error } = await sb.from('profiles').select('id,login,email,role,blocked,paused,tester,created_at,display_name,first_name,gender,country,city').order('created_at', { ascending: false });
   if (error) throw new Error(error.message);
   return data || [];
 }
@@ -437,6 +443,12 @@ export async function setBlocked(userId, blocked) {
 export async function setPaused(userId, paused) {
   const { error } = await sb.from('profiles').update({ paused }).eq('id', userId);
   if (error) throw new Error(/paused/.test(error.message) ? 'в базе ещё не включена эта функция (schema15.sql)' : error.message);
+}
+
+// Тестировщик: метка и ранний доступ (schema25.sql, early.js)
+export async function setTester(userId, tester) {
+  const { error } = await sb.from('profiles').update({ tester }).eq('id', userId);
+  if (error) throw new Error(error.message);
 }
 
 export async function setRole(userId, role) {

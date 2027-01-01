@@ -237,7 +237,7 @@ function build() {
   document.body.appendChild(foot);
   $('#kOpen3d').onclick = () => H.showTab('3d');
 
-  // «Мои работы» и «Управление»: язычок по центру над нижней панелью, из него выезжает микрофон
+  // Все страницы, кроме 3D: язычок по центру над нижней панелью, из него выезжает микрофон
   const vt = document.createElement('button'); vt.id = 'kVoice'; vt.type = 'button'; vt.className = 'kvtab'; vt.innerHTML = SVG('<path d="m6 15 6-6 6 6"/>');
   const vset = on => { root.classList.toggle('k-vopen', on); vt.setAttribute('aria-expanded', on); vt.setAttribute('aria-label', on ? 'Спрятать микрофон' : 'Голосовое управление'); };
   document.body.appendChild(vt); vset(false); vt.onclick = () => vset(!root.classList.contains('k-vopen'));
@@ -342,7 +342,7 @@ function sync() {
   root.classList.toggle('k-docs', docs);
   root.classList.toggle('k-home', home);
   root.classList.toggle('k-works', works);
-  root.classList.toggle('k-vtab', works || (home && new URLSearchParams(location.search).get('admin') === '1'));
+  root.classList.toggle('k-vtab', home || (docs && (root.classList.contains('v-live') || root.classList.contains('v-hot'))));
   if (d3) onePanel(); else { root.classList.remove('k-more', 'k-panel', 'k-full', 'k-wks'); wasOpen = []; }
   $('#kSmeta').hidden = !d3 || H.client;   // ссылка для клиента — только 3D
   $('#kStyle').hidden = !d3;
