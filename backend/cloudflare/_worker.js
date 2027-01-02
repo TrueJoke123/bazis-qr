@@ -18,7 +18,7 @@ async function answer(req) {
   }
   const code = u.searchParams.get('s') || '', to = SITE + u.search;
   if (u.pathname !== '/' || !CODE.test(code)) return Response.redirect(SITE, 302);
-  const c = await card(code, false), name = c && c.name ? String(c.name).slice(0, 120) : 'KONTUR', pic = c ? `${u.origin}/p/${code}.jpg` : SITE + 'icons/share.png';
+  const c = await card(code, false), no = c && c.no ? String(c.no).slice(0, 60) : '', name = c && c.name ? (no ? (/^(договор|заказ|№)/i.test(no) ? no : 'Договор № ' + no) + ' · ' : '') + String(c.name).slice(0, 120) : 'KONTUR', pic = c ? `${u.origin}/p/${code}.jpg` : SITE + 'icons/share.png';
   const text = u.searchParams.get('f') === '1' ? '3D-модель, чертежи и бирки' : '3D-модель: вращайте и приближайте';
   return new Response(`<!doctype html><html lang="ru" style="background:#000"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(name)}</title><meta name="robots" content="noindex">
 <meta property="og:type" content="website"><meta property="og:site_name" content="KONTUR"><meta property="og:title" content="${esc(name)}"><meta property="og:description" content="${esc(text)}"><meta property="og:image" content="${esc(pic)}"><meta property="og:url" content="${esc(u.origin + '/?s=' + code)}"><meta name="twitter:card" content="summary_large_image">

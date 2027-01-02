@@ -8,6 +8,12 @@ const sheetsOf = tab => [...tab.querySelectorAll('.sc-sheet')].filter(s => !s.cl
 export const pagerStage = () => P && P.st;
 export const pagerTab = () => P && P.tab;
 export const pagerLive = () => !!(P && P.box.isConnected && P.list.every(s => s.isConnected));
+// Листание голосом: '+', '-', 'end' или номер. '' — получилось
+export function pagerGo(k) {
+  const n = P.list.length, now = P.i, to = k === '+' ? now + 1 : k === '-' ? now - 1 : k === 'end' ? n - 1 : k - 1;
+  if (to < 0) return k === '-' ? 'Это первый лист' : 'Такого листа нет'; if (to >= n) return k === '+' ? 'Это последний лист' : 'Всего листов: ' + n;
+  P.go(to - now); return '';
+}
 export function closePager() {
   if (!P) return; const p = P; P = null;
   p.free(); p.box.remove(); document.documentElement.classList.remove('shpon');
@@ -91,7 +97,7 @@ export function openPager(tab) {
   const key = e => { const d = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key]; if (d) { e.preventDefault(); go(d); } };
   addEventListener('resize', size); addEventListener('keydown', key);
   document.documentElement.classList.add('shpon');
-  P = { box, st, tab, list, i, free() { removeEventListener('resize', size); removeEventListener('keydown', key); } };
+  P = { box, st, tab, list, i, go, free() { removeEventListener('resize', size); removeEventListener('keydown', key); } };
   size();
   return true;
 }

@@ -5,13 +5,14 @@ import { DR_NAME } from './names.js';
 import { openHook, drawingSVG, holeTable, edgeTable, isCurved, contourTable, cutoutTable } from './drawing.js';
 import { SIZES, labelHTML, qrSVG } from './labels.js';
 import { renderAssembly } from './assembly.js';
-import { renderDetail, kindOf } from './sheets.js';
+import { renderDetail, kindOf, logoHtml } from './sheets.js';
+import { loadLogo, localLogo, openLogo, closeLogo, initLogoPick } from './logopick.js';
 import { renderGlass, renderMirror } from './glassblank.js';
 import { readBrand, modelBrandDialog } from './modelbrand.js';
 import { renderSmeta } from './smeta.js';
-import { docFull, setFull, isFull } from './docfull.js';
+import { docFull, setFull, isFull, pager } from './docfull.js';
 import { foldersBar, folderPage } from './folders.js';
-import { initVoice } from './voice.js';
+import { initVoice, canVoice } from './voice.js';
 import { GRID_STEPS, gridStep, saveGridStep, gridOn, saveGridOn } from './grid3d.js';
 import { startTapFx } from './tapfx.js';
 import { hwTotals, hwBar, hwBind, HW_TITLES } from './hwset.js';
@@ -22,7 +23,7 @@ import { openShot } from './shotdlg.js';
 import { dimStyle, dimStyleUi } from './dimstyle.js';
 import * as api from './backend.js';
 import { thumbAttr, scanThumbs, dropThumb, clearThumbs } from './thumbs.js';
-import { prettyLink, makeCard } from './sharecard.js';
+import { SHARE_HOST, prettyLink, makeCard, drawCard, cardShot, loadPic } from './sharecard.js';
 import { getShared, putShared, touchShared } from './sharecache.js';
 import { initI18n } from './i18n.js';
 import { applyLayout, startLayoutEdit } from './layout.js';
@@ -355,6 +356,7 @@ function accDialog() {
         <a class="btn grad big" href="./?my=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Мои работы</span></a>
         ${adm ? `<a class="btn grad big" href="./?admin=1" style="justify-content:center;text-decoration:none">${ICON.list}<span>Управление</span><em class="plusn" id="admPlus"></em></a>` : ''}
         <button class="btn big" id="brandBtn">${ICON.user}<span>Профиль и бренд</span></button>
+        ${canVoice() ? `<button class="btn big" type="button" data-vset>${MIC_IC}<span>Голосовое управление</span></button>` : ''}
         <button class="btn big" id="pwBtn">${ICON.key}<span>Сменить пароль</span></button>
         <button class="btn big" id="emailBtn">${ICON.qr}<span>${me.hasRealEmail ? 'Почта: ' + esc(me.email || '') : 'Добавить почту для сброса'}</span></button>
         <button class="btn big" id="devBtn">${ICON.key}<span>Устройства и выход</span><em class="plusn" id="devN"></em></button>
@@ -595,13 +597,24 @@ async function shareTimer(el, ref) {
     show();
   };
 }
+// «Примерить в комнате» — js/ar.js
+async function showAR() {
+  if (!model || !viewer) return; if (current !== '3d') showTab('3d');
+  try { const m = await import('./ar.js'); await m.openAR({ viewer, name: model.name || '', url: modelUrl(true), qrSvg, dialog, closeDialog, toast, copyText, esc }); }
+  catch (e) { toast('Примерка не открылась: ' + e.message); }
+}
 function shareDialog(src) {
   let client = true;
   const name = src ? src.name : model.name;
   const link = cl => src ? `${BASE}?s=${src.code}${cl ? '' : '&f=1'}` : modelUrl(cl);
   const named = cl => prettyLink(link(cl) + linkName(name));   // с названием и миниатюрой, если включено (sharecard.js)
-  if (!src && me && REV.edit) makeCard(viewer, model.supaId, api);
-  const pinfo = cl => src ? { name: src.name, order: src.ord, shot: null } : undefined;
+  // Обложка: чёрный фон, изделие, номер договора и название
+  const cid = src ? src.id : model.supaId, code = src ? src.code : model.supaShare || params.get('s') || '', edit = !!(me && cid && (src || REV.edit));
+  const C = { no: (src ? src.ord : model.order) || '', shot: null, dark: false }, gone = () => !document.querySelector('#shCard');
+  const cover = (qr, w) => { const q = qr ? qrOf(link(client)) : null; return drawCard({ shot: C.shot, dark: C.dark, name, no: C.no, w, qr: q && { n: q.getModuleCount(), dark: (a, b) => q.isDark(a, b) } }); };
+  const paint = async () => { const c = await cover(true, 1200), h = document.querySelector('#shCard'); if (h) { c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Обложка: ${C.no ? C.no + ', ' : ''}${name}`); h.replaceChildren(c); } if (edit && SHARE_HOST) makeCard(cid, await cover(false, 800), C.no + '|' + name + '|' + !!C.shot, api); };
+  const coverBlob = async () => new Promise(async r => (await cover(true, 1600)).toBlob(r, 'image/png'));
+  const pinfo = () => src ? { name: src.name, order: C.no, shot: null } : undefined;
   const draw = box => {
     const url = link(client);
     box.querySelector('.qrwrap').innerHTML = qrSvg(url);
@@ -613,32 +626,45 @@ function shareDialog(src) {
   };
   dialog(`<h2>Поделиться</h2><div class="muted">${esc(name)}</div>
     ${(CLIENT && !src) ? '' : '<div class="sw"><button data-k="c" class="on">Для клиента</button><button data-k="f">Для цеха</button></div>'}
+    <div id="shCard"></div>${edit ? '<label class="shno">Номер договора <input id="shNo" maxlength="60" autocomplete="off"></label>' : ''}
     <div class="qrwrap"></div>
     <div class="linkrow"><input id="shLink" readonly><button class="btn primary" id="shCopy">${ICON.copy}<span>Копировать</span></button></div>
     <div class="sharebtns">
+      <button class="btn big" id="shCov">${ICON.down}<span>Скачать обложку</span></button>
       <button class="btn big" id="shPng">${ICON.down}<span>Скачать QR</span></button>
       <button class="btn grad big" id="shSend">${ICON.share}<span>Отправить</span></button>
     </div>
     <div class="shtm" id="shTm" hidden></div>
     <p class="hint" id="shHint"></p>`, box => {
     draw(box);
+    const noIn = box.querySelector('#shNo'); let noT = 0, noWas = C.no; if (noIn) noIn.value = C.no;
+    (async () => {
+      const inf = api && code ? await api.shareCard(code).catch(() => null) : null;
+      if (src) { C.shot = await loadPic(await api.oneThumb(cid).catch(() => '')); } else if (viewer) { C.shot = cardShot(viewer, 1400); C.dark = true; }
+      if (gone()) return; if (inf && typeof inf.no === 'string' && C.no === noWas) { C.no = noWas = inf.no; if (noIn) noIn.value = C.no; } paint();
+    })();
+    if (noIn) {
+      noIn.oninput = () => { C.no = noIn.value.trim(); clearTimeout(noT); noT = setTimeout(paint, 350); };
+      noIn.onchange = async () => { if (C.no === noWas) return; try { await api.setCardNo(cid, C.no); noWas = C.no; if (!C.no) { const i = await api.shareCard(code); C.no = noWas = (i && i.no) || ''; noIn.value = C.no; } paint(); toast('✓ Номер договора сохранён'); } catch (e) { toast('Не сохранилось: ' + e.message); } };
+    }
+    box.querySelector('#shCov').onclick = async () => { const a = document.createElement('a'); a.href = URL.createObjectURL(await coverBlob()); a.download = fileName(name) + ' — обложка.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('✓ Обложка сохранена'); };
     shareTimer(box.querySelector('#shTm'), src ? { id: src.id, code: src.code } : { id: model.supaId, code: model.supaShare });
     box.querySelectorAll('.sw button').forEach(b => { b.onclick = () => { client = b.dataset.k === 'c'; draw(box); }; });
     box.querySelector('#shLink').onclick = e => e.target.select();
     box.querySelector('#shCopy').onclick = async () => { toast(await copyText(named(client)) ? '✓ Ссылка скопирована' : 'Не удалось скопировать'); };
     box.querySelector('#shPng').onclick = async () => {
       // #16: чистый QR без 3D-картинки — только название, код и ссылка.
-      const base = pinfo(client) || { name: model.name, order: model.order };
+      const base = pinfo(client) || { name: model.name, order: C.no };
       const blob = await sharePng(link(client), { name: base.name, order: base.order, shot: null });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName(name) + ' — QR.png';
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       toast('✓ Картинка с QR сохранена');
     };
     box.querySelector('#shSend').onclick = async () => {
-      const url = named(client), text = name + ' — 3D-модель';
+      const url = named(client), text = (C.no ? C.no + ' · ' : '') + name + ' — 3D-модель';
       if (navigator.share) {
         try {
-          const blob = await sharePng(link(client), pinfo(client)), file = new File([blob], fileName(name) + '.png', { type: 'image/png' });
+          const blob = await coverBlob(), file = new File([blob], fileName(name) + '.png', { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ title: text, text: text + '\n' + url, files: [file] });
           else await navigator.share({ title: text, text, url });
         } catch { /* отменили */ }
@@ -2056,14 +2082,14 @@ function showTab(t) {
     render: getRender, renderUrl: modelUrl(false) + '&render=1', photo: () => openPhotoRender() });
   if (t === 'check') renderCheck();
   if (t === 'labels') renderLabels();
-  if (t === 'detail') renderDetail($('#tab-detail'), docM(), { logo: drawLogo(), partUrl, detUrl: CLIENT ? '' : modelUrl(false) + '&tab=detail', check: {
+  if (t === 'detail') renderDetail($('#tab-detail'), docM(), { logo: drawLogo() || 'base', partUrl, detUrl: CLIENT ? '' : modelUrl(false) + '&tab=detail', check: {
     get: () => store.get(ckKey(), {}),
     toggle: (ns, on) => { const c = store.get(ckKey(), {}); for (const n of ns) { if (on) c[n] = Date.now(); else delete c[n]; } store.set(ckKey(), c); if (current === 'check') refreshCheck(); },
   } });
   if (t === 'glass') renderGlass($('#tab-glass'), docM(), blankCtx());
   if (t === 'mirror') renderMirror($('#tab-mirror'), docM(), blankCtx());
   if (t === 'cut') renderCut();
-  if (t === 'draw') lazyTab(t, './drawsheet.js', (m, el) => m.renderDrawing(el, docM(), viewer, { url: modelUrl(false), render: getRender, putRender, toast, author: (BRAND && BRAND.author) || '', firm: MB && MB.name || '', logo: drawLogo(), photo: () => openPhotoRender() }));
+  if (t === 'draw') lazyTab(t, './drawsheet.js', (m, el) => m.renderDrawing(el, docM(), viewer, { url: modelUrl(false), render: getRender, putRender, toast, author: (BRAND && BRAND.author) || '', firm: MB && MB.name || '', logo: drawLogo() || 'base', photo: () => openPhotoRender() }));
   if (t === 'paint') lazyTab(t, './finishblank.js', (m, el) => m.renderFinish(el, docM(), 'paint', { ...blankCtx(), toast }));
   if (t === 'print') lazyTab(t, './docprint.js', (m, el) => m.renderPrint(el, { name: [model.name, model.order].filter(Boolean).join(' · '), toast, native: !!(window.KonturAndroid && window.KonturAndroid.print), show: showTab, active: k => current === k,
     tabs: () => [...document.querySelectorAll(TAB_BTNS)].filter(b => !b.hidden && !['3d', 'parts', 'print'].includes(b.dataset.tab)).map(b => b.dataset.tab),
@@ -2639,8 +2665,24 @@ function rememberBrand(b) {
   if (params.get('s') || params.get('id')) store.set(brandKey, BRAND.logo ? BRAND : null);
   paintLoading();
 }
-const drawLogo = () => MB ? MB.doc : (BRAND.draw ? BRAND.logo : '');
-const dhLogo = () => { const l = MB ? MB.logo : drawLogo(), n = MB && MB.text ? MB.name : ''; return l || n ? `<span class="dhbr">${l ? `<img class="dhlogo" src="${esc(l)}" alt="">` : ''}${n ? `<b>${esc(n)}</b>` : ''}</span>` : ''; };
+const baseDraw = () => MB ? MB.doc : (BRAND.draw ? BRAND.logo : '');
+const drawLogo = () => localLogo() || baseDraw();
+// На чертеже детали: свой логотип, иначе — знак KONTUR
+const dhLogo = () => { const o = localLogo(), l = o || (MB ? MB.logo : drawLogo()), n = !o && MB && MB.text ? MB.name : ''; return `<span class="dhbr">${l || !n ? logoHtml(l || 'base').replace('class="sc-logo', 'class="dhlogo sc-logo') : ''}${n ? `<b>${esc(n)}</b>` : ''}</span>`; };
+// Окно «Логотип на чертежах» — нажатие на логотип на любом листе (js/logopick.js)
+function pickLogo() {
+  if (!model || CLIENT) return; const R0 = REV, own = !!(REV.edit && REV.id), part = !$('#dlg').hidden;
+  openLogo({
+    id: params.get('id') || params.get('s') || '', own, logo: drawLogo, back: () => own ? (BRAND.draw || MB ? LOGO_RE.test((ACC || {}).logo || '') && brandOpts((ACC || {}).opts).draw ? ACC.logo : '' : '') : baseDraw(), shrink: shrinkLogo, all: me ? () => brandDialog() : null,
+    save: async ({ logo, pl }) => {
+      const b = { ...((R0.data || {}).brand || {}) }; if (logo !== undefined) { if (logo) b.logo = logo; else delete b.logo; } if (pl) b.pl = pl; else delete b.pl;
+      const v = b.logo || b.name || b.pl ? b : null; await saveRev({ brand: v }, R0); if (R0 !== REV) return;
+      MB = await readBrand({ brand: v }); rememberBrand(ACC || {}); applyBrand(ACC || {});
+    },
+    done: ch => { if (ch && !part && current !== '3d') showTab(current); toast('✓ Логотип на чертежах сохранён'); },
+  });
+}
+initLogoPick(pickLogo);
 // Логотип дорисовывается в уже открытый экран загрузки, как только становится известен.
 // Экран загрузки модели: шар (или логотип владельца), полоса и этапы с процентами.
 // Внутри этапа процент плавно подползает к его концу, переход — когда этап правда закончен.
@@ -2889,6 +2931,8 @@ async function openModel(id, opts = {}) {
     $('#bAxo').onclick = () => setProj(true); $('#bPersp').onclick = () => setProj(false);
     if (LS.get('bqr-proj') === 'axo') setProj(true);
     // «Центровать»: перспектива, модель в центре экрана, медленный поворот вокруг своей оси (до первого касания).
+    $('#bAR').onclick = () => showAR();
+    if (CLIENT && !$('#arCta')) { const b = document.createElement('button'); b.id = 'arCta'; b.type = 'button'; b.className = 'btn grad noprint'; b.textContent = 'Примерить в комнате'; b.onclick = () => showAR(); $('#tab-3d').append(b); }
     $('#bCenter').onclick = () => { if (innerWidth <= 520 && $('#tab-3d .dock').classList.contains('open')) $('#bMore').click(); setProj(false); viewer.fit('iso'); clearTimeout(viewer._spinT); viewer._spinT = setTimeout(() => viewer.spin(true), 760); };
   }
   // Кнопки навигации 3D (повернуть / приблизить / сдвинуть). Удержание — повтор.
@@ -3239,6 +3283,7 @@ async function openModel(id, opts = {}) {
   current = '';
   showTab(params.get('tab') || '3d');
   if (params.get('render')) setTimeout(showRenderLink, 1200);
+  if (params.get('ar')) setTimeout(showAR, 900);       // ссылка и QR «Примерить в комнате»
   if (!(d && model.byN.get(d)) && viewer.intro) { viewer.intro(220); if (CLIENT) setTimeout(() => viewer.spin(true), 1700); }
   // подсказки по экрану — один раз, при первом открытии модели на этом устройстве
   setTimeout(() => { if (current === '3d' && $('#dlg').hidden) startTour(MODEL_STEPS, { key: 'kontur-tour-model' }); }, 2200);
@@ -3833,7 +3878,7 @@ async function openSupaModel(uuid) {
     $('#home').innerHTML = `<div class="doc empty"><h1>Модель не найдена</h1><p class="muted">Возможно, нужно войти.</p><p><a href="./?my=1">← Мои работы</a></p></div>`;
     return;
   }
-  MB = await readBrand(m.review); if (MB) rememberBrand(ACC || {});
+  MB = await readBrand(m.review); if (MB) rememberBrand(ACC || {}); loadLogo(uuid, m.review);
   await openModel(m.slug || uuid, { data: m.data, supaId: uuid, share: m.share_code });
   model.ownerId = m.owner; setTimeout(smetaVisible);
   setupReview(m.review, !!(me && (m.owner === me.id || me.role === 'admin')), uuid);
@@ -4051,7 +4096,7 @@ async function openShared(code, full) {
     $('#home').innerHTML = `<div class="doc empty"><h1>Срок ссылки закончился</h1><p>Модель была открыта до ${fmtWhen(sh.until)}. Попросите новую ссылку у того, кто её прислал.</p><p><a href="./">← На главную</a></p></div>`;
     return;
   }
-  MB = await readBrand(sh.review); rememberBrand(sh);
+  MB = await readBrand(sh.review); rememberBrand(sh); loadLogo(code, sh.review);
   await openModel(code, { data: sh.data, share: code });
   if (me) api.watchModel(code);        // вошедший узнает о правках этой модели
   setupReview(sh.review, false, null);
@@ -4217,12 +4262,14 @@ function bellDialog() {
 }
 
 // --- #6 Поддержка: написать может любой посетитель; админы получают уведомление.
+const MIC_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M9 21h6"/></svg>';
 function supportDialog() {
   dialog(`<h2>Поддержка</h2><p class="muted">Вопрос, ошибка или пожелание — напишите, администратор ответит.</p>
     <form class="form" id="spForm">
       <label>Имя<input name="who" value="${esc(me ? (me.display_name || me.login) : myName())}" maxlength="60"></label>
       <label><span>Как с вами связаться <span class="muted">(телефон, Telegram или почта — по желанию)</span></span><input name="contact" maxlength="120"></label>
       <label>Сообщение<textarea name="body" rows="5" maxlength="4000"></textarea></label>
+      ${canVoice() ? `<button type="button" class="btn spmic">${MIC_IC}<span>Продиктовать сообщение</span></button>` : ''}
       <label class="spfiles"><span>Файлы <span class="muted">(PDF, картинки, документы — до 5 шт., до 10 МБ каждый)</span></span>
         <input type="file" name="files" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar,.7z,.b3d,.dxf,.dwg"></label>
       <div class="spflist"></div>
@@ -4230,6 +4277,10 @@ function supportDialog() {
       <button class="btn grad big" type="submit"><span class="btxt">Отправить</span></button>
     </form>`, box => {
     const f = box.querySelector('#spForm');
+    // недописанное сообщение не теряется, если окно закрыли или голосом ушли на другую страницу
+    try { const d = JSON.parse(sessionStorage.getItem('bqr-sup-draft')); if (d) { f.body.value = d.b || ''; f.contact.value = d.c || ''; } } catch { /* ok */ }
+    f.addEventListener('input', () => { try { sessionStorage.setItem('bqr-sup-draft', JSON.stringify({ b: f.body.value, c: f.contact.value })); } catch { /* ok */ } });
+    { const m = f.querySelector('.spmic'); if (m) m.onclick = () => dispatchEvent(new Event('kontur-dictate')); }
     f.body.focus();
     let picked = [];
     const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
@@ -4257,6 +4308,7 @@ function supportDialog() {
         // логин добавляем к имени: он попадёт и в уведомление администраторам
         const nm = f.who.value.trim(), name = me && nm !== me.login ? (nm ? nm.slice(0, 60 - 11 - me.login.length) + ' (логин: ' + me.login + ')' : me.login) : nm;
         await api.sendSupport({ name, contact: f.contact.value, body: f.body.value, page: location.href, files: picked });
+        try { sessionStorage.removeItem('bqr-sup-draft'); } catch { /* ok */ }
         closeDialog(); toast('✓ Сообщение отправлено. ' + (me ? 'Ответ придёт в уведомления (колокольчик).' : 'Мы свяжемся с вами.'), 5000);
       } catch (x) { err.textContent = dbErr(x); btn.disabled = false; btn.querySelector('.btxt').textContent = 'Отправить'; }
     };
@@ -4344,10 +4396,11 @@ function modelBrand() {
   const R0 = REV, a = ACC || {};
   modelBrandDialog({ cur: MB, base: { logo: LOGO_RE.test(a.logo || '') ? a.logo : '', name: a.brand || '' }, dialog, closeDialog, shrink: shrinkLogo, esc, profile: () => brandDialog(),
     save: async v => {
+      const pl = ((R0.data || {}).brand || {}).pl; if (pl) v = { ...(v || {}), pl };   // место и размер логотипа остаются
       await saveRev({ brand: v }, R0); if (R0 !== REV) return;
       MB = await readBrand({ brand: v }); rememberBrand(ACC || {}); applyBrand(ACC || {});
       if (current !== '3d') showTab(current);
-      toast(v ? '✓ Логотип и название сохранены для этой модели' : '✓ Снова логотип и название из профиля');
+      toast(v && (v.logo || v.name) ? '✓ Логотип и название сохранены для этой модели' : '✓ Снова логотип и название из профиля');
     } });
 }
 function setupModelBrand() { const b = $('#bMBrand'); if (!b) return; b.hidden = false; b.onclick = () => { b.closest('.grp')?.classList.remove('open'); modelBrand(); }; }
@@ -4503,7 +4556,7 @@ if (KAPP) {
     showTab, loadWorks: async () => { if (!me) return false; await worksBar({ owner: me.id, id: params.get('id') || '' }, 1); return !!$('#wbList').children.length; }, saveAnyFile, fileDialog, devicesDialog, toast, store, dialog, closeDialog, isAdmin, canSmeta, edgesOf, fmtL, esc, ckKey: () => ckKey(), renderParts: () => renderParts(),
   })).catch(e => console.warn('kapp', e));
 }
-initVoice({ app: KAPP, update: () => import('./kapp.js').then(m => m.checkUpdate(true)), get viewer() { return model && viewer; }, get tab() { return current; }, get me() { return me; }, get client() { return CLIENT; }, canSmeta, showTab, setFull, isFull, setTheme, setFac: k => facSet(k), openBtn, dialog, closeDialog, toast });
+initVoice({ app: KAPP, pager, support: () => supportDialog(), update: () => import('./kapp.js').then(m => m.checkUpdate(true)), get viewer() { return model && viewer; }, get tab() { return current; }, get me() { return me; }, get client() { return CLIENT; }, canSmeta, showTab, setFull, isFull, setTheme, setFac: k => facSet(k), openBtn, dialog, closeDialog, toast });
 { const h = document.querySelector('header.top'); if (h && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--hdr', Math.round(h.offsetHeight) + 'px')).observe(h); }   // шапка бывает в два ряда — кнопки листов ниже неё
 (async function init() {
   await refreshMe();

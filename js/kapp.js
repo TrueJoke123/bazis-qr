@@ -111,6 +111,7 @@ const SIDE = [
   ['sel', '#bSel', SVG('<path d="M4 8V4h4M16 4h4v4M4 16v4h4"/><path d="m11 11 9 3.5-4 1.5-1.5 4z"/>'), 'Выделить', 'Выделить детали или блоки'],
   ['led', '#bLed', SVG('<path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0c-.6.5-.9 1.1-1 1.800h-5c-.1-.7-.4-1.300-1-1.800z"/>'), 'Свет', 'Подсветка: яркость и температура'],
   ['chk', '#bCheck', I.chk, 'Анализ', 'Анализ модели'],
+  ['ar', '#bAR', SVG('<path d="M12 3 4 7.500v9L12 21l8-4.500v-9z"/><path d="M4 7.500 12 12l8-4.500M12 12v9"/><path d="M1.500 5V2h3M22.500 5V2h-3M1.500 19v3h3M22.500 19v3h-3"/>'), 'Комната', 'Примерить в комнате'],
   ['tex', '#bTex', I.tex, 'Материалы', 'Материалы: картинка и направление рисунка'],
 ];
 // Остальные инструменты: сразу их в колонке нет, добавляет сам человек в «Мои кнопки» (js/mytools.js)
@@ -512,7 +513,8 @@ function profile() {
     <button data-p="acc">${I.user}<span>${me ? 'Аккаунт: имя, логотип, выход' : 'Войти или зарегистрироваться'}</span></button>
     ${me ? `<button data-p="dev">${I.refresh}<span>Устройства, где выполнен вход</span></button>` : ''}
     <button data-p="b3d">${I.doc}<span>Как загрузить модель из Базиса</span></button>
-    ${canVoice() ? `<button data-wake class="wkrow${wakeOn() ? ' on' : ''}">${I.mic}<span>Вызов голосом: слово «KONTUR»</span><em></em></button>` : ''}
+    ${canVoice() ? `<button data-wake class="wkrow${wakeOn() ? ' on' : ''}">${I.mic}<span>Вызов голосом: слово «KONTUR»</span><em></em></button>
+    <button type="button" data-vset data-p="vset">${I.mic}<span>Настройки голосового управления</span></button>` : ''}
     ${NATIVE && NATIVE.pushInfo ? `<button data-p="push">${I.bell}<span>Уведомления на телефоне</span></button>` : ''}
     ${NATIVE ? `<button data-p="upd">${I.refresh}<span>Проверить обновление приложения</span></button>` : ''}
     ${NATIVE ? `<p class="muted kver">Приложение KONTUR ${esc(NATIVE.version ? NATIVE.version() : '')}</p>` : ''}`, box => {

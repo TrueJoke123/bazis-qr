@@ -4,7 +4,7 @@
 const STATE = 'bqr-sync', MAX = 390000;
 const YES = /^(bqr-|kontur-kromka$|kontur-co-color$|profi3d-lang$)/;
 // Своё у каждого устройства: метки «просмотрено», кэши, тяжёлые картинки, раскладка экрана.
-const NO = /^bqr-(sync|works|render:|tex:|seen-|dw-bg|dw-tpl|adm|app$|app-(upd|last|logo)|voice-|upd-seen|tourh|layout|dock-open|snav|cbuf-w|lsize|navpad|sheetzoom|smeta-q)/;
+const NO = /^bqr-(sync|works|render:|tex:|logo:|seen-|dw-bg|dw-tpl|adm|app$|app-(upd|last|logo)|voice-|ar$|upd-seen|tourh|layout|dock-open|snav|cbuf-w|lsize|navpad|sheetzoom|smeta-q)/;
 export const syncable = k => YES.test(k) && !NO.test(k);
 export const hash = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33 ^ c) >>> 0; b = (b * 31 + c) >>> 0; } return a.toString(36) + b.toString(36) + s.length.toString(36); };
 const S = localStorage, rawSet = Storage.prototype.setItem, rawDel = Storage.prototype.removeItem;

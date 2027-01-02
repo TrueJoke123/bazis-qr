@@ -1,7 +1,8 @@
 // «На весь экран» на телефоне и в приложении: документ (или 3D) занимает весь экран, шапка и панели сайта прячутся.
 // Выход — крестик, «Назад» телефона или Esc. Где браузер не умеет убирать свою строку (iPhone) — занимаем всё остальное место.
 // Документ из листов в этом режиме листается по одному листу, экран альбомный (js/sheetpager.js).
-import { openPager, closePager, pagerLive, pagerStage, pagerTab } from './sheetpager.js';
+import { openPager, closePager, pagerLive, pagerStage, pagerTab, pagerGo } from './sheetpager.js';
+export const pager = { live: pagerLive, go: pagerGo };
 const H = document.documentElement, KA = () => window.KonturAndroid;
 const phone = matchMedia('(max-width: 900px), (pointer: coarse) and (hover: none)');
 const IN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>', OUT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
@@ -43,7 +44,6 @@ function paint() {
 }
 function set(v, back) {
   if (on === v) return; on = v;
-  { const m = v && document.querySelector('#tab-3d').hidden && document.querySelector('#micBtn.on'); if (m) m.click(); }   // документ на весь экран — без голоса
   H.classList.toggle('docfull', v); paint(); sys(v);
   clearInterval(timer); if (v) timer = setInterval(pages, 400); pages();
   if (v) history.pushState({ ...(history.state || {}), kFull: 1 }, '');

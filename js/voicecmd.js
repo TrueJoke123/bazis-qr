@@ -43,10 +43,10 @@ addEventListener('beforeunload', () => { leaving = true; setTimeout(() => { leav
 const keep = (a, name) => { try { if (a && a.length) sessionStorage.setItem(QUEUE, JSON.stringify({ t: Date.now(), a, name })); else sessionStorage.removeItem(QUEUE); } catch { /* ok */ } };
 const nap = ms => new Promise(r => setTimeout(r, ms));
 // one(шаг) → '' или причина. wait — сколько ждать, пока страница будет готова к шагу
-export async function runSteps(a, name, one, show, wait = 0) {
+export async function runSteps(a, name, one, show, wait = 0, gap = 650) {
   const my = ++runId; let first = true;
   for (let i = 0; i < a.length; i++) {
-    if (!first) await nap(650); first = false;
+    if (!first) await nap(gap); first = false;
     if (my !== runId) return false; if (leaving) return true;
     keep(a.slice(i + 1), name);
     const till = Date.now() + (i ? 2500 : wait); let bad = one(a[i]);
@@ -56,11 +56,16 @@ export async function runSteps(a, name, one, show, wait = 0) {
   await nap(350); if (!leaving) keep(null);
   return true;
 }
+// Уйти на другую страницу и там выполнить сначала steps, потом то, что оставалось в очереди
+export function goTo(url, steps = [], name = '') {
+  let q = null; try { q = JSON.parse(sessionStorage.getItem(QUEUE)); } catch { /* ok */ }
+  const a = [...steps, ...(q && Date.now() - q.t < 40000 && Array.isArray(q.a) ? q.a : [])]; keep(a, (q && q.name) || name || steps[0] || ''); leaving = true; location.href = url;
+}
 export const stopSteps = () => { runId++; keep(null); };
-export function resume(one, show) {
+export function resume(one, show, gap) {
   let q = null; try { q = JSON.parse(sessionStorage.getItem(QUEUE)); } catch { /* ok */ } keep(null);
-  if (!q || !Array.isArray(q.a) || Date.now() - q.t > 40000) return;
-  const a = q.a.filter(okStep); if (a.length) setTimeout(() => runSteps(a, q.name, one, show, 20000).then(ok => ok && show('✓ ' + q.name, '', 2600)), 900);
+  const a = q && Array.isArray(q.a) && Date.now() - q.t < 40000 ? q.a.filter(okStep) : [];
+  return a.length ? nap(900).then(() => runSteps(a, q.name, one, show, 20000, gap)).then(ok => { if (ok) show('✓ ' + q.name, '', 2600); }) : Promise.resolve();
 }
 
 // ---- запись нажатиями

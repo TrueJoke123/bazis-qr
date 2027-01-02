@@ -179,6 +179,11 @@ export async function setCard(id, card) {
   return !error;
 }
 
+// Название и номер договора для обложки (share_card, schema27.sql); номер, исправленный вручную; миниатюра одной модели
+export async function shareCard(code) { const { data, error } = await sb.rpc('share_card', { p_code: code }); return error ? null : data; }
+export async function setCardNo(id, no) { const { error } = await sb.from('models').update({ card_no: no || null }).eq('id', id); if (error) throw new Error(error.message); }
+export async function oneThumb(id) { const { data } = await sb.from('models').select('thumb').eq('id', id).maybeSingle(); return (data && data.thumb) || ''; }
+
 // Все модели (для админа; RLS отдаёт их только администратору).
 export async function listAllModels() {
   const run = cols => sb.from('models').select(cols).order('updated_at', { ascending: false });
